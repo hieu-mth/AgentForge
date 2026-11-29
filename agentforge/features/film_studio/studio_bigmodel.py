@@ -63,6 +63,12 @@ def _id(value):
     return value
 
 
+def _moderation_failure(value):
+    return (isinstance(value, dict) and value.get("task_status") == "FAIL"
+            and isinstance(value.get("error"), dict) and value["error"].get("code") == "1301"
+            and not value.get("video_result"))
+
+
 def _request(method, path, token, body=None):
     conn = http.client.HTTPSConnection(HOST, timeout=120)
     try:
@@ -79,6 +85,11 @@ def _request(method, path, token, body=None):
                 error = json.loads(raw)
             except (ValueError, UnicodeError):
                 error = None
+            # Observed BigModel poll response: HTTP 400 with task_status FAIL
+            # and code 1301. This is a terminal outcome for the queried job,
+            # not an uncertain submission. Never relax POST handling.
+            if method == "GET" and path.startswith("/async-result/") and response.status == 400 and _moderation_failure(error):
+                return error
             rejected = (response.status in {400, 401, 402, 403, 404, 413, 415, 422, 429}
                         and isinstance(error, dict) and set(error) == {"error"}
                         and isinstance(error["error"], dict))
@@ -126,6 +137,12 @@ def submit_video(body, key, endpoint):
 def poll_video(row, token):
     remote = _id(row["provider_id"])
     result = _request("GET", "/async-result/" + remote, token)
+    if _moderation_failure(result):
+        # Some terminal error envelopes omit the ID; the authenticated GET
+        # was scoped to this exact remote ID. Reject any conflicting identity.
+        if result.get("id", remote) != remote or result.get("model") not in (None, row["model"]):
+            raise ValueError("BigModel job identity mismatch.")
+        return {"status": "failed", "error_code": "BIGMODEL_CONTENT_MODERATION_1301"}
     if result.get("id") != remote or result.get("model") not in (None, row["model"]):
         raise ValueError("BigModel job identity mismatch.")
     state = result.get("task_status")

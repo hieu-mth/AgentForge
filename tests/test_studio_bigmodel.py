@@ -1,6 +1,7 @@
 """BigModel transport and Model Hub probe contract (no live API or paid calls)."""
 import base64
 import io
+import json
 import os
 import tempfile
 import unittest
@@ -66,6 +67,28 @@ class BigModelTests(unittest.TestCase):
         with patch.object(studio_bigmodel, "_request", return_value={"task_status": "PROCESSING"}):
             with self.assertRaises(ProviderRequestError):
                 studio_bigmodel.submit_video({"model": studio_bigmodel.MODEL, "prompt": "Cat"}, "fixture", "text-to-video")
+
+    def test_http_400_terminal_moderation_only_on_existing_poll(self):
+        row = {"provider_id": "job-1", "model": studio_bigmodel.MODEL}
+        envelope = {"error": {"code": "1301", "message": "provider message"}, "task_status": "FAIL"}
+        with patch.object(studio_bigmodel.http.client, "HTTPSConnection") as conn:
+            response = conn.return_value.getresponse.return_value
+            response.status = 400
+            response.read.return_value = json.dumps(envelope).encode()
+            self.assertEqual(studio_bigmodel.poll_video(row, "fixture"),
+                             {"status": "failed", "error_code": "BIGMODEL_CONTENT_MODERATION_1301"})
+            with self.assertRaises(ProviderRequestError):
+                studio_bigmodel.submit_video({"model": studio_bigmodel.MODEL}, "fixture", "text-to-video")
+            for invalid in ({"error": envelope["error"]},
+                            {**envelope, "task_status": "PROCESSING"},
+                            {**envelope, "error": {"code": "other"}},
+                            {**envelope, "video_result": [{"url": "https://example.com/result.mp4"}]}):
+                response.read.return_value = json.dumps(invalid).encode()
+                with self.assertRaises(ProviderRequestError):
+                    studio_bigmodel.poll_video(row, "fixture")
+            response.read.return_value = json.dumps({**envelope, "id": "other"}).encode()
+            with self.assertRaises(ValueError):
+                studio_bigmodel.poll_video(row, "fixture")
 
     def test_probe_reserves_once_and_polls_existing_id(self):
         profile = self.profile()

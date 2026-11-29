@@ -560,6 +560,8 @@ def run_shot(scene, index, prepared, profile, save, cancelled, *, dispatch_guard
             raise NeedsReconciliation("Cloud status unavailable; resume this job, do not resubmit.") from None
         if response["status"] == "failed":
             _state(row["id"], "FAILED")
+            if response.get("error_code") == "BIGMODEL_CONTENT_MODERATION_1301":
+                raise ValueError("BigModel từ chối nội dung (1301). Kiểm tra cảnh và ảnh nguồn; sửa storyboard trước khi duyệt lại.")
             raise ValueError("Cloud provider reported failure.")
         if response["status"] == "completed":
             output = _path(row)
