@@ -265,3 +265,30 @@ def analyze_primary(reference, *, allow_cloud):
         with model_hub.media_probe_dispatch(profile, revision):
             result = studio_vision.describe_identity(profile, sheet)
     return {**result, "model_id": profile["id"], "scope": "PRIMARY_IMAGE_ADVISORY"}
+
+
+def production_pin(ident, revision):
+    """Pin one explicitly selected character's immutable reference pack, not its bytes."""
+    ident = _identifier(ident)
+    revision = _revision(revision)
+    inventory = list_packs(ident)
+    if inventory["latest_revision"] != revision:
+        raise ValueError("Bộ ảnh tham chiếu đã thay đổi. Chọn lại nhân vật.")
+    pack = inventory["packs"][0]
+    images = {item["role"]: item for item in pack["images"]}
+    if "primary" not in images:
+        raise ValueError("Nhân vật cần ảnh chân dung tham chiếu.")
+    return {"character_id": ident, "revision": revision,
+            "images": [{"role": role, "sha256": images[role]["sha256"]}
+                       for role in ("primary", "full_body") if role in images]}
+
+
+def production_images(pin):
+    """Load exactly the approved reference bytes; never silently use a newer pack."""
+    result = []
+    for item in pin["images"]:
+        payload, mime = image_bytes(pin["character_id"], pin["revision"], item["role"])
+        if hashlib.sha256(payload).hexdigest() != item["sha256"]:
+            raise ValueError("Ảnh tham chiếu không khớp phiên bản đã duyệt.")
+        result.append((payload, mime))
+    return tuple(result)

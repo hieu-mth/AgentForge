@@ -13,7 +13,7 @@ from uuid import uuid4
 
 from agentforge import ops_control
 from agentforge.ai import model_hub
-from agentforge.features.film_studio import characters, creative_plan, script_analysis
+from agentforge.features.film_studio import character_references, characters, creative_plan, script_analysis
 from agentforge.features.film_studio import draft_audio, draft_continuity, draft_lifecycle, draft_resources, draft_store, draft_timeline, studio_runtime
 from agentforge.features.media import render, visual_jobs
 from agentforge.features.film_studio.draft_resources import NeedsReconciliation, ResourceWait
@@ -172,6 +172,9 @@ def _plan_production(job, bindings):
     strategy = job["brief"]["route_strategy"]
     cap = job["brief"].get("max_cloud_seconds")
     _, candidates = model_hub.production_candidates(strategy)
+    if job.get("character_reference"):
+        # Direct T2V cannot consume the selected character images.
+        candidates = [candidate for candidate in candidates if candidate["method"] != "cloud"]
     if cap is not None:
         candidates = [c for c in candidates if c["method"] == "local" or
                       cap >= max(2 * c["min_billable_seconds"], job["brief"].get("seconds") or 0)]
@@ -776,6 +779,27 @@ def _stamp_storyboard(job):
 
 
 
+def _reference_for_shot(job, scene):
+    pin = job.get("character_reference")
+    if pin and pin["character_id"] in scene.get("character_ids", []):
+        return pin
+    return None
+
+
+def _validate_character_reference(job, image_profile):
+    pin = job.get("character_reference")
+    if not pin:
+        return
+    if not image_profile or job.get("production_plan", {}).get("method") == "cloud":
+        raise ValueError("Ảnh tham chiếu cần tuyến sản xuất qua model tạo ảnh.")
+    maximum = studio_runtime.image_adapter(image_profile).output_limits(image_profile).get("reference_probe_max_images", 0)
+    if maximum < len(pin["images"]):
+        raise ValueError("Model tạo ảnh đã phân công không hỗ trợ bộ ảnh tham chiếu này.")
+    if not any(_reference_for_shot(job, scene) for scene in job["board"]["scenes"]):
+        raise ValueError("Storyboard chưa có shot chứa nhân vật tham chiếu.")
+    character_references.production_images(pin)
+
+
 def _image(job, index, scene, revision, profile):
     path = _scene_path(job, index)
     if scene["asset"]:
@@ -795,6 +819,9 @@ def _image(job, index, scene, revision, profile):
             raise ValueError("Cần kiểm tra tác vụ tạo ảnh cũ trước khi duyệt phiên bản sửa.")
         if scene["attempts"] >= IMG_RETRIES:
             raise ValueError("Scene reached its retry limit")
+        pin = _reference_for_shot(job, scene)
+        references = character_references.production_images(pin) if pin else ()
+        reference_key = f"{pin['character_id']}:{pin['revision']}" if pin else None
         previous_job = scene["job_id"]
         scene["job_id"] = uuid4().hex
         scene["attempts"] += 1
@@ -805,9 +832,11 @@ def _image(job, index, scene, revision, profile):
         prompt = ". ".join((scene.get("continuity", job["board"]["continuity"]), identity,
                             *((start_state,) if start_state else ()),
                             scene.get("scene_notes", ""), scene["image_prompt"]))
+        if pin:
+            prompt += ". Preserve the identity and natural proportions of the reference character; adapt pose, expression, lighting and setting to this shot."
         request = studio_runtime.ImageRequest(prompt, job["brief"]["ratio"],
                                               f"{job['id']}/episode-01/scene-{index+1:02d}",
-                                              scene["job_id"], revision, lambda: _dispatch_guard(job))
+                                              scene["job_id"], revision, lambda: _dispatch_guard(job), references, reference_key)
         try:
             if model_hub.is_cloud(profile):
                 limit = model_hub.cloud_call_limit(profile, moving=job["brief"].get("mode") == "motion",
@@ -827,6 +856,12 @@ def _image(job, index, scene, revision, profile):
             raise ResourceWait("GPU_RESOURCE_FAILURE")
         if output["status"] != "ASSET_READY":
             raise ValueError("Image scene result: " + output["status"])
+    pin = _reference_for_shot(job, scene)
+    if pin:
+        metadata = visual_jobs.runtime_details(scene["job_id"]) or {}
+        if (metadata.get("reference_character") != f"{pin['character_id']}:{pin['revision']}"
+                or metadata.get("reference_sha256") != [item["sha256"] for item in pin["images"]]):
+            raise ValueError("Ảnh đầu ra không khớp bộ tham chiếu đã duyệt.")
     temporary = ensure_local_root(path.with_name(uuid4().hex + ".tmp"))
     try:
         with visual_jobs.open_image_for_job(scene["job_id"]) as (source, digest), temporary.open("xb") as stream:
@@ -940,6 +975,8 @@ def _render(job):
                        "shots": [{key: scene.get(key) for key in ("shot_id", "frames", "job_id", "asset",
                                   "motion_job", "motion_sha")} | ({"motion_source": scene["motion_source"]}
                                       if scene.get("motion_source") else {}) for scene in job["board"]["scenes"]]}
+            if job.get("character_reference"):
+                receipt["character_reference"] = job["character_reference"]
             if audio_evidence:
                 receipt["audio"] = audio_evidence
             record = ensure_local_root(target.with_suffix(".receipt.json"))
@@ -1081,6 +1118,7 @@ def _work(job, slot, retry_motion_job=None):
             motion_profile = motion.bind(bindings["film.motion"])
             motion.require_resolved_ledger(job)
         image_profile = bindings.get("image.generate")
+        _validate_character_reference(job, image_profile)
         board = job.get("board")
         needs_images = image_profile is not None and (not board or any(not scene["asset"] for scene in board["scenes"]))
         if needs_images and image_profile.get("base_url"):
@@ -1229,7 +1267,7 @@ def _dispatch():
 def validate_submission_shape(data):
     """The current Studio brief is the only supported creation contract."""
     required = {"id", "idea", "seconds", "ratio", "scene_count", "mode", "duration_mode"}
-    optional = {"route_strategy", "max_cloud_seconds", "character_ids"}
+    optional = {"route_strategy", "max_cloud_seconds", "character_ids", "character_reference_revision"}
     if (not isinstance(data, dict)
             or not required <= data.keys() or data.keys() - required - optional
             or ("max_cloud_seconds" in data and "route_strategy" not in data)
@@ -1273,6 +1311,12 @@ def submit(data):
                 or len(set(ids)) != len(ids)):
             raise ValueError("Chọn tối đa hai nhân vật đã đăng ký.")
         brief["character_ids"] = ids
+    if "character_reference_revision" in data:
+        reference_revision = data["character_reference_revision"]
+        if (len(brief.get("character_ids", [])) != 1 or type(reference_revision) is not int
+                or not 1 <= reference_revision <= 2**63-1):
+            raise ValueError("Thử nghiệm ảnh tham chiếu cần đúng một nhân vật được chọn thủ công.")
+        brief["character_reference_revision"] = reference_revision
     if "route_strategy" in data:
         if not motion_mode or data.get("route_strategy") not in {"assigned", "auto", "local", "hybrid", "cloud"}:
             raise ValueError("Chọn tuyến sản xuất chỉ áp dụng storyboard motion mới.")
@@ -1301,6 +1345,12 @@ def submit(data):
     job = {"id": ident, "brief": brief, "stage": "QUEUED", "status": "QUEUED",
            "video_sha": None, "created_at": created_at, "updated_at": created_at}
     job["storyboard_version"] = 1
+    if "character_reference_revision" in brief:
+        ident_character = brief["character_ids"][0]
+        if not any(row["id"] == ident_character for row in characters.list_characters()["characters"]):
+            raise ValueError("Nhân vật tham chiếu không còn hoạt động.")
+        job["character_reference"] = character_references.production_pin(
+            ident_character, brief["character_reference_revision"])
     if motion_mode and script_analysis.AUTHORED_HEADING.search(idea):
         job["creative_director_version"] = 1
     job["studio_plan"] = studio_runtime.routing_identity(bindings, moving=motion_mode)
@@ -1340,6 +1390,7 @@ def _approve_storyboard(job):
         identity_revision = _check_studio_routing(job, revision, text_bindings)
     else:
         revision, bindings, identity_revision = _studio_bindings(job)
+    _validate_character_reference(job, bindings.get("image.generate"))
     if moving:
         if deferred:
             adapter = studio_runtime.motion_adapter(bindings.get("film.motion"))

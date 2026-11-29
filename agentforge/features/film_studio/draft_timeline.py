@@ -182,6 +182,8 @@ def snapshot(job):
             "seconds": job["brief"]["seconds"], "ratio": job["brief"]["ratio"],
             "scenes": [{key: scene[key] for key in STORY_FIELDS if key in scene}
                        for scene in board["scenes"]]}
+    if "character_reference" in job:
+        value["character_reference"] = job["character_reference"]
     if "audio_plan" in job:
         value["audio_plan"] = job["audio_plan"]
     if "planning_output" in job:

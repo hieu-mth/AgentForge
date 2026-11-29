@@ -44,6 +44,8 @@ export function StoryboardReview({job,modelRoutes,busy,error,onClose,onApprove,o
     {retiredEdit&&<Alert type="warning" showIcon message="Phiên bản dùng AI hậu kỳ thử nghiệm đã ngừng"
       description="Video cũ và lịch sử vẫn được giữ. Khôi phục cách dựng mặc định trước khi sản xuất lại."
       action={onRestoreEdit&&<Button disabled={busy} onClick={onRestoreEdit}>Khôi phục cách dựng mặc định</Button>}/>}
+    {job.character_reference&&<Alert type="info" showIcon message="Ảnh tham chiếu nhân vật đã khóa"
+      description={`${job.cast?.[job.character_reference.character_id]?.name??'Nhân vật'} · Bộ ảnh v${job.character_reference.revision} · ${job.character_reference.images.length} ảnh. Khi duyệt, ảnh được gửi tới model tạo ảnh cho các shot có nhân vật này. Không đảm bảo tuyệt đối nhận diện.`}/>}
     {job.production_plan&&<Alert showIcon type="info" message={"Phương pháp: "+productionMethodLabels[job.production_plan.method]+" · "+job.production_plan.motion_ref}
       description={<><p>{job.production_plan.reason}</p>{job.production_plan.method!=="local"&&<p>Cloud đã giữ ngân sách: {job.cloud_motion_seconds??0} giây. Dự kiến cần thêm {cloudSecondsRemainingEstimate(job)??'—'} giây; giới hạn đã lập kế hoạch {job.production_plan.max_cloud_seconds} giây. Cloud có thể tính phí theo toàn bộ clip được sinh, kể cả phần bị cắt. {job.production_plan.native_audio!==false?'Có âm thanh native nếu chưa có Audio Director.':''}</p>}</>}/>}
     {reviewing&&job.deferred_media_binding&&<Alert type="info" showIcon
