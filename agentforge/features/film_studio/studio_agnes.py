@@ -128,11 +128,22 @@ def _request(method, path, token, body=None):
         conn.close()
 
 
-def image_payload(prompt, ratio):
+def image_payload(prompt, ratio, *, references=()):
     if not isinstance(prompt, str) or not 1 <= len(prompt.strip()) <= 5000 or ratio not in {"16:9", "9:16", "1:1"}:
         raise ValueError("Invalid Agnes image request.")
-    return {"model": IMAGE_MODEL, "prompt": prompt, "size": "1K", "ratio": ratio,
+    body = {"model": IMAGE_MODEL, "prompt": prompt, "size": "1K", "ratio": ratio,
             "extra_body": {"response_format": "b64_json"}}
+    if references:
+        if len(references) > 2:
+            raise ValueError("Reference probe supports up to two images.")
+        encoded = []
+        for data, mime in references:
+            if (not isinstance(data, bytes) or not 1 <= len(data) <= 1024 * 1024
+                    or mime not in {"image/png", "image/jpeg"}):
+                raise ValueError("Invalid reference image.")
+            encoded.append("data:" + mime + ";base64," + base64.b64encode(data).decode("ascii"))
+        body["extra_body"]["image"] = encoded
+    return body
 
 
 def image_bytes(body, token, max_bytes):

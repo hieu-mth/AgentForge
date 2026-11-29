@@ -1,6 +1,7 @@
 import {useRef,useState} from 'react';
-import {Alert,Button,Form,Image,Input,Modal,Space,Typography} from 'antd';
+import {Alert,Button,Form,Image,Input,Modal,Select,Space,Typography} from 'antd';
 import {requestError} from '../api.js';
+import {useResource,ResourceStatus} from '../use_resource.jsx';
 import {NumberField} from '../components/NumberField.jsx';
 
 const localStatus={
@@ -19,11 +20,25 @@ const localStatus={
   LOCAL_INFERENCE_BUSY:'AgentForge đang chạy một tác vụ local khác',
 };
 
+function CharacterReferenceOptions(){
+  const registry=useResource('/api/characters');
+  const choices=(registry.data?.characters??[]).filter(c=>!c.archived&&c.reference_pack?.roles.includes('primary'));
+  return <>
+    <ResourceStatus resource={registry} label="thư viện nhân vật"/>
+    <Form.Item name="reference_character" label="Ảnh tham chiếu nhân vật (thử nghiệm)"
+      extra="Nếu chọn, ảnh chân dung và toàn thân (nếu có) sẽ được gửi trực tiếp tới nhà cung cấp Cloud. Để trống để đối chứng bằng prompt.">
+      <Select allowClear placeholder="Không dùng ảnh tham chiếu" loading={registry.loading} disabled={registry.loading||Boolean(registry.error)}
+        options={choices.map(c=>({value:c.id+':'+c.reference_pack.revision,label:c.name}))}/>
+    </Form.Item>
+  </>;
+}
+
 export function MediaProbeDialog({profile,revision,mutate,onCancel}){
   const videoContract=profile.capability_contracts?.find(c=>c.capability==='film.motion'&&c.runtime_compatible);
   const video=Boolean(videoContract);
   const modes=videoContract?.input_modes??['text-to-video'];
   const imageInput=video&&modes.includes('image-to-video');
+  const referenceProbe=!video&&profile.capability_contracts?.some(c=>c.capability==='image.generate'&&c.runtime_compatible&&c.output_limits?.reference_probe_max_images);
   const imageRequired=imageInput&&!modes.includes('text-to-video');
   const local=profile.provider==='comfyui';
   const config=!video&&(profile.comfy_image??profile.flux);
@@ -65,6 +80,7 @@ export function MediaProbeDialog({profile,revision,mutate,onCancel}){
       <Form.Item name="prompt" label="Prompt" rules={[{required:true,whitespace:true},{min:local&&video?30:1}]}>
         <Input.TextArea rows={4} maxLength={local&&video?1100:2000}/>
       </Form.Item>
+      {referenceProbe&&<CharacterReferenceOptions/>}
       {imageInput&&<Form.Item name="source" label="Mã ảnh nguồn đã xác minh (I2V)"
         extra={imageRequired?"Bắt buộc: lấy mã từ lượt tạo ảnh thành công.":"Để trống nếu muốn T2V."}
         rules={[{required:imageRequired,whitespace:true},{pattern:/^[a-f0-9]{32}$/,message:"Mã ảnh gồm 32 ký tự hex."}]}>
