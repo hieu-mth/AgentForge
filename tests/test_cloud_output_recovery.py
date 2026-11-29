@@ -40,6 +40,7 @@ class CloudOutputRecoveryTests(unittest.TestCase):
                       patch.object(motion, "_path", return_value=target),
                       patch.object(motion, "_poll", side_effect=replies + replies[:1]) as poll,
                       patch.object(motion, "_transport") as transport,
+                      patch.object(motion, "_profile_seconds", return_value=5),
                       patch.object(motion, "verify_download", return_value="c"*64) as verify,
                       patch.object(motion, "_state") as state,
                       patch.object(motion, "_reserve") as reserve,
