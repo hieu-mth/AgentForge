@@ -19,7 +19,8 @@ def supports(profile):
 
 
 def output_limits(profile):
-    return {"format": "png", "batch": 1, "size": "1K", "ratios": ["16:9", "9:16", "1:1"]}
+    return {"format": "png", "batch": 1, "size": "1K", "ratios": ["16:9", "9:16", "1:1"],
+            "reference_probe_max_images": 2}
 
 
 def workflow_sha(profile):
@@ -43,7 +44,7 @@ def release_idle_models(profile):
 def generate(profile, request):
     preflight(profile)
     token = studio_agnes.key(profile)
-    body = studio_agnes.image_payload(request.prompt, request.ratio)
+    body = studio_agnes.image_payload(request.prompt, request.ratio, references=request.reference_images)
     ident = visual_jobs._id(request.job_id)
     target = ensure_local_root(visual_jobs.OUTPUTS / (ident + ".png"))
     staged = ensure_local_root(target.with_name(uuid4().hex + ".tmp"))
@@ -61,7 +62,10 @@ def generate(profile, request):
                         profile["model"], None, "SUBMITTING", None, None, now, now))
             metadata = {"provider": "agnes", "probe": not bool(request.scene),
                         "profile_sha": hashlib.sha256(json.dumps(profile, sort_keys=True).encode()).hexdigest(),
-                        "scene": request.scene, "prompt": request.prompt}
+                        "scene": request.scene, "prompt": request.prompt,
+                        **({"reference_character": request.reference_key,
+                            "reference_sha256": [hashlib.sha256(data).hexdigest() for data, _ in request.reference_images]}
+                           if request.reference_key else {})}
             db.execute("INSERT INTO visual_runtime(job_id,metadata) VALUES(?,?)", (ident, json.dumps(metadata)))
         try:
             data = studio_agnes.image_bytes(body, token, visual_jobs.MAX_IMAGE)

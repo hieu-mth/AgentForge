@@ -49,7 +49,7 @@ def _video_reply(row):
 IMAGE_OPTIONS = frozenset({"width", "height", "steps", "seed"})
 
 
-def _image_reply(ident, profile, prompt=None, options=None):
+def _image_reply(ident, profile, prompt=None, options=None, reference_character=None):
     row = visual_jobs._row(ident)
     metadata = visual_jobs.runtime_details(ident)
     if not metadata or not metadata.get("probe") or metadata.get("profile_sha") != _fingerprint(profile):
@@ -59,7 +59,8 @@ def _image_reply(ident, profile, prompt=None, options=None):
         if local:
             if metadata.get("probe_request_sha") != _fingerprint({"prompt": prompt, "options": options or {}}):
                 raise ValueError("Probe ID already belongs to another request.")
-        elif metadata.get("prompt") != prompt:
+        elif (metadata.get("prompt") != prompt
+              or metadata.get("reference_character") != reference_character):
             raise ValueError("Probe ID already belongs to another request.")
     ready = row["status"] == "ASSET_READY"
     if ready:
@@ -254,12 +255,29 @@ def _local_video(ident, profile, prompt=None, source=None, *, dispatch_guard=nul
     return _collect_local(ident, row)
 
 
+def _character_probe_images(reference):
+    """Use only explicitly selected, immutable and integrity-checked local pack images."""
+    from agentforge.features.film_studio import character_references
+    if not isinstance(reference, str) or reference.count(":") != 1 or len(reference) > 64:
+        raise ValueError("Invalid character reference selection.")
+    ident, revision = reference.split(":")
+    if not revision.isascii() or not revision.isdecimal() or int(revision) < 1:
+        raise ValueError("Invalid character reference revision.")
+    selected = next((record for record in character_references.library()["characters"]
+                     if record["id"] == ident and not record.get("archived")), None)
+    pack = selected.get("reference_pack") if selected else None
+    if not pack or pack["revision"] != int(revision) or "primary" not in pack["roles"]:
+        raise ValueError("Character reference pack changed; refresh and select again.")
+    roles = [role for role in ("primary", "full_body") if role in pack["roles"]]
+    return tuple(character_references.image_bytes(ident, int(revision), role) for role in roles)
+
+
 def handle(request):
     action = request.get("ack")
     common = {"ack", "profile_id", "expected_revision", "probe_id"}
     fields = set(request)
     if (action not in {"RUN_MEDIA_MODEL_PROBE", "POLL_MEDIA_MODEL_PROBE"} or
-            (fields - (IMAGE_OPTIONS | {"source_image_job"}) if action == "RUN_MEDIA_MODEL_PROBE" else fields) !=
+            (fields - (IMAGE_OPTIONS | {"source_image_job", "reference_character"}) if action == "RUN_MEDIA_MODEL_PROBE" else fields) !=
             (common | {"prompt"} if action == "RUN_MEDIA_MODEL_PROBE" else common)):
         raise ValueError("Invalid media probe request.")
     ident = visual_jobs._id(request["probe_id"])
@@ -280,11 +298,14 @@ def handle(request):
             if "source_image_job" in request:
                 raise ValueError("Image probe does not accept a video source.")
             local = not model_hub.is_cloud(profile)
+            reference = request.get("reference_character")
+            if "reference_character" in request and (not reference or local or not studio_runtime.image_adapter(profile).output_limits(profile).get("reference_probe_max_images")):
+                raise ValueError("This model does not support character reference probes.")
             if options and not local:
                 raise ValueError("Image options are only supported by local workflows.")
             if action == "RUN_MEDIA_MODEL_PROBE":
                 try:
-                    return _image_reply(ident, profile, prompt, options)
+                    return _image_reply(ident, profile, prompt, options, reference)
                 except KeyError:
                     pass
                 if local:
@@ -294,14 +315,16 @@ def handle(request):
                             dispatch_guard=dispatch_guard,
                             probe_request_sha=_fingerprint({"prompt": prompt, "options": options}), **options)
                 else:
-                    request_data = studio_runtime.ImageRequest(prompt, "16:9", "", ident, request["expected_revision"], dispatch_guard)
+                    references = _character_probe_images(reference) if reference is not None else ()
+                    request_data = studio_runtime.ImageRequest(prompt, "16:9", "", ident, request["expected_revision"],
+                                                               dispatch_guard, references, reference)
                     try:
                         studio_runtime.image_adapter(profile).generate(profile, request_data)
                     except (NeedsReconciliation, ProviderRequestError):
                         pass
             return _image_reply(ident, profile)
         if model_hub.orchestrator_policy.compatible("video", profile):
-            if options:
+            if options or "reference_character" in request:
                 raise ValueError("Video probe does not accept image workflow options.")
             source = request.get("source_image_job")
             if not model_hub.is_cloud(profile):

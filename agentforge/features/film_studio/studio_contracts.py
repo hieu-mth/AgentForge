@@ -17,6 +17,8 @@ class ImageRequest:
     job_id: str
     revision: int
     dispatch_guard: DispatchGuard = nullcontext
+    reference_images: tuple[tuple[bytes, str], ...] = ()
+    reference_key: str | None = None
 
 
 @dataclass(frozen=True)
