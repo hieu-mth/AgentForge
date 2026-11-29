@@ -14,7 +14,7 @@ from uuid import uuid4
 from agentforge import ops_control
 from agentforge.ai import model_hub
 from agentforge.features.film_studio import characters, creative_plan, script_analysis
-from agentforge.features.film_studio import draft_audio, draft_continuity, draft_edit, draft_lifecycle, draft_resources, draft_store, draft_timeline, studio_runtime
+from agentforge.features.film_studio import draft_audio, draft_continuity, draft_lifecycle, draft_resources, draft_store, draft_timeline, studio_runtime
 from agentforge.features.media import render, visual_jobs
 from agentforge.features.film_studio.draft_resources import NeedsReconciliation, ResourceWait
 from agentforge.features.film_studio.draft_store import DraftNotFound as DraftNotFound, DraftStoreUnavailable as DraftStoreUnavailable, validate_id as _id
@@ -769,9 +769,6 @@ def _stamp_storyboard(job):
         scene.setdefault("shot_id", uuid4().hex)
         scene.setdefault("motion_prompt", scene["description"])
         scene.update(frames=frames, seconds=frames / fps if moving or scene.get("content_scene") else frames // fps)
-    for index, scene in enumerate(board["scenes"]):
-        if scene.get("edit_window") and not draft_edit.current(job, index):
-            scene.pop("edit_window")
     _refresh_cloud_budget(job)
     job["storyboard_sha"] = draft_timeline.digest(job)
     job.update(status="STORYBOARD_REVIEW", stage="STORYBOARD", error=None)
@@ -849,7 +846,17 @@ def _image(job, index, scene, revision, profile):
     _save(job)
 
 
+def _has_retired_edit(job):
+    return any("edit_window" in scene for scene in (job.get("board") or {}).get("scenes", []))
+
+
+def _require_standard_edit(job):
+    if _has_retired_edit(job):
+        raise ValueError("AI hậu kỳ thử nghiệm đã ngừng. Chọn Khôi phục cách dựng mặc định trước khi sản xuất lại.")
+
+
 def _render(job):
+    _require_standard_edit(job)
     folder = _folder(job["id"])
     moving = job["brief"].get("mode") == "motion"
     if moving and job["brief"]["seconds"] >= 30:
@@ -871,15 +878,7 @@ def _render(job):
                 raise ValueError("Motion clips exceed the production assembly budget")
             command += ["-threads", "1", "-i", str(clip)]
             frames = scene.get("frames", int(scene["seconds"] * fps))
-            edit = draft_edit.current(job, index)
-            if scene.get("edit_window") and edit is None:
-                raise ValueError("Editorial source checkpoint changed.")
-            if edit:
-                if draft_edit.source_count(clip, folder, studio_runtime.job_output(job).max_frames) != edit["source_frames"]:
-                    raise ValueError("Editorial source frame count changed.")
-                filters.append(f"[{index}:v]" + draft_edit.video_filter(edit, frames, fps) + f"[v{index}]")
-            else:
-                filters.append(f"[{index}:v]trim=end_frame={frames},setpts=PTS-STARTPTS,setsar=1[v{index}]")
+            filters.append(f"[{index}:v]trim=end_frame={frames},setpts=PTS-STARTPTS,setsar=1[v{index}]")
             streams.append(f"[v{index}]")
             if native_audio:
                 samples = frames * 48000 // fps
@@ -940,8 +939,7 @@ def _render(job):
                        "subtitle_sha": _sha(subtitles) if subtitles else None,
                        "shots": [{key: scene.get(key) for key in ("shot_id", "frames", "job_id", "asset",
                                   "motion_job", "motion_sha")} | ({"motion_source": scene["motion_source"]}
-                                      if scene.get("motion_source") else {}) | ({"edit_window": scene["edit_window"]}
-                                      if scene.get("edit_window") else {}) for scene in job["board"]["scenes"]]}
+                                      if scene.get("motion_source") else {}) for scene in job["board"]["scenes"]]}
             if audio_evidence:
                 receipt["audio"] = audio_evidence
             record = ensure_local_root(target.with_suffix(".receipt.json"))
@@ -1050,6 +1048,7 @@ def _work(job, slot, retry_motion_job=None):
     try:
         if _cancellation(job["id"]):
             raise DraftCancelled
+        _require_standard_edit(job)
         ops_control.require_active()
         _require_current_planner(job)
         moving = job["brief"].get("mode") == "motion"
@@ -1325,6 +1324,7 @@ def submit(data):
 def _approve_storyboard(job):
     if job["status"] != "STORYBOARD_REVIEW":
         raise ValueError("Storyboard không chờ duyệt.")
+    _require_standard_edit(job)
     _validate_creative_frames(job)
     draft_audio.validate(job)
     draft_continuity.validate(job)
@@ -1404,7 +1404,15 @@ def _storyboard_action(job, action, data):
         raise ValueError("Storyboard đã thay đổi. Tải lại trước khi tiếp tục.")
     if action == "storyboard-approve":
         return _approve_storyboard(job)
-    if job["status"] not in {"STORYBOARD_REVIEW", "REVIEW", "FAILED"}:
+    restore = action == "storyboard-restore-edit"
+    allowed = {"STORYBOARD_REVIEW", "REVIEW", "FAILED"}
+    if restore:
+        allowed |= {"APPROVED", "REJECTED", "CANCELLED"}
+        if not _has_retired_edit(job):
+            raise ValueError("Không có phương án hậu kỳ thử nghiệm cần khôi phục.")
+    else:
+        _require_standard_edit(job)
+    if job["status"] not in allowed:
         raise ValueError("Storyboard chưa thể chỉnh ở trạng thái này.")
     if action == "storyboard-regenerate" and (job["status"] != "REVIEW" or not job.get("video_sha")):
         raise ValueError("Chỉ tạo lại cảnh từ video đã dựng và đang chờ duyệt.")
@@ -1428,14 +1436,15 @@ def _storyboard_action(job, action, data):
     checkpoints = [{key: scene.get(key) for key in (
         "shot_id", "image_key", "job_id", "asset", "motion_job", "motion_sha")} | (
         {"motion_source": scene["motion_source"]} if scene.get("motion_source") else {}) for scene in scenes]
-    if action not in {"storyboard-duration", "storyboard-audio", "storyboard-continuity", "storyboard-audio-direct", "storyboard-quality-repair", "storyboard-edit-direct"}:
+    if action not in {"storyboard-duration", "storyboard-audio", "storyboard-continuity", "storyboard-audio-direct", "storyboard-quality-repair", "storyboard-restore-edit"}:
         index = _number(data["index"], 0, len(scenes) if action == "storyboard-add" else len(scenes)-1)
-    if action == "storyboard-edit-direct":
-        proposals = draft_edit.propose(job, data)
-        if not proposals:
-            return job
-        for i, window in proposals:
-            scenes[i]["edit_window"] = window
+    if restore:
+        # The old snapshot/receipt retain the retired edit metadata. Only the
+        # new version loses the experimental windows; no media IDs are cleared.
+        if not all(scene.get("motion_job") and scene.get("motion_sha") for scene in scenes):
+            raise ValueError("Chưa đủ clip đã xác minh để khôi phục cách dựng mặc định.")
+        for scene in scenes:
+            scene.pop("edit_window", None)
     elif action == "storyboard-quality-repair":
         from agentforge.features.film_studio import draft_quality
         targets = draft_quality.repair_targets(job, data)
@@ -1607,10 +1616,11 @@ def _storyboard_action(job, action, data):
     job.pop("subtitle_sha", None)
     draft_continuity.clear_stale_boundaries(scenes)
     _stamp_storyboard(job)
+    if restore and [scene["frames"] for scene in scenes] != [scene["frames"] for scene in original["scenes"]]:
+        raise ValueError("Timeline cũ không khớp. Không thay đổi phiên bản hoặc clip nguồn.")
     draft_continuity.invalidate_dependencies(scenes, original["scenes"], checkpoints)
-    for index, scene in enumerate(scenes):
-        if scene.get("edit_window") and not draft_edit.current(job, index):
-            scene.pop("edit_window")
+    if restore and any(scene.get("motion_sha") != old["motion_sha"] for scene, old in zip(scenes, checkpoints)):
+        raise ValueError("Checkpoint clip nguồn không khớp. Không tạo lại media khi khôi phục.")
     _refresh_cloud_budget(job)
     job["storyboard_sha"] = draft_timeline.digest(job)
     draft_continuity.validate(job)
