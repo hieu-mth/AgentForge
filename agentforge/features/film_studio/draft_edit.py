@@ -7,7 +7,7 @@ from pathlib import Path
 
 from agentforge import ops_control
 from agentforge.ai import model_hub
-from agentforge.features.film_studio import draft_quality, draft_timeline, studio_runtime, studio_vision
+from agentforge.features.film_studio import draft_quality, studio_runtime, studio_vision
 from agentforge.features.media import render
 from agentforge.paths import ensure_local_root
 
