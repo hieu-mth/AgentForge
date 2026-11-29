@@ -1,5 +1,5 @@
 import {useEffect,useState} from 'react';
-import {Progress,Tag,theme} from 'antd';
+import {Button,Progress,Tag,theme} from 'antd';
 import {CheckCircleOutlined,ClockCircleOutlined,ExclamationCircleOutlined,FileTextOutlined,
   PictureOutlined,PlayCircleOutlined,RightOutlined,ScissorOutlined,SafetyCertificateOutlined,ThunderboltOutlined} from '@ant-design/icons';
 import {productionElapsed,productionProgress} from './studioProgress.js';
@@ -12,7 +12,7 @@ const icons={PLANNING:FileTextOutlined,STORYBOARD:FileTextOutlined,IMAGES:Pictur
   MOTION:ThunderboltOutlined,RENDER:ScissorOutlined,VERIFY:SafetyCertificateOutlined};
 const states={done:'Hoàn thành',active:'Đang xử lý',waiting:'Đang chờ',pending:'Chưa bắt đầu',error:'Lỗi'};
 
-export function ProductionProgress({job,starting,labels,warnings}){
+export function ProductionProgress({job,starting,labels,warnings,onInspect,onPreview}){
   const {token}=theme.useToken();
   const p=productionProgress(job);
   const [now,setNow]=useState(()=>Date.now());
@@ -47,6 +47,12 @@ export function ProductionProgress({job,starting,labels,warnings}){
     const failed=status==='FAILED'&&!done&&job?.failed_scene===index+1;
     const imageStatus=scene.asset?'Đã tạo':current&&a.operation==='image'?'Đang tạo':'Chờ';
     const motionStatus=scene.motion_sha?'Đã xác minh':current&&a.operation==='motion'?'Đang tạo':'Chờ';
+    const shotActions=<div className="production-shot-actions">
+      {onInspect&&<Button size="small" type="link" onClick={()=>onInspect(index)}
+        aria-label={'Xem chi tiết shot '+(index+1)}>{failed?'Kiểm tra và sửa shot':'Xem chi tiết'}</Button>}
+      {scene.motion_sha&&onPreview&&<Button size="small" type="link" onClick={()=>onPreview(index,scene.motion_sha)}
+        aria-label={'Xem clip shot '+(index+1)}>Xem clip</Button>}
+    </div>;
     if(compact)return <li key={scene.shot_id??index} data-active={current||undefined} data-error={failed||undefined}>
       <AppTooltip title={<>{!p.directCloud&&<>Ảnh · {imageStatus}</>}{p.moving&&<>{!p.directCloud&&<br/>}Chuyển động · {motionStatus}</>}</>}>
         <span className="production-shot-chip" tabIndex={0}><strong>{label}</strong>
@@ -54,12 +60,14 @@ export function ProductionProgress({job,starting,labels,warnings}){
         </span>
       </AppTooltip>
       {failed&&<small>Cần xử lý · {warnings[job.error]??job.error}</small>}
+      {shotActions}
     </li>;
     return <li key={scene.shot_id??index} data-active={current||undefined} data-error={failed||undefined}>
       <strong>{label} {done&&<CheckCircleOutlined/>}</strong>
       {!p.directCloud&&<small>Ảnh · {imageStatus}</small>}
       {p.moving&&<small>Chuyển động · {motionStatus}</small>}
       {failed&&<small>Cần xử lý · {warnings[job.error]??job.error}</small>}
+      {shotActions}
     </li>;
   }
   return <section className="production-progress" aria-label="Tiến độ tạo bản nháp" style={{
@@ -100,7 +108,7 @@ export function ProductionProgress({job,starting,labels,warnings}){
         const doneCount=group.shots.filter(({scene})=>complete(scene)).length;
         const active=p.active&&group.shots.some(({index})=>index+1===a?.scene);
         const failed=status==='FAILED'&&group.shots.some(({index})=>index+1===job?.failed_scene);
-        return <details className="production-scene-row" key={group.key}>
+        return <details className="production-scene-row" key={group.key} open={failed||undefined}>
           <summary className="production-group-heading">
             <RightOutlined aria-hidden="true"/>
             <h4>{group.label}{group.title&&' · '+group.title}</h4>

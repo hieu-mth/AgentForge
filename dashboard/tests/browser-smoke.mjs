@@ -569,9 +569,28 @@ try {
   if(await draftProgress.evaluate(node=>node.scrollWidth>node.clientWidth+1))
     throw new Error('Production progress overflows mobile');
   if(viewport)await settings.setViewportSize(viewport);
+  draftFixture={...draftFixture,status:'FAILED',stage:'MOTION',worker_active:false,failed_scene:2,
+    error:'BigModel từ chối nội dung (1301).',
+    board:{...draftFixture.board,scenes:[draftFixture.board.scenes[0],
+      {...scene,image_prompt:'Cat beside box',motion_prompt:'Cat sits calmly'},scene]}};
+  await settings.locator('.studio-drafts-list').getByRole('button',{name:'Làm mới',exact:false}).click();
+  await draftProgress.getByRole('button',{name:'Xem chi tiết shot 2',exact:true}).click();
+  const failedStoryboard=settings.getByRole('dialog',{name:'Ý tưởng mới'});
+  await failedStoryboard.getByRole('heading',{name:'Cảnh 2',exact:true}).waitFor();
+  await failedStoryboard.getByText('Shot cần xử lý',{exact:true}).waitFor();
+  await failedStoryboard.locator('details[open] p').filter({hasText:'Prompt chuyển động'}).filter({hasText:'Cat sits calmly'}).waitFor({state:'visible'});
+  await failedStoryboard.getByRole('button',{name:'Sửa cảnh',exact:true}).click();
+  const shotEditor=settings.getByRole('dialog',{name:'Sửa cảnh 2',exact:true});
+  await shotEditor.getByText('Sửa riêng shot này',{exact:true}).waitFor();
+  if(await shotEditor.getByLabel('Prompt chuyển động',{exact:true}).inputValue()!=='Cat sits calmly')
+    throw new Error('Failed shot editor did not receive the selected motion prompt');
+  await settings.keyboard.press('Escape');
+  await shotEditor.waitFor({state:'hidden'});
+  await settings.keyboard.press('Escape');
+  await failedStoryboard.waitFor({state:'hidden'});
   cancelledDraft={...draftFixture,id:'c'.repeat(32),status:'CANCELLED',worker_active:false,board:null,
     brief:{...draftFixture.brief,idea:'Bản nháp đã hủy'}};
-  draftFixture={...draftFixture,status:'REVIEW',worker_active:false,
+  draftFixture={...draftFixture,status:'REVIEW',worker_active:false,error:null,failed_scene:null,
     created_at:'2026-06-20T03:00:00Z',video_sha:'fixture-video',receipt_sha:'fixture-receipt'};
   await settings.locator('.studio-drafts-list').getByRole('button',{name:'Làm mới',exact:false}).click();
   await settings.locator('.production-header').getByText('Video hoàn chỉnh · chờ duyệt',{exact:true}).waitFor();
