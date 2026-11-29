@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import re
 import sqlite3
+import ssl
 from contextlib import closing
 from urllib.parse import urlsplit
 from uuid import uuid4
@@ -16,6 +17,7 @@ from agentforge.paths import ensure_local_root
 from agentforge.ai import cloud_credentials
 from agentforge.features.media import mp4
 from agentforge.features.film_studio.studio_contracts import MotionOutput
+from agentforge.features.film_studio.cloud_media_assets import CloudMediaDownloadError, download_http_error
 
 HOST = "api.ltx.io"
 MODELS = {"ltx-2-3-fast", "ltx-2-3-pro"}
@@ -196,7 +198,7 @@ def _download(url, target):
         conn.request("GET", u.path + ("?" + u.query if u.query else ""))
         resp = conn.getresponse()
         if resp.status != 200:
-            raise ValueError("LTX output download unavailable.")
+            raise download_http_error(resp.status)
         count = 0
         with target.open("xb") as f:
             while chunk := resp.read(1024 * 1024):
@@ -204,8 +206,10 @@ def _download(url, target):
                 if count > MAX_MP4:
                     raise ValueError("LTX output exceeds size limit.")
                 f.write(chunk)
+    except ssl.SSLCertVerificationError:
+        raise CloudMediaDownloadError("CDN TLS certificate verification failed.") from None
     except (OSError, http.client.HTTPException):
-        raise ValueError("LTX output download failed.") from None
+        raise CloudMediaDownloadError("CDN download interrupted.", retryable=True) from None
     finally:
         conn.close()
 

@@ -136,20 +136,8 @@ def _poll_video(ident, profile):
     if response["status"] == "failed":
         motion._state(ident, "FAILED")
     elif response["status"] == "completed":
-        target = motion._path(row)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        temporary = ensure_local_root(target.with_suffix(".part.mp4"))
-        try:
-            if not target.exists():
-                temporary.unlink(missing_ok=True)
-                motion._transport(profile).download_video(response, temporary, row["seconds"])
-                digest = motion.verify_download(temporary, row["seconds"], profile)
-                temporary.replace(target)
-            else:
-                digest = motion.verify_download(target, row["seconds"], profile)
-            motion._state(ident, "VERIFIED", digest=digest)
-        finally:
-            temporary.unlink(missing_ok=True)
+        digest = motion.collect_output(row, response, profile)
+        motion._state(ident, "VERIFIED", digest=digest)
     return _video_reply(video_record(ident))
 
 
