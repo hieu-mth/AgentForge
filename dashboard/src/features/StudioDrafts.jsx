@@ -96,7 +96,8 @@ export function StudioDrafts({mutate,onCharacters}) {
   const [filter,setFilter]=useState('work');
   const [previewId,setPreviewId]=useState(null);
   const [selectedId,setSelectedId]=useState(null);
-  const [storyboardId,setStoryboardId]=useState(null);
+  const [storyboardSelection,setStoryboardSelection]=useState(null);
+  const storyboardId=storyboardSelection?.id;
   const [sourceId,setSourceId]=useState(null);
   const [reconcile,setReconcile]=useState(null);
   async function inspectCloudJobs(job){
@@ -155,7 +156,7 @@ export function StudioDrafts({mutate,onCharacters}) {
       if(failure.code==='draft_not_found'&&path!=='/start') {
         setMissing(ids=>[...ids,path.split('/')[1]]);
         setEditor(null);
-        setStoryboardId(null);
+        setStoryboardSelection(null);
         setSelectedId(null);
       }
       if(path==='/start'&&failure.status>=400&&failure.status<500)request.current=null;
@@ -192,11 +193,16 @@ export function StudioDrafts({mutate,onCharacters}) {
       }}/></AppTooltip>;
   }
 
+  function openStoryboard(job,index=job.status==='FAILED'?job.failed_scene-1:0){
+    const scene=job.board?.scenes?.[index];
+    setError(null);
+    setStoryboardSelection({id:job.id,shot:scene?.shot_id??(scene?index:0)});
+  }
+
   function draftViews(job) {
     const views=[
       {key:'storyboard',available:job.board,label:'Xem storyboard',icon:<FileTextOutlined/>,open:()=>{
-        setError(null);
-        setStoryboardId(job.id);
+        openStoryboard(job);
       }},
       {key:'video',available:job.video_sha,label:'Xem video',icon:<PlayCircleOutlined/>,open:()=>setPreviewId(job.id)},
     ].filter(view=>view.available);
@@ -295,7 +301,9 @@ export function StudioDrafts({mutate,onCharacters}) {
           {draftViews(job)}
         </div>,
         children:<>
-          <ProductionProgress job={job} labels={labels} warnings={warnings}/>
+          <ProductionProgress job={job} labels={labels} warnings={warnings}
+            onInspect={index=>openStoryboard(job,index)}
+            onPreview={(index,sha)=>setScenePreview({id:job.id,index,sha})}/>
           {job.status==='WAITING_CLOUD_RESOURCES'&&job.cloud_wait&&<Alert type="info" showIcon
             message={`Cloud đang đầy · lần thử lại ${job.cloud_wait.attempt}/${job.cloud_wait.max_retries}`}
             description={`Dự kiến gửi lại lúc ${new Date(job.cloud_wait.retry_at*1000).toLocaleTimeString('vi-VN')}. Giữ nguyên ảnh và clip đã tạo.`}/> }
@@ -309,9 +317,9 @@ export function StudioDrafts({mutate,onCharacters}) {
         </>,
       }))}/>}
     </Card>
-    {reviewing&&<StoryboardReview key={reviewing.id} job={reviewing} modelRoutes={hub.data?.routes} busy={pending||running} error={editor?null:error}
-      onClose={()=>setStoryboardId(null)}
-      onApprove={()=>run('/'+reviewing.id+'/storyboard-approve',{sha256:reviewing.storyboard_sha},()=>setStoryboardId(null))}
+    {reviewing&&<StoryboardReview key={reviewing.id+':'+storyboardSelection.shot} initialShot={storyboardSelection.shot} job={reviewing} modelRoutes={hub.data?.routes} busy={pending||running} error={editor?null:error}
+      onClose={()=>setStoryboardSelection(null)}
+      onApprove={()=>run('/'+reviewing.id+'/storyboard-approve',{sha256:reviewing.storyboard_sha},()=>setStoryboardSelection(null))}
       onEdit={canEdit?(index,scene)=>setEditor({job:reviewing,index,scene}):null}
       onRewrite={canEdit?(index,scene)=>setEditor({job:reviewing,index,scene,rewrite:true}):null}
       onRegenerate={canEdit&&reviewing.status==='REVIEW'&&reviewing.video_sha?(index,scope)=>modal.confirm({
@@ -421,6 +429,9 @@ export function StudioDrafts({mutate,onCharacters}) {
     {editor&&<Modal open title={(editor.rewrite?'AI viết lại cảnh ':editor.adding?'Thêm cảnh ':'Sửa cảnh ')+(editor.index+1)} footer={null}
       onCancel={()=>setEditor(null)}>
       {error&&<Alert showIcon type="error" message={error}/>}
+      {!editor.adding&&editor.job.status==='FAILED'&&<Alert type="info" showIcon
+        message="Sửa riêng shot này"
+        description="Chỉ sửa prompt chuyển động nếu ảnh nguồn đã phù hợp. Thay prompt ảnh hoặc ghi chú hình ảnh sẽ yêu cầu tạo lại ảnh. Clip độc lập đã xác minh được giữ; clip tiếp nối phụ thuộc có thể cần tạo lại. Cần duyệt phiên bản mới trước khi sản xuất."/>}
       <Form layout="vertical" initialValues={{...editor.scene,description:editor.scene.shot_description??editor.scene.description}} onFinish={values=>
         run('/'+editor.job.id+'/storyboard-'+(editor.rewrite?'rewrite':editor.adding?'add':'edit'),
           {...values,index:editor.index,sha256:editor.job.storyboard_sha},()=>setEditor(null))}>

@@ -56,3 +56,7 @@
 @media (prefers-reduced-motion: reduce) {
   .production-progress *, .production-progress *::before {animation:none!important;transition:none!important}
 }
+
+.production-shot-actions {display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px}
+.production-shot-actions .ant-btn {padding-inline:4px;white-space:normal;height:auto;text-align:start}
+.production-scene-groups li[data-error=true] {flex-basis:100%}

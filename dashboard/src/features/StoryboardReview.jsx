@@ -7,8 +7,8 @@ import {groupDraftScenes} from './studioScenes.js';
 import {productionMethodLabels,cloudSecondsRemainingEstimate} from './studioDuration.js';
 import './storyboard-review.css';
 
-export function StoryboardReview({job,modelRoutes,busy,error,onClose,onApprove,onEdit,onRewrite,onAdd,onMove,onRemove,onPreview,onDuration,onRegenerate,onVisualReview,onVisualReviewBatch,onQualityRepair,onRestoreEdit,onAudio,onContinuity,onAudioDirect}){
-  const [shot,setShot]=useState(null);
+export function StoryboardReview({job,initialShot=null,modelRoutes,busy,error,onClose,onApprove,onEdit,onRewrite,onAdd,onMove,onRemove,onPreview,onDuration,onRegenerate,onVisualReview,onVisualReviewBatch,onQualityRepair,onRestoreEdit,onAudio,onContinuity,onAudioDirect}){
+  const [shot,setShot]=useState(initialShot);
   const [seconds,setSeconds]=useState(null);
   const [view,setView]=useState('scenes');
   const [engine,setEngine]=useState(job.audio_plan?.engine??'none');
@@ -20,6 +20,9 @@ export function StoryboardReview({job,modelRoutes,busy,error,onClose,onApprove,o
   const routeAssigned=id=>modelRoutes?.some(route=>route.id===id&&['CONFIG_ONLY','LOCAL_RUNTIME'].includes(route.status));
   const index=Math.max(0,scenes.findIndex((s,i)=>(s.shot_id??i)===shot));
   const scene=scenes[index];
+  const failedShot=job.status==='FAILED'&&job.failed_scene===index+1;
+  const chained=scene?.continuity_plan?.transition==='CONTINUE';
+  const previous=index>0?scenes[index-1]:null;
   const reviewing=job.status==='STORYBOARD_REVIEW';
   const retiredEdit=scenes.some(scene=>Object.hasOwn(scene,'edit_window'));
   const review=job.visual_reviews?.[scene?.shot_id];
@@ -141,6 +144,8 @@ export function StoryboardReview({job,modelRoutes,busy,error,onClose,onApprove,o
           `${activeGroup.label} · Shot ${scene.content_shot}/${scene.content_shot_count}`:'Cảnh '+(index+1)}</h3>
           <span>{Number(scene.seconds.toFixed(2)).toLocaleString('vi-VN')} giây</span>
         </header>
+        {failedShot&&<Alert type="error" showIcon message="Shot cần xử lý"
+          description={job.error??'Kiểm tra nội dung và ảnh nguồn trước khi sửa shot.'}/>}
         <p>{scene.shot_description??scene.description}</p>
         {scene.creative_camera&&<p className="env-muted">Góc máy · {scene.creative_camera}</p>}
         {scene.shot_reason&&!authoredScenes&&<p className="env-muted">{scene.shot_reason}</p>}
@@ -149,8 +154,11 @@ export function StoryboardReview({job,modelRoutes,busy,error,onClose,onApprove,o
           <p>Bắt đầu: {scene.continuity_plan.start_state}</p><p>Kết thúc: {scene.continuity_plan.end_state}</p>
           {scene.continuity_plan.transition==='CONTINUE'&&<p className="env-muted">{scene.asset?'Ảnh bên dưới là ảnh dự kiến; ':''}Clip dùng frame cuối đã xác minh của cảnh trước.</p>}
         </div>}
-        {scene.asset&&<div className="storyboard-image"><Image loading="lazy" alt={'Ảnh cảnh '+(index+1)}
-          src={'/api/film/drafts/'+job.id+'/scene-'+index+'?v='+scene.asset}/></div>}
+        {scene.asset&&<div className="storyboard-image">
+          <p className="env-muted">{chained?'Ảnh dự kiến (không phải frame nguồn tiếp nối)':'Ảnh keyframe đã tạo'}</p>
+          <Image loading="lazy" alt={'Ảnh cảnh '+(index+1)}
+            src={'/api/film/drafts/'+job.id+'/scene-'+index+'?v='+scene.asset}/></div>}
+        {chained&&previous?.motion_sha&&<Button onClick={()=>onPreview(index-1,previous.motion_sha)}>Xem clip nguồn tiếp nối (shot trước)</Button>}
         {activeGroup?.original&&<div className="storyboard-original-scene"><ScriptContent text={activeGroup.original}/></div>}
         {!!scene.character_ids?.length&&<Space wrap>{scene.character_ids.map(id=><Tag key={id}>{job.cast?.[id]?.name??id}</Tag>)}</Space>}
         {(scene.scene_notes||scene.continuity||job.board.continuity)&&<p>{scene.scene_notes||scene.continuity||job.board.continuity}</p>}
@@ -158,7 +166,7 @@ export function StoryboardReview({job,modelRoutes,busy,error,onClose,onApprove,o
         {scene.script_range&&!activeGroup?.original&&<details><summary>Kịch bản gốc</summary>
           <ScriptContent text={Array.from(job.brief.idea).slice(...scene.script_range).join('')}/>
         </details>}
-        <details><summary>Chi tiết AI</summary>
+        <details open={failedShot||undefined}><summary>Chi tiết AI</summary>
           <p><strong>{job.production_plan?.method==='cloud'?'Mô tả hình ảnh':'Prompt ảnh'}</strong><br/>{scene.image_prompt}</p>
           {scene.motion_prompt&&<p><strong>Prompt chuyển động</strong><br/>{scene.motion_prompt}</p>}
           {scene.audio&&<p><strong>Âm thanh dự kiến</strong><br/>{scene.audio}</p>}
@@ -170,7 +178,7 @@ export function StoryboardReview({job,modelRoutes,busy,error,onClose,onApprove,o
             <p className="env-muted">{visualReview.model_id} · Chỉ đánh giá frame mẫu, không thay thế duyệt video.</p></div>}/>}
         <Space wrap className="storyboard-actions">
           {onVisualReview&&<Button disabled={busy} onClick={()=>onVisualReview(index)}>AI đánh giá cảnh</Button>}
-          {onEdit&&<Button disabled={busy} onClick={()=>onEdit(index,scene)}>Sửa cảnh</Button>}
+          {onEdit&&<Button type={failedShot?'primary':'default'} disabled={busy} onClick={()=>onEdit(index,scene)}>Sửa cảnh</Button>}
           {onRewrite&&<Button disabled={busy} onClick={()=>onRewrite(index,scene)}>AI viết lại</Button>}
           {onMove&&index>0&&<Button disabled={busy} onClick={()=>onMove(index,index-1)}>Đưa lên</Button>}
           {onMove&&index+1<scenes.length&&<Button disabled={busy} onClick={()=>onMove(index,index+1)}>Đưa xuống</Button>}
