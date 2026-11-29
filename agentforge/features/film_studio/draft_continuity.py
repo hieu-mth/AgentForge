@@ -77,7 +77,7 @@ def propose(job, infer):
 
 
 def clear_motion(scene):
-    for field in ("motion_job", "motion_sha", "motion_source"):
+    for field in ("motion_job", "motion_sha", "motion_source", "edit_window"):
         scene.pop(field, None)
 
 

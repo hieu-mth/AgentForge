@@ -14,7 +14,7 @@ from uuid import uuid4
 from agentforge import ops_control
 from agentforge.ai import model_hub
 from agentforge.features.film_studio import characters, creative_plan, script_analysis
-from agentforge.features.film_studio import draft_audio, draft_continuity, draft_lifecycle, draft_resources, draft_store, draft_timeline, studio_runtime
+from agentforge.features.film_studio import draft_audio, draft_continuity, draft_edit, draft_lifecycle, draft_resources, draft_store, draft_timeline, studio_runtime
 from agentforge.features.media import render, visual_jobs
 from agentforge.features.film_studio.draft_resources import NeedsReconciliation, ResourceWait
 from agentforge.features.film_studio.draft_store import DraftNotFound as DraftNotFound, DraftStoreUnavailable as DraftStoreUnavailable, validate_id as _id
@@ -288,6 +288,13 @@ def _script_scene(job, profile, comfy, source, continuity, index, *, proposed_sh
               (("title", 100), ("continuity", 240), ("description", 350), ("image_prompt", 600), ("audio", 160))}
     context = {"source": source, "prior_continuity": continuity, "scene": index + 1,
                "seconds": seconds + (index < extra)}
+    if job.get("motion_plan"):
+        plan = job.get("production_plan", {})
+        context["motion_capabilities"] = {
+            "output": job["motion_plan"]["output"], "input_modes": plan.get("input_modes"),
+            "billable_durations_seconds": plan.get("billable_durations_seconds"),
+            "native_audio": plan.get("native_audio"),
+        }
     if proposed_shot:
         context.update(proposed_action=proposed_shot["action"], shot_reason=proposed_shot["reason"],
                        seconds=proposed_shot["timeline_seconds"])
@@ -309,6 +316,8 @@ def _script_scene(job, profile, comfy, source, continuity, index, *, proposed_sh
         return _ask(profile,
                     "Adapt only this scene from the original script or its ordered excerpt notes. "
                     "Preserve characters, events and their order. Prior continuity is for visual consistency only. "
+                    "When motion_capabilities is supplied, use its actual source duration and input modes to choose feasible coverage. "
+                    "Use the full source duration creatively; prioritize the intended action and avoid needless repetition. "
                     "Use Vietnamese title and description, and an English image_prompt. Return audio notes; "
                     "the preview is silent and the original dialogue is stored separately. "
                     "Use a title up to 100 characters, continuity up to 240, description up to 350, "
@@ -760,6 +769,9 @@ def _stamp_storyboard(job):
         scene.setdefault("shot_id", uuid4().hex)
         scene.setdefault("motion_prompt", scene["description"])
         scene.update(frames=frames, seconds=frames / fps if moving or scene.get("content_scene") else frames // fps)
+    for index, scene in enumerate(board["scenes"]):
+        if scene.get("edit_window") and not draft_edit.current(job, index):
+            scene.pop("edit_window")
     _refresh_cloud_budget(job)
     job["storyboard_sha"] = draft_timeline.digest(job)
     job.update(status="STORYBOARD_REVIEW", stage="STORYBOARD", error=None)
@@ -859,7 +871,15 @@ def _render(job):
                 raise ValueError("Motion clips exceed the production assembly budget")
             command += ["-threads", "1", "-i", str(clip)]
             frames = scene.get("frames", int(scene["seconds"] * fps))
-            filters.append(f"[{index}:v]trim=end_frame={frames},setpts=PTS-STARTPTS,setsar=1[v{index}]")
+            edit = draft_edit.current(job, index)
+            if scene.get("edit_window") and edit is None:
+                raise ValueError("Editorial source checkpoint changed.")
+            if edit:
+                if draft_edit.source_count(clip, folder, studio_runtime.job_output(job).max_frames) != edit["source_frames"]:
+                    raise ValueError("Editorial source frame count changed.")
+                filters.append(f"[{index}:v]" + draft_edit.video_filter(edit, frames, fps) + f"[v{index}]")
+            else:
+                filters.append(f"[{index}:v]trim=end_frame={frames},setpts=PTS-STARTPTS,setsar=1[v{index}]")
             streams.append(f"[v{index}]")
             if native_audio:
                 samples = frames * 48000 // fps
@@ -920,7 +940,8 @@ def _render(job):
                        "subtitle_sha": _sha(subtitles) if subtitles else None,
                        "shots": [{key: scene.get(key) for key in ("shot_id", "frames", "job_id", "asset",
                                   "motion_job", "motion_sha")} | ({"motion_source": scene["motion_source"]}
-                                      if scene.get("motion_source") else {}) for scene in job["board"]["scenes"]]}
+                                      if scene.get("motion_source") else {}) | ({"edit_window": scene["edit_window"]}
+                                      if scene.get("edit_window") else {}) for scene in job["board"]["scenes"]]}
             if audio_evidence:
                 receipt["audio"] = audio_evidence
             record = ensure_local_root(target.with_suffix(".receipt.json"))
@@ -1407,9 +1428,15 @@ def _storyboard_action(job, action, data):
     checkpoints = [{key: scene.get(key) for key in (
         "shot_id", "image_key", "job_id", "asset", "motion_job", "motion_sha")} | (
         {"motion_source": scene["motion_source"]} if scene.get("motion_source") else {}) for scene in scenes]
-    if action not in {"storyboard-duration", "storyboard-audio", "storyboard-continuity", "storyboard-audio-direct", "storyboard-quality-repair"}:
+    if action not in {"storyboard-duration", "storyboard-audio", "storyboard-continuity", "storyboard-audio-direct", "storyboard-quality-repair", "storyboard-edit-direct"}:
         index = _number(data["index"], 0, len(scenes) if action == "storyboard-add" else len(scenes)-1)
-    if action == "storyboard-quality-repair":
+    if action == "storyboard-edit-direct":
+        proposals = draft_edit.propose(job, data)
+        if not proposals:
+            return job
+        for i, window in proposals:
+            scenes[i]["edit_window"] = window
+    elif action == "storyboard-quality-repair":
         from agentforge.features.film_studio import draft_quality
         targets = draft_quality.repair_targets(job, data)
         if type(data.get("allow_cloud")) is not bool:
@@ -1581,6 +1608,9 @@ def _storyboard_action(job, action, data):
     draft_continuity.clear_stale_boundaries(scenes)
     _stamp_storyboard(job)
     draft_continuity.invalidate_dependencies(scenes, original["scenes"], checkpoints)
+    for index, scene in enumerate(scenes):
+        if scene.get("edit_window") and not draft_edit.current(job, index):
+            scene.pop("edit_window")
     _refresh_cloud_budget(job)
     job["storyboard_sha"] = draft_timeline.digest(job)
     draft_continuity.validate(job)

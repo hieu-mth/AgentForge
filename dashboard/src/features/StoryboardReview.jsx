@@ -7,7 +7,7 @@ import {groupDraftScenes} from './studioScenes.js';
 import {productionMethodLabels,cloudSecondsRemainingEstimate} from './studioDuration.js';
 import './storyboard-review.css';
 
-export function StoryboardReview({job,modelRoutes,busy,error,onClose,onApprove,onEdit,onRewrite,onAdd,onMove,onRemove,onPreview,onDuration,onRegenerate,onVisualReview,onVisualReviewBatch,onQualityRepair,onAudio,onContinuity,onAudioDirect}){
+export function StoryboardReview({job,modelRoutes,busy,error,onClose,onApprove,onEdit,onRewrite,onAdd,onMove,onRemove,onPreview,onDuration,onRegenerate,onVisualReview,onVisualReviewBatch,onQualityRepair,onEditDirect,onAudio,onContinuity,onAudioDirect}){
   const [shot,setShot]=useState(null);
   const [seconds,setSeconds]=useState(null);
   const [view,setView]=useState('scenes');
@@ -48,6 +48,7 @@ export function StoryboardReview({job,modelRoutes,busy,error,onClose,onApprove,o
     {onVisualReviewBatch&&<div className="storyboard-context">
       <Space wrap>
         <Button disabled={busy} onClick={onVisualReviewBatch}>AI đánh giá tối đa 8 cảnh chưa kiểm tra</Button>
+        {onEditDirect&&<Button disabled={busy} onClick={onEditDirect}>AI đề xuất dựng lại từ clip nguồn</Button>}
         {onQualityRepair&&<Button disabled={busy||(job.qa_repairs??0)>=2||!scenes.some(s=>job.visual_reviews?.[s.shot_id]?.verdict==='FAIL'&&job.visual_reviews[s.shot_id].video_sha===job.video_sha)}
           onClick={onQualityRepair}>AI đề xuất sửa cảnh lỗi ({job.qa_repairs??0}/2)</Button>}
       </Space>
@@ -157,6 +158,8 @@ export function StoryboardReview({job,modelRoutes,busy,error,onClose,onApprove,o
           {scene.motion_prompt&&<p><strong>Prompt chuyển động</strong><br/>{scene.motion_prompt}</p>}
           {scene.audio&&<p><strong>Âm thanh dự kiến</strong><br/>{scene.audio}</p>}
         </details>
+        {scene.edit_window&&<Alert type="info" showIcon message="AI chọn đoạn dựng từ clip nguồn"
+          description={`Frame ${scene.edit_window.start_frame}–${scene.edit_window.end_frame-1} · Tốc độ ${((scene.edit_window.end_frame-scene.edit_window.start_frame)/scene.frames).toFixed(2)}x · ${scene.edit_window.reason}`}/>}
         {visualReview&&<Alert showIcon type={visualReview.verdict==='FAIL'?'warning':'info'}
           message={'AI đánh giá frame mẫu · '+({PASS:'Mẫu phù hợp',FAIL:'Có lỗi',UNCERTAIN:'Chưa đủ bằng chứng'}[visualReview.verdict]??visualReview.verdict)}
           description={<div><p>{visualReview.summary}</p>{visualReview.issues.map((issue,i)=><p key={i}>• {issue}</p>)}
