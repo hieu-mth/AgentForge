@@ -3,6 +3,7 @@ import hashlib
 import json
 import re
 import sqlite3
+import subprocess
 import time
 from contextlib import closing, nullcontext
 from uuid import uuid4
@@ -10,6 +11,7 @@ from uuid import uuid4
 from agentforge import ops_control
 from agentforge.ai import model_hub, registry
 from agentforge.features.film_studio import draft_continuity
+from agentforge.features.film_studio.cloud_media_assets import CloudMediaDownloadError
 from agentforge.features.film_studio.draft_resources import NeedsReconciliation, ResourceBlocked
 from agentforge.features.film_studio.studio_contracts import ProviderRequestError
 from agentforge.features.media import mp4, render, visual_jobs
@@ -60,6 +62,52 @@ def verify_download(path, seconds, profile):
     spec = output_profile(profile)
     return mp4.verify_video(path, seconds, fps=spec.fps, resolution=spec.resolution,
                             require_audio=native_audio(profile))
+
+
+MAX_OUTPUT_ATTEMPTS = 3
+
+
+class CloudOutputError(NeedsReconciliation):
+    def __init__(self, reason, *, retryable=False):
+        self.retryable = retryable
+        super().__init__("Cloud output: " + reason + " Resume the existing job; do not resubmit.")
+
+
+def collect_output(row, response, profile):
+    """Collect one completed job's output without changing its ledger or budget."""
+    target = _path(row)
+    temporary = ensure_local_root(target.with_name(uuid4().hex + ".part.mp4"))
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if not target.exists():
+            try:
+                _transport(profile).download_video(response, temporary, row["seconds"])
+            except CloudMediaDownloadError as exc:
+                raise CloudOutputError(str(exc), retryable=exc.retryable) from None
+            except (RuntimeError, subprocess.TimeoutExpired):
+                raise CloudOutputError("FFmpeg normalization failed or timed out.") from None
+            except (ValueError, OSError, KeyError, TypeError):
+                raise CloudOutputError("Download or media input validation failed.") from None
+            path = temporary
+        else:
+            # A crash after rename may have left a valid file. Never overwrite
+            # an existing checkpoint without explicit recovery.
+            path = target
+        try:
+            digest = verify_download(path, row["seconds"], profile)
+        except mp4.VideoVerificationError as exc:
+            raise CloudOutputError(str(exc)) from None
+        except (RuntimeError, subprocess.TimeoutExpired):
+            raise CloudOutputError("FFmpeg/ffprobe verification failed or timed out.") from None
+        except (ValueError, OSError, KeyError, TypeError, IndexError):
+            raise CloudOutputError("Local video verification failed.") from None
+        if path == temporary:
+            temporary.replace(target)
+        return digest
+    except OSError:
+        raise CloudOutputError("Local output file could not be stored or accessed.") from None
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def workflow_sha(profile):
@@ -549,6 +597,7 @@ def run_shot(scene, index, prepared, profile, save, cancelled, *, dispatch_guard
     if row["state"] != "SUBMITTED":
         raise NeedsReconciliation("Cloud motion submission has no confirmed provider ID.")
     deadline = time.monotonic() + 600
+    output_attempts = 0
     while time.monotonic() < deadline:
         if cancelled():
             raise NeedsReconciliation("Cloud job may still be running; reconcile before cancellation.")
@@ -564,24 +613,21 @@ def run_shot(scene, index, prepared, profile, save, cancelled, *, dispatch_guard
                 raise ValueError("BigModel từ chối nội dung (1301). Kiểm tra cảnh và ảnh nguồn; sửa storyboard trước khi duyệt lại.")
             raise ValueError("Cloud provider reported failure.")
         if response["status"] == "completed":
-            output = _path(row)
-            temp = ensure_local_root(folder / (uuid4().hex + ".part.mp4"))
+            output_attempts += 1
             try:
-                if output.exists():
-                    # Recover an interrupted finalization only after technical re-verification.
-                    digest = verify_download(output, seconds, profile)
-                else:
-                    transport.download_video(response, temp, seconds)
-                    digest = verify_download(temp, seconds, profile)
-                    temp.replace(output)
-                _state(row["id"], "VERIFIED", digest=digest)
-                scene["motion_sha"] = digest
-                save()
-                return
-            except (ValueError, OSError, KeyError, TypeError):
-                raise NeedsReconciliation("Cloud output could not be verified; resume the existing job.") from None
-            finally:
-                temp.unlink(missing_ok=True)
+                digest = collect_output(row, response, profile)
+            except CloudOutputError as exc:
+                if (not exc.retryable or output_attempts >= MAX_OUTPUT_ATTEMPTS
+                        or time.monotonic() >= deadline):
+                    raise
+                # Next iteration polls the SAME provider ID for a fresh URL.
+                # No new generation, reservation, or relaxation of verification.
+                time.sleep(2 * output_attempts)
+                continue
+            _state(row["id"], "VERIFIED", digest=digest)
+            scene["motion_sha"] = digest
+            save()
+            return
         time.sleep(5)
     raise NeedsReconciliation("Cloud job still pending; resume the existing job.")
 

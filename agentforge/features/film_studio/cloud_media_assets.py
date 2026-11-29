@@ -10,6 +10,20 @@ from agentforge.features.media import mp4, render
 from agentforge.paths import ensure_local_root
 
 
+class CloudMediaDownloadError(ValueError):
+    """Sanitized download failure; retry means GET the same job, never POST."""
+
+    def __init__(self, message, *, retryable=False):
+        self.retryable = retryable
+        super().__init__(message)
+
+
+def download_http_error(status):
+    # Refresh a possibly expired signed URL; do not follow redirects.
+    return CloudMediaDownloadError(f"CDN HTTP {status}.",
+        retryable=status in {403, 404, 408, 425, 429, 500, 502, 503, 504})
+
+
 def _public_addresses(host):
     addresses = {item[4][0] for item in socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)}
     if not addresses or any(not ipaddress.ip_address(ip).is_global or ipaddress.ip_address(ip).is_multicast
@@ -28,7 +42,10 @@ def download_to(url, stream, max_bytes):
         raise ValueError("Unsafe Cloud media download URL.")
     # Pin the validated address, but verify TLS against the original host.
     # No authorization header and no redirects to arbitrary destinations.
-    address = _public_addresses(parsed.hostname)[0]
+    try:
+        address = _public_addresses(parsed.hostname)[0]
+    except OSError:
+        raise CloudMediaDownloadError("CDN DNS lookup failed.", retryable=True) from None
     conn = http.client.HTTPSConnection(parsed.hostname, timeout=30)
     try:
         with socket.create_connection((address, 443), timeout=30) as sock:
@@ -36,15 +53,17 @@ def download_to(url, stream, max_bytes):
             conn.request("GET", parsed.path + ("?" + parsed.query if parsed.query else ""))
             response = conn.getresponse()
             if response.status != 200:
-                raise ValueError("Cloud media download unavailable.")
+                raise download_http_error(response.status)
             total = 0
             while chunk := response.read(1024 * 1024):
                 total += len(chunk)
                 if total > max_bytes:
                     raise ValueError("Cloud media output exceeds size limit.")
                 stream.write(chunk)
+    except ssl.SSLCertVerificationError:
+        raise CloudMediaDownloadError("CDN TLS certificate verification failed.") from None
     except (OSError, http.client.HTTPException):
-        raise ValueError("Cloud media download failed.") from None
+        raise CloudMediaDownloadError("CDN download interrupted.", retryable=True) from None
     finally:
         conn.close()
 
