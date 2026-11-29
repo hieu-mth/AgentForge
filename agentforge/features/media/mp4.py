@@ -64,7 +64,7 @@ def verify_video(path, seconds, *, fps, resolution, require_audio=False):
         cwd=path.parent, timeout=30)
     video = json.loads(meta.stdout)["streams"][0]
     if (video["width"], video["height"]) != tuple(resolution) or Fraction(video["avg_frame_rate"]) != fps:
-        raise VideoVerificationError("Video output does not match the approved resolution or FPS.")
+        raise VideoVerificationError("Video output does not match the approved profile (resolution or FPS).")
     decoded = render._run_process([render._ffmpeg(), "-nostdin", "-v", "error", "-xerror",
         "-i", str(path), "-map", "0:v:0", "-progress", "pipe:1", "-f", "null", "-"],
         cwd=path.parent, timeout=90)
