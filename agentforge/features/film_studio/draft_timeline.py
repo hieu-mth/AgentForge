@@ -11,6 +11,7 @@ MOTION_PRODUCTION_SHOT_BUDGET = 32
 MOTION_PRESETS = {4: (2, 2), 6: (3, 3), 15: (8, 9),
                   30: (15, 16)}
 MAX_VERSIONS = 12
+# Keep retired edit_window in historical digest verification. New versions never create it.
 STORY_FIELDS = ("description", "image_prompt", "motion_prompt", "character_ids",
                 "audio", "continuity", "script_range", "shot_id", "frames", "caption", "scene_notes", "duration_weight",
                 "suggested_seconds", "shot_reason", "content_scene", "content_shot", "content_shot_count",

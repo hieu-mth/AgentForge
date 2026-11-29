@@ -7,7 +7,7 @@ import {groupDraftScenes} from './studioScenes.js';
 import {productionMethodLabels,cloudSecondsRemainingEstimate} from './studioDuration.js';
 import './storyboard-review.css';
 
-export function StoryboardReview({job,modelRoutes,busy,error,onClose,onApprove,onEdit,onRewrite,onAdd,onMove,onRemove,onPreview,onDuration,onRegenerate,onVisualReview,onVisualReviewBatch,onQualityRepair,onEditDirect,onAudio,onContinuity,onAudioDirect}){
+export function StoryboardReview({job,modelRoutes,busy,error,onClose,onApprove,onEdit,onRewrite,onAdd,onMove,onRemove,onPreview,onDuration,onRegenerate,onVisualReview,onVisualReviewBatch,onQualityRepair,onRestoreEdit,onAudio,onContinuity,onAudioDirect}){
   const [shot,setShot]=useState(null);
   const [seconds,setSeconds]=useState(null);
   const [view,setView]=useState('scenes');
@@ -21,6 +21,7 @@ export function StoryboardReview({job,modelRoutes,busy,error,onClose,onApprove,o
   const index=Math.max(0,scenes.findIndex((s,i)=>(s.shot_id??i)===shot));
   const scene=scenes[index];
   const reviewing=job.status==='STORYBOARD_REVIEW';
+  const retiredEdit=scenes.some(scene=>Object.hasOwn(scene,'edit_window'));
   const review=job.visual_reviews?.[scene?.shot_id];
   const visualReview=review?.video_sha===job.video_sha&&review?.storyboard_sha===job.storyboard_sha?review:null;
   const authoredScenes=job.duration_plan?.content_scene_count;
@@ -36,10 +37,13 @@ export function StoryboardReview({job,modelRoutes,busy,error,onClose,onApprove,o
         {reviewing&&<div className="env-muted">Duyệt phiên bản này để {job.production_plan?.method==='cloud'?'tạo video cloud trực tiếp':'tạo ảnh'+(job.brief.mode==='motion'?' và chuyển động':'')} tuần tự cho {scenes.length} {authoredScenes?'shot':'cảnh'}.</div>}
       </div>
       <Space wrap><Button onClick={onClose}>{reviewing?'Xem sau':'Đóng'}</Button>
-        {reviewing&&<Button type="primary" disabled={busy} onClick={onApprove}>Duyệt và bắt đầu sản xuất</Button>}
+        {reviewing&&<Button type="primary" disabled={busy||retiredEdit} onClick={onApprove}>Duyệt và bắt đầu sản xuất</Button>}
       </Space>
     </div>}>
     {error&&<Alert type="error" showIcon message={error}/>}
+    {retiredEdit&&<Alert type="warning" showIcon message="Phiên bản dùng AI hậu kỳ thử nghiệm đã ngừng"
+      description="Video cũ và lịch sử vẫn được giữ. Khôi phục cách dựng mặc định trước khi sản xuất lại."
+      action={onRestoreEdit&&<Button disabled={busy} onClick={onRestoreEdit}>Khôi phục cách dựng mặc định</Button>}/>}
     {job.production_plan&&<Alert showIcon type="info" message={"Phương pháp: "+productionMethodLabels[job.production_plan.method]+" · "+job.production_plan.motion_ref}
       description={<><p>{job.production_plan.reason}</p>{job.production_plan.method!=="local"&&<p>Cloud đã giữ ngân sách: {job.cloud_motion_seconds??0} giây. Dự kiến cần thêm {cloudSecondsRemainingEstimate(job)??'—'} giây; giới hạn đã lập kế hoạch {job.production_plan.max_cloud_seconds} giây. Cloud có thể tính phí theo toàn bộ clip được sinh, kể cả phần bị cắt. {job.production_plan.native_audio!==false?'Có âm thanh native nếu chưa có Audio Director.':''}</p>}</>}/>}
     {reviewing&&job.deferred_media_binding&&<Alert type="info" showIcon
@@ -48,7 +52,6 @@ export function StoryboardReview({job,modelRoutes,busy,error,onClose,onApprove,o
     {onVisualReviewBatch&&<div className="storyboard-context">
       <Space wrap>
         <Button disabled={busy} onClick={onVisualReviewBatch}>AI đánh giá tối đa 8 cảnh chưa kiểm tra</Button>
-        {onEditDirect&&<Button disabled={busy} onClick={onEditDirect}>AI đề xuất dựng lại từ clip nguồn</Button>}
         {onQualityRepair&&<Button disabled={busy||(job.qa_repairs??0)>=2||!scenes.some(s=>job.visual_reviews?.[s.shot_id]?.verdict==='FAIL'&&job.visual_reviews[s.shot_id].video_sha===job.video_sha)}
           onClick={onQualityRepair}>AI đề xuất sửa cảnh lỗi ({job.qa_repairs??0}/2)</Button>}
       </Space>
@@ -158,8 +161,6 @@ export function StoryboardReview({job,modelRoutes,busy,error,onClose,onApprove,o
           {scene.motion_prompt&&<p><strong>Prompt chuyển động</strong><br/>{scene.motion_prompt}</p>}
           {scene.audio&&<p><strong>Âm thanh dự kiến</strong><br/>{scene.audio}</p>}
         </details>
-        {scene.edit_window&&<Alert type="info" showIcon message="AI chọn đoạn dựng từ clip nguồn"
-          description={`Frame ${scene.edit_window.start_frame}–${scene.edit_window.end_frame-1} · Tốc độ ${((scene.edit_window.end_frame-scene.edit_window.start_frame)/scene.frames).toFixed(2)}x · ${scene.edit_window.reason}`}/>}
         {visualReview&&<Alert showIcon type={visualReview.verdict==='FAIL'?'warning':'info'}
           message={'AI đánh giá frame mẫu · '+({PASS:'Mẫu phù hợp',FAIL:'Có lỗi',UNCERTAIN:'Chưa đủ bằng chứng'}[visualReview.verdict]??visualReview.verdict)}
           description={<div><p>{visualReview.summary}</p>{visualReview.issues.map((issue,i)=><p key={i}>• {issue}</p>)}

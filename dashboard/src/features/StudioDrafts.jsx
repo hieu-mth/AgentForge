@@ -116,7 +116,8 @@ export function StudioDrafts({mutate,onCharacters}) {
   const featured=selectedId===null?visibleDrafts[0]:visibleDrafts.find(job=>job.id===selectedId);
   const reviewing=drafts.find(job=>job.id===storyboardId&&job.board);
   const sourceDraft=drafts.find(job=>job.id===sourceId);
-  const canEdit=reviewing?.storyboard_version&&['STORYBOARD_REVIEW','FAILED','REVIEW'].includes(reviewing.status);
+  const retiredEdit=reviewing?.board?.scenes?.some(scene=>Object.hasOwn(scene,'edit_window'));
+  const canEdit=!retiredEdit&&reviewing?.storyboard_version&&['STORYBOARD_REVIEW','FAILED','REVIEW'].includes(reviewing.status);
   const canChangeLayout=canEdit&&reviewing.editor_constraints?.layout_editable===true;
   const sceneCount=reviewing?.board.scenes.length;
   const [minScenes,maxScenes]=storyboardShotLimits(reviewing);
@@ -336,11 +337,11 @@ export function StudioDrafts({mutate,onCharacters}) {
         title:'Đánh giá các cảnh chưa kiểm tra?',content:'Tối đa 8 lượt AI. Nếu dùng cloud, frame mẫu sẽ được gửi đến provider đã chọn và tính vào ngân sách.',
         okText:'Đánh giá',cancelText:'Hủy',onOk:()=>run('/'+reviewing.id+'/visual-review-batch',{sha256:reviewing.storyboard_sha,video_sha:reviewing.video_sha,max_reviews:8,allow_cloud:true}),
       }):null}
-      onEditDirect={canEdit&&reviewing.status==='REVIEW'&&reviewing.video_sha&&reviewing.brief.mode==='motion'&&!reviewing.audio_plan&&!( ['cloud','hybrid'].includes(reviewing.production_plan?.method)&&reviewing.production_plan?.native_audio!==false)?()=>modal.confirm({
-        title:'AI dựng lại từ clip nguồn?',content:'Tối đa 8 clip độc lập. AI xem frame mẫu của clip nguồn và chọn khoảng dựng; không tạo lại ảnh/video. Nếu dùng cloud, lượt phân tích tính vào ngân sách. Giữ phiên bản gốc và cần duyệt bản mới.',
-        okText:'Đề xuất dựng',cancelText:'Hủy',onOk:()=>storyboard(reviewing,'edit-direct',{video_sha:reviewing.video_sha,allow_cloud:true}),
+      onRestoreEdit={retiredEdit&&['STORYBOARD_REVIEW','FAILED','REVIEW','APPROVED','REJECTED','CANCELLED'].includes(reviewing.status)?()=>modal.confirm({
+        title:'Khôi phục cách dựng mặc định?',content:'Bỏ phương án cắt/tăng tốc thử nghiệm. Giữ nguyên clip nguồn, timeline, lịch sử và ngân sách cloud. Duyệt phiên bản mới để dựng lại.',
+        okText:'Khôi phục',cancelText:'Hủy',onOk:()=>storyboard(reviewing,'restore-edit'),
       }):null}
-      onQualityRepair={reviewing.status==='REVIEW'&&reviewing.video_sha?()=>modal.confirm({
+      onQualityRepair={!retiredEdit&&reviewing.status==='REVIEW'&&reviewing.video_sha?()=>modal.confirm({
         title:'AI đề xuất sửa các cảnh lỗi?',content:'Tối đa 2 cảnh mỗi production. AI sửa prompt, giữ kịch bản và tạo phiên bản mới. Model cloud có thể tính phí. Không tự render trước duyệt.',
         okText:'Đề xuất sửa',cancelText:'Hủy',onOk:()=>storyboard(reviewing,'quality-repair',{video_sha:reviewing.video_sha,max_repairs:2,allow_cloud:true}),
       }):null}
