@@ -578,7 +578,7 @@ try {
   const failedStoryboard=settings.getByRole('dialog',{name:'Ý tưởng mới'});
   await failedStoryboard.getByRole('heading',{name:'Cảnh 2',exact:true}).waitFor();
   await failedStoryboard.getByText('Shot cần xử lý',{exact:true}).waitFor();
-  await failedStoryboard.getByText('Cat sits calmly',{exact:true}).waitFor();
+  await failedStoryboard.locator('details[open] p').filter({hasText:'Prompt chuyển động'}).filter({hasText:'Cat sits calmly'}).waitFor({state:'visible'});
   await failedStoryboard.getByRole('button',{name:'Sửa cảnh',exact:true}).click();
   const shotEditor=settings.getByRole('dialog',{name:'Sửa cảnh 2',exact:true});
   await shotEditor.getByText('Sửa riêng shot này',{exact:true}).waitFor();
