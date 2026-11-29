@@ -1,5 +1,5 @@
 import {useState} from 'react';
-import {Alert,Button,Card,Form,Input,Select,Space} from 'antd';
+import {Alert,Button,Card,Checkbox,Form,Input,Select,Space} from 'antd';
 import {NumberField} from '../components/NumberField.jsx';
 import {useResource} from '../use_resource.jsx';
 import {videoModes,durationBounds} from './studioDuration.js';
@@ -36,8 +36,14 @@ export function StudioBriefForm({hub,pending,waiting,onCharacters,onSubmit}){
   const ready=hub.data?.production_options?.methods?.find(option=>option.id===method)?.execution_ready;
   const targetBounds=durationBounds(hub.data,moving?'motion':'still');
   const activeCharacters=(characters.data?.characters??[]).filter(item=>!item.archived);
+  const selected=casting==='manual'&&values.characterIds?.length===1?activeCharacters.find(c=>c.id===values.characterIds[0]):null;
+  const referencePack=selected?.reference_pack;
+  const referenceReady=Boolean(referencePack?.roles.includes('primary')&&!characters.loading&&!characters.error);
+  const [useReference,setUseReference]=useState(false);
+  const referenceEnabled=useReference&&referenceReady;
   function resetBrief(){
     form.setFieldsValue(briefDefaults);
+    setUseReference(false);
     try {
       localStorage.removeItem(editorKey);
       setSaveFailed(false);
@@ -48,8 +54,9 @@ export function StudioBriefForm({hub,pending,waiting,onCharacters,onSubmit}){
   return (
     <Card className="env-panel" title="Tạo video mới"
       extra={<Button onClick={onCharacters}>Thư viện nhân vật</Button>}>
-    <Form aria-label="Tạo video mới" form={form} layout="vertical" onFinish={values=>onSubmit(values,resetBrief)} initialValues={initialBrief}
-      onValuesChange={(_,next)=>{
+    <Form aria-label="Tạo video mới" form={form} layout="vertical" onFinish={values=>onSubmit({...values,...(referenceEnabled?{characterReferenceRevision:referencePack.revision}:{})},resetBrief)} initialValues={initialBrief}
+      onValuesChange={(changed,next)=>{
+        if('casting' in changed||'characterIds' in changed)setUseReference(false);
         try {
           localStorage.setItem(editorKey,JSON.stringify(next));
           setSaveFailed(false);
@@ -95,6 +102,10 @@ export function StudioBriefForm({hub,pending,waiting,onCharacters,onSubmit}){
         <Select aria-label="Nhân vật từ thư viện" mode="multiple" maxCount={2} loading={characters.loading} placeholder="Chọn tối đa hai nhân vật"
           options={activeCharacters.map(item=>({value:item.id,label:item.name}))}
           notFoundContent={characters.error?'Không đọc được thư viện':'Chưa có nhân vật'}/>
+      </Form.Item>}
+      {referenceReady&&<Form.Item>
+        <Checkbox checked={referenceEnabled} onChange={e=>setUseReference(e.target.checked)}>Dùng ảnh tham chiếu nhân vật (thử nghiệm)</Checkbox>
+        <p className="env-muted">Gửi ảnh chân dung và toàn thân (nếu có) của {selected.name} đến model tạo ảnh được phân công khi duyệt sản xuất. Bộ ảnh v{referencePack.revision} được khóa theo production. Chỉ áp dụng shot có nhân vật này.</p>
       </Form.Item>}
       {casting==='manual'&&characters.error&&<Alert type="warning" showIcon message="Không đọc được thư viện nhân vật"
         action={<Button onClick={characters.reload}>Thử lại</Button>}/>}
