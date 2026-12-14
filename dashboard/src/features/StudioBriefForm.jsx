@@ -5,7 +5,7 @@ import {useResource} from '../use_resource.jsx';
 import {videoModes,durationBounds} from './studioDuration.js';
 
 const editorKey='agentforge.studio.video-brief.v1';
-const briefDefaults={idea:'',durationMode:'auto',targetSeconds:12,ratio:'9:16',mode:'motion',routeStrategy:'assigned',casting:'auto',characterIds:[]};
+const briefDefaults={idea:'',durationMode:'auto',targetSeconds:12,ratio:'9:16',mode:'motion',routeStrategy:'assigned',casting:'auto',characterIds:[],subjectIds:[]};
 function savedBrief(){
   try {
     const saved=JSON.parse(localStorage.getItem(editorKey));
@@ -15,6 +15,7 @@ function savedBrief(){
     if(!['assigned','auto'].includes(next.routeStrategy))next.routeStrategy='assigned';
     if(!['auto','manual','none'].includes(next.casting))next.casting='auto';
     if(!Array.isArray(next.characterIds))next.characterIds=[];
+    if(!Array.isArray(next.subjectIds))next.subjectIds=[];
     return next;
   } catch {
     return briefDefaults;
@@ -35,7 +36,10 @@ export function StudioBriefForm({hub,pending,waiting,onCharacters,onSubmit}){
   const method=values.routeStrategy??'assigned';
   const ready=hub.data?.production_options?.methods?.find(option=>option.id===method)?.execution_ready;
   const targetBounds=durationBounds(hub.data,moving?'motion':'still');
-  const activeCharacters=(characters.data?.characters??[]).filter(item=>!item.archived);
+  const activeSubjects=(characters.data?.characters??[]).filter(item=>!item.archived);
+  const activeCharacters=activeSubjects.filter(item=>!['prop','location'].includes(item.kind));
+  const availableAssets=activeSubjects.filter(item=>['prop','location'].includes(item.kind));
+  const pinnedSelection=Array.isArray(values.subjectIds)&&values.subjectIds.length>0;
   const selected=casting==='manual'&&values.characterIds?.length===1?activeCharacters.find(c=>c.id===values.characterIds[0]):null;
   const referencePack=selected?.reference_pack;
   const referenceReady=Boolean(referencePack?.roles.includes('primary')&&!characters.loading&&!characters.error);
@@ -102,6 +106,14 @@ export function StudioBriefForm({hub,pending,waiting,onCharacters,onSubmit}){
         <Select aria-label="Nhân vật từ thư viện" mode="multiple" maxCount={2} loading={characters.loading} placeholder="Chọn tối đa hai nhân vật"
           options={activeCharacters.map(item=>({value:item.id,label:item.name}))}
           notFoundContent={characters.error?'Không đọc được thư viện':'Chưa có nhân vật'}/>
+      </Form.Item>}
+      {(availableAssets.length>0||pinnedSelection)&&<Form.Item name="subjectIds" label="Đạo cụ và bối cảnh"
+        extra="Chọn tối đa bốn hồ sơ. Studio giữ mô tả khi lập cảnh, không gửi ảnh và không tính vào hai chỗ nhân vật."
+        rules={[{validator:(_,ids)=>Array.isArray(ids)&&ids.length<=4&&ids.every(id=>availableAssets.some(item=>item.id===id))
+          ?Promise.resolve():Promise.reject(new Error('Chọn đạo cụ / bối cảnh đang hoạt động hoặc bỏ mục đã lưu trữ.'))}]}>
+        <Select aria-label="Đạo cụ và bối cảnh" mode="multiple" maxCount={4} loading={characters.loading}
+          placeholder="Ví dụ: điện thoại xanh, phòng khách" options={availableAssets.map(item=>({
+            value:item.id,label:item.name+' · '+(item.kind==='prop'?'Đạo cụ':'Bối cảnh')}))}/>
       </Form.Item>}
       {referenceReady&&<Form.Item>
         <Checkbox checked={referenceEnabled} onChange={e=>setUseReference(e.target.checked)}>Dùng ảnh tham chiếu nhân vật (thử nghiệm)</Checkbox>
