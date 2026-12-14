@@ -49,3 +49,35 @@ Giữ lại cả shot bị loại; tối đa một lượt làm lại được d
 
 Xem [quy trình sản xuất](PRODUCTION.md) để tái sử dụng receipt, kiểm tra mẫu frame,
 soát đầu ra FFmpeg và chuẩn bị handoff.
+
+### Ghi kết quả cổng 1 bằng lệnh local
+
+Đặt JSON, các file tham chiếu và MP4 cùng thư mục (có thể ở thư mục con).
+Ví dụ manifest một shot đang chờ xem. Mỗi cấu hình so sánh có manifest riêng;
+giữ nguyên phiên bản thử, mã SHA ảnh và tỷ lệ khung hình giữa các lượt.
+
+```json
+{
+  "trial": "studio-occlusion-v1",
+  "aspect": "9:16",
+  "references": {"lead": "cat-a.png", "second_cat": "cat-b.png", "blue_phone": "phone.png"},
+  "attempts": [{"shot": "approach", "clip": "approach-1.mp4", "model": "provider / exact model version"}]
+}
+```
+
+Chạy `python -m scripts.studio_film_benchmark path/to/trial.json`. Lệnh chỉ đọc
+file local, xác minh decode bằng FFmpeg/ffprobe và xuất JSON. Dùng mã SHA trong
+kết quả để ghim phần chấm tay vào đúng MP4; thêm hai shot `occlusion` và `reverse`.
+Sau khi xem toàn bộ mỗi shot, điền `review` dạng:
+
+```json
+{"sha256": "<SHA MP4>", "scores": {"identity": 4, "motion": 4, "continuity": 4,
+ "framing": 4, "audio": 4}, "critical": false, "note": "Không có lỗi nghiêm trọng"}
+```
+
+Nếu loại shot, ghi lý do trong `note`, giữ lượt loại trong manifest. Ghi
+`runtime_seconds`, `job_id`, `seed`, `cost_usd` nếu biết. Thiếu chi phí thì để
+trống, không điền 0 thay cho số chưa biết. Chi phí mỗi giây giữ lại tính cả lượt
+loại và chỉ hiện khi cổng đạt và có đủ số tiền. Mã thoát 0 là đạt cổng shot,
+1 là chưa đạt/chưa chấm, 2 là đầu vào lỗi. Cổng này **không** thay việc xem cả
+chuỗi ở tốc độ thường và kiểm tra các điểm cắt.
