@@ -1,11 +1,12 @@
 import {useState} from 'react';
-import {Alert, Button, Select, Space, Typography} from 'antd';
+import {App as AntApp, Alert, Button, Select, Space, Typography} from 'antd';
 import {api,requestError} from '../api.js';
 
 const {Text}=Typography;
 const seconds=value=>new Intl.NumberFormat('vi-VN',{maximumFractionDigits:3}).format(value)+' giây';
 
-export function FilmSequence({productions}){
+export function FilmSequence({productions,mutate}){
+  const {modal}=AntApp.useApp();
   const groups=new Map();
   for(const row of productions){
     if(row.state!=='RENDER_RECEIPT_PRESENT_UNINSPECTED'||!row.episode_sha256)continue;
@@ -16,17 +17,18 @@ export function FilmSequence({productions}){
   const [selected,setSelected]=useState(null);
   const [episodes,setEpisodes]=useState([]);
   const [result,setResult]=useState(null);
+  const [receipt,setReceipt]=useState(null);
   const [error,setError]=useState(null);
   const [busy,setBusy]=useState(false);
   const film=selected||films[0];
-  const change=items=>{setEpisodes(items);setResult(null);setError(null);};
+  const change=items=>{setEpisodes(items);setResult(null);setReceipt(null);setError(null);};
   const move=(index,offset)=>{
     const next=[...episodes];
     [next[index],next[index+offset]]=[next[index+offset],next[index]];
     change(next);
   };
   const inspect=async()=>{
-    setBusy(true);setResult(null);setError(null);
+    setBusy(true);setResult(null);setReceipt(null);setError(null);
     try{
       setResult(await api('/api/film/sequences/'+[film,...episodes].map(encodeURIComponent).join('/'),{timeoutMs:30000}));
     }catch(error){
@@ -35,11 +37,32 @@ export function FilmSequence({productions}){
       setBusy(false);
     }
   };
+  const confirmRender=()=>modal.confirm({
+    title:'Xuất master MP4 local?',
+    content:<Space direction="vertical">
+      <Text>{result.segments.length} phân đoạn · {seconds(result.runtime_seconds)}</Text>
+      <Text>{episodes.join(' → ')}</Text>
+      <Text>FFmpeg sẽ chạy trên máy này. Không gọi model, không ghi đè và không đăng video.</Text>
+    </Space>,
+    okText:'Xác nhận xuất',cancelText:'Hủy',
+    onOk:async()=>{
+      setBusy(true);setError(null);
+      try{
+        setReceipt(await mutate('/api/film/sequences/render',{
+          ack:'ASSEMBLE_LOCAL_SEQUENCE',film_slug:film,episodes,sequence_sha256:result.sequence_sha256,
+        },{inlineError:true}));
+      }catch(error){
+        setResult(null);setError(requestError(error));
+      }finally{
+        setBusy(false);
+      }
+    },
+  });
   return <details className="studio-details studio-panel-note">
     <summary>Kiểm tra phim dài</summary>
     {!film?<Text type="secondary">Cần ít nhất hai bản dựng có biên nhận trong cùng một phim.</Text>:
       <Space direction="vertical" style={{width:'100%'}}>
-        <Text>Chọn phân đoạn theo thứ tự chiếu. Bước này chỉ kiểm tra, không xuất MP4.</Text>
+        <Text>Chọn phân đoạn theo thứ tự chiếu. Kiểm tra điểm nối trước khi xuất MP4.</Text>
         <Select aria-label="Phim cần kiểm tra" disabled={busy} value={film} style={{width:'100%'}}
           options={films.map(slug=>({label:slug,value:slug}))}
           onChange={slug=>{setSelected(slug);change([]);}}/>
@@ -60,10 +83,15 @@ export function FilmSequence({productions}){
         {error&&<Alert showIcon type="error" title={error}/>}
         {result&&<>
           <Alert showIcon type="info" title={result.segments.length+' phân đoạn · '+seconds(result.runtime_seconds)}
-            description="Chưa xuất master từ danh sách này. Chưa đánh giá hình, tiếng và các điểm nối."/>
+            description={receipt?'Đã xuất master. Cần xem hình, tiếng và các điểm nối.':'Chưa xuất master từ danh sách này. Chưa đánh giá hình, tiếng và các điểm nối.'}/>
           <ul>{result.joins.map(join=><li key={join.frame}>
             {seconds(join.frame/result.fps)} · {join.from_shot} → {join.to_shot}
           </li>)}</ul>
+          {result.can_render&&!receipt&&<Button aria-label="Xuất master MP4" onClick={confirmRender}
+            disabled={busy}>Xuất master MP4</Button>}
+          {receipt&&<Text className="env-break">
+            <code>workspace/films/{film}/sequences/{result.sequence_sha256}/master.mp4</code>
+          </Text>}
           <details className="studio-details"><summary>Mã phiên bản dựng</summary>
             <Text className="env-break" copyable>{result.sequence_sha256}</Text>
           </details>

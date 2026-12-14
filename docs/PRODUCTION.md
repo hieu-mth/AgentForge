@@ -249,6 +249,9 @@ hình, tiếng và phụ đề; receipt chỉ ghi kiểm tra kỹ thuật.
 
 Trên Dashboard, mở **Studio video → Công cụ nâng cao → Tập phim & bản dựng →
 Kiểm tra phim dài**. Thêm các đoạn có biên nhận theo thứ tự chiếu rồi bấm
-**Kiểm tra điểm nối**. Công cụ đọc bản dựng và tính các mốc cần xem, không chạy
-FFmpeg hay tạo master từ giao diện này. Để xuất master, dùng lệnh ở trên với mã
-phiên bản đã kiểm tra.
+**Kiểm tra điểm nối**. Bước này chỉ đọc bản dựng. Khi Dashboard đang bật
+`--allow-external-tools`, bạn có thể chọn **Xuất master MP4** rồi xác nhận một
+lần. AgentForge chỉ xuất đúng thứ tự và mã phiên bản vừa kiểm tra. Nếu thứ tự
+hoặc file đầu vào thay đổi, kiểm tra lại. Giao diện hiện vị trí file local khi
+xuất xong; vẫn cần mở và xem master trước khi sử dụng. Có thể dùng lệnh trên
+thay cho nút xuất.

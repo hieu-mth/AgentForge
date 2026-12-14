@@ -109,7 +109,9 @@ def dispatch(self, route):
             sequence = film_sequence.build(slug, episodes)
         except (ValueError, PermissionError, FileNotFoundError):
             return self._blocked(400, "film_sequence_inputs_invalid")
-        return self._reply(200, sequence)
+        self._session()["reviewed_film_sequence"] = (slug, tuple(episodes), sequence["sequence_sha256"])
+        return self._reply(200, {**sequence, "can_render": self.server.allow_external_actions
+                                 and sequence["runtime_seconds"] <= film_sequence.MAX_RENDER_SECONDS})
     if route == "/api/film/productions":
         from agentforge.features.film_studio.production import list_episodes
         return self._reply(200, {

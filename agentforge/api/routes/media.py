@@ -58,6 +58,27 @@ def handle(server, path, request, session=None):
             draft_pipeline._dispatch()
             return draft_pipeline.public_view(draft_pipeline._read(identifier))
         return draft_pipeline.public_view(result)
+    if path == "/api/film/sequences/render":
+        from agentforge.features.film_studio import film_sequence, production
+        if not server.allow_external_actions:
+            raise PermissionError("Cần bật chế độ công cụ local trước khi xuất phim.")
+        if set(request) != {"ack", "film_slug", "episodes", "sequence_sha256"}:
+            raise ValueError("Yêu cầu xuất phim không hợp lệ.")
+        if request["ack"] != "ASSEMBLE_LOCAL_SEQUENCE":
+            raise PermissionError("Cần xác nhận xuất MP4 local.")
+        slug, episodes = request["film_slug"], request["episodes"]
+        if not isinstance(episodes, list) or not 2 <= len(episodes) <= film_sequence.MAX_SEGMENTS:
+            raise ValueError("Danh sách phân đoạn không hợp lệ.")
+        sha = production._checksum(request["sequence_sha256"], "sequence SHA")
+        key = (slug, tuple(episodes), sha)
+        with server.auth_lock:
+            if session is None or session.get("reviewed_film_sequence") != key:
+                raise PermissionError("Cần kiểm tra lại đúng thứ tự và phiên bản phim trước khi xuất.")
+            session.pop("reviewed_film_sequence")
+        try:
+            return film_sequence.render(slug, episodes, sha, confirmed=True)
+        except FileExistsError:
+            raise FileExistsError("Đã có thư mục cho phiên bản này; không ghi đè. Hãy kiểm tra file local.") from None
     if path in {"/api/film/productions/render", "/api/film/productions/voice"}:
         if not server.allow_external_actions:
             raise PermissionError("Explicit Owner external-process mode required")
