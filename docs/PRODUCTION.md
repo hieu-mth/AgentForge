@@ -199,3 +199,19 @@ CI Windows/React chỉ kiểm code, security contracts, fixture FFmpeg và stati
 ## Phát hành trực tiếp từ Studio
 
 Video mới ở trạng thái APPROVED xuất hiện trong màn hình Xuất bản. Kiểm tra phiên bản storyboard, receipt và SHA của MP4, sau đó xác nhận quyền sử dụng nội dung để tạo handoff trong cùng sổ phát hành. Không dựng lại bằng workflow thủ công. Có thể tải phụ đề đã xác minh từ Dashboard nếu tồn tại. Handoff và private upload CLI kiểm tra lại đúng nguồn Studio; không tự đăng, không tự upload và không khẳng định chất lượng thương mại.
+
+### Xuất bản sao dọc offline cho video ngắn (pilot CLI)
+
+Sau khi xem master và chuẩn bị release trong AgentForge, lấy release ID và SHA
+từ thông tin release. Cần FFmpeg và ffprobe trên PATH (hoặc trong thư mục công cụ
+runtime của AgentForge). Thư mục đích phải tồn tại và hỗ trợ hard link (ví dụ NTFS).
+
+```powershell
+.\.venv\Scripts\python.exe -m agentforge.features.film_studio.short_export --release-id RELEASE_ID --release-sha RELEASE_SHA --output .\workspace\bap-short.mp4 --confirm-local-ffmpeg
+```
+
+Bản sao 1080×1920 H.264 dùng viền đen để giữ trọn bố cục, không cắt chủ thể,
+không ghi đè master hay file đích. Lệnh xác minh SHA nguồn, số frame và khả năng
+giải mã video/âm thanh. Phụ đề rời không được đốt vào hình. Hãy xem lại bản dọc
+trước khi đăng thủ công; lệnh không gọi model, không upload, và không xác nhận
+video đạt yêu cầu kiếm tiền của nền tảng. Đây không phải tạo chuyển động dọc gốc.
