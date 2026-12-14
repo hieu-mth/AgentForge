@@ -246,3 +246,9 @@ gọi model và không đăng video. Bản hiện tại ghép cắt thẳng, t�
 âm thanh được đưa về mono 48 kHz và thời lượng mỗi đoạn khớp số frame. Phụ đề là
 file rời, nối theo mốc frame toàn phim. Mở lại master đã xuất để nghiệm thu
 hình, tiếng và phụ đề; receipt chỉ ghi kiểm tra kỹ thuật.
+
+Trên Dashboard, mở **Studio video → Công cụ nâng cao → Tập phim & bản dựng →
+Kiểm tra phim dài**. Thêm các đoạn có biên nhận theo thứ tự chiếu rồi bấm
+**Kiểm tra điểm nối**. Công cụ đọc bản dựng và tính các mốc cần xem, không chạy
+FFmpeg hay tạo master từ giao diện này. Để xuất master, dùng lệnh ở trên với mã
+phiên bản đã kiểm tra.
