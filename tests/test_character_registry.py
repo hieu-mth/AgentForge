@@ -49,6 +49,37 @@ class CharacterRegistryTests(unittest.TestCase):
                 save_character({"name": "No linked storage"}, alias / "characters.sqlite3")
             self.assertFalse((real / "characters.sqlite3").exists())
 
+    def test_typed_subjects_relationships_and_legacy_updates(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "characters.db"
+            prop = save_character({"name": "Blue phone", "kind": "prop", "relationships": []}, db)
+            animal = save_character({"name": "Tabby"}, db)
+            self.assertNotIn("kind", animal)
+            relation = {"target_id": prop["id"], "label": " hides this phone "}
+            updated = save_character({"id": animal["id"], "expected_version": 1, "name": "Tabby",
+                                      "kind": "animal", "relationships": [relation]}, db)
+            self.assertEqual(updated["relationships"], [{**relation, "label": "hides this phone"}])
+            legacy_edit = save_character({"id": animal["id"], "expected_version": 2, "name": "Tabby"}, db)
+            self.assertEqual(legacy_edit["kind"], "animal")
+            self.assertEqual(legacy_edit["relationships"], updated["relationships"])
+            listed = {row["id"]: row for row in list_characters(db)["characters"]}
+            self.assertEqual(listed[prop["id"]]["kind"], "prop")
+            self.assertEqual(listed[animal["id"]]["relationships"], updated["relationships"])
+
+    def test_invalid_relationship_rolls_back_metadata_and_revision(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "characters.db"
+            actor = save_character({"name": "Actor"}, db)
+            edit = {"id": actor["id"], "expected_version": 1, "name": "Changed", "kind": "human"}
+            for bad in ([{"target_id": actor["id"], "label": "self"}],
+                        [{"target_id": "f"*32, "label": "missing"}],
+                        [{"target_id": "f"*32, "label": "same"}]*2):
+                with self.assertRaises(ValueError):
+                    save_character({**edit, "relationships": bad}, db)
+            row = list_characters(db)["characters"][0]
+            self.assertEqual((row["name"], row["version"]), ("Actor", 1))
+            self.assertNotIn("kind", row)
+
     def test_invalid_inputs(self):
         with tempfile.TemporaryDirectory() as tmp:
             db=Path(tmp)/"characters.db"

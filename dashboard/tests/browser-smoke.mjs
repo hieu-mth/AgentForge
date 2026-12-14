@@ -1214,7 +1214,8 @@ try {
   const characterPage=await browser.newPage({viewport:{width:1280,height:850}});
   const characterId='a'.repeat(32);
   const picture=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aL4sAAAAASUVORK5CYII=','base64');
-  let characterRows=[], analysisCalls=0, characterSaves=0;
+  const prop={id:'b'.repeat(32),name:'Điện thoại fixture',kind:'prop',version:1,archived:0};
+  let characterRows=[prop], analysisCalls=0, characterSaves=0;
   await characterPage.route('**/api/session',route=>route.fulfill({json:{csrf:'fixture'}}));
   await characterPage.route('**/api/characters',route=>route.fulfill({json:{characters:characterRows}}));
   await characterPage.route('**/api/characters/analyze',route=>{
@@ -1227,12 +1228,14 @@ try {
   await characterPage.route('**/api/characters/save',route=>{
     const data=route.request().postDataJSON();
     if(data.ack!=='SAVE_CHARACTER'||data.character.name!=='Mực fixture'||
-       data.character.appearance!=='Mèo lông đen'||data.pack.expected_revision!==0||
+       data.character.appearance!=='Mèo lông đen'||data.character.kind!=='animal'||
+       data.character.relationships?.[0]?.target_id!==prop.id||
+       data.character.relationships?.[0]?.label!=='Thường giấu đạo cụ'||data.pack.expected_revision!==0||
        data.pack.images.map(item=>item.role).sort().join(',')!=='left,primary,sheet')
       throw new Error('Invalid atomic character save payload');
     characterSaves++;
     const character={...data.character,id:characterId,version:1,archived:0};
-    characterRows=[{...character,reference_pack:{revision:1,roles:['primary','left','sheet'],
+    characterRows=[prop,{...character,reference_pack:{revision:1,roles:['primary','left','sheet'],
       preview_url:'/api/characters/'+characterId+'/references/1/primary'}}];
     return route.fulfill({json:{character}});
   });
@@ -1241,6 +1244,13 @@ try {
   await characterPage.getByRole('button',{name:'Tạo nhân vật',exact:true}).click();
   const characterDialog=characterPage.getByRole('dialog',{name:'Tạo nhân vật'});
   await characterDialog.getByLabel('Tên nhân vật',{exact:true}).fill('Mực fixture');
+  await characterDialog.getByRole('combobox',{name:'Loại hồ sơ',exact:true}).click();
+  await characterPage.getByText('Động vật',{exact:true}).click();
+  await characterDialog.getByText('Quan hệ trong phim',{exact:true}).click();
+  await characterDialog.getByRole('button',{name:'Thêm quan hệ',exact:true}).click();
+  await characterDialog.getByRole('combobox',{name:'Hồ sơ liên quan',exact:true}).click();
+  await characterPage.getByText('Điện thoại fixture',{exact:true}).last().click();
+  await characterDialog.getByLabel('Mô tả quan hệ',{exact:true}).fill('Thường giấu đạo cụ');
   for(const label of ['Chính diện / chân dung','Bên trái','Bản thiết kế tổng hợp']){
     if(label==='Bên trái')await characterDialog.getByText(/Ảnh tham chiếu bổ sung/).click();
     await characterDialog.getByLabel('Nhập ảnh '+label,{exact:true}).setInputFiles({name:'fixture.png',mimeType:'image/png',buffer:picture});
@@ -1254,6 +1264,7 @@ try {
   await characterDialog.waitFor({state:'hidden'});
   await characterPage.getByText('Mực fixture',{exact:true}).waitFor();
   await characterPage.getByText('Có bản thiết kế',{exact:true}).waitFor();
+  await characterPage.getByText('Điện thoại fixture: Thường giấu đạo cụ',{exact:true}).waitFor();
   if(analysisCalls!==1||characterSaves!==1)throw new Error('Unexpected number of character requests');
   await characterPage.close();
   console.log('Character Library multi-view import, explicit vision and atomic save UI: PASS');

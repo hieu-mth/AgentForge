@@ -343,7 +343,9 @@ def _script_scene(job, profile, comfy, source, continuity, index, *, proposed_sh
                        "Return an English motion_prompt for this shot. "
                        if authored else ("Focus on the proposed action, using the source only as context. "
                                          if proposed_shot else ""))
-                    + ("Use character_ids only for supplied cast present in this shot." if cast else ""),
+                    + ("Use character_ids only for supplied film subjects visibly present in this shot. "
+                       "Respect kind and established relationships; a referenced subject is not necessarily present. "
+                       "Do not make a prop or location act as a person." if cast else ""),
                     context,
                     _object(**fields), comfy, job=job)
 
@@ -703,8 +705,17 @@ def _direct_authored_plan(job, plan, profile):
 def _select_cast(job, bindings, outline):
     selector = bindings.get("character.select", bindings["film.storyboard"])
     rows = characters.list_characters()["characters"]
-    candidates = {row["id"]: {key: row.get(key, "") for key in ("name", "species", "appearance", "personality")}
-                  for row in rows}
+    names = {row["id"]: row["name"] for row in rows}
+    candidates = {}
+    for row in rows:
+        candidate = {key: row.get(key, "") for key in ("name", "species", "appearance", "personality")}
+        if row.get("kind") and row["kind"] != "unspecified":
+            candidate["kind"] = row["kind"]
+        relationships = [{"target_id": item["target_id"], "subject": names[item["target_id"]], "relation": item["label"]}
+                         for item in row.get("relationships", []) if item["target_id"] in names]
+        if relationships:
+            candidate["relationships"] = relationships
+        candidates[row["id"]] = candidate
     # Do not silently omit older characters. A very large library needs an
     # explicit casting shortlist instead of overflowing small text runtimes.
     if job.get("brief", {}).get("character_ids") is None and len(json.dumps(candidates, ensure_ascii=False)) > 48000:
@@ -720,7 +731,7 @@ def _select_cast(job, bindings, outline):
         comfy = bindings.get("image.generate")
         _activity(job, "STORYBOARD", "cast", selector)
         with _measured(job, "cast", comfy):
-            selection = _ask(selector, "Select up to two relevant registered characters. Return empty if none fit.",
+            selection = _ask(selector, "Select up to two relevant registered film subjects. Respect their types and relationships; props and locations are not actors. Return empty if none fit.",
                              {"outline": outline, "candidates": candidates},
                              _object(ids={"type": "array", "items": {**STRING, "enum": list(candidates)},
                                           "maxItems": 2}), comfy, job=job)
