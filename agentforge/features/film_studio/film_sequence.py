@@ -9,6 +9,7 @@ from agentforge.paths import ensure_local_root
 
 FORMAT = "agentforge.film.sequence.v1"
 MAX_SEGMENTS = 8
+MAX_RENDER_SECONDS = 180
 
 
 def build(film_slug, episode_ids, *, film_root=production.FILMS):
@@ -119,7 +120,7 @@ def render(film_slug, episode_ids, sequence_sha256, *, confirmed=False, film_roo
     sequence = build(film_slug, episode_ids, film_root=film_root)
     if production._checksum(sequence_sha256, "sequence SHA") != sequence["sequence_sha256"]:
         raise PermissionError("Sequence SHA changed after Owner inspection")
-    if sequence["runtime_seconds"] > 180:
+    if sequence["runtime_seconds"] > MAX_RENDER_SECONDS:
         raise production.FilmProductionError("The sequence renderer supports up to 180 seconds")
     shots, sources = [], []
     for segment in sequence["segments"]:

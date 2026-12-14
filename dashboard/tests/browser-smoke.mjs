@@ -89,6 +89,7 @@ try {
   let overviewDrafts=[];
   let clipRequests=0;
   let episodeRequests=0;
+  let sequenceExports=0;
   const studioEpisodes=[
     {film_slug:'demo',episode_id:'ep01',episode_sha256:'example-episode',
       state:'PREPARED_NOT_RENDERED',shot_count:1,runtime_seconds:4},
@@ -118,13 +119,22 @@ try {
       await sleep(300);
       return route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:'fixture_error'})});
     }
+    if(p==='/api/film/sequences/render'){
+      const body=route.request().postDataJSON();
+      if(route.request().method()!=='POST'||!route.request().headers()['x-csrf-token']
+        ||body.sequence_sha256!=='fixture-sequence-sha'||body.ack!=='ASSEMBLE_LOCAL_SEQUENCE'
+        ||body.film_slug!=='demo'||body.episodes.join(',')!=='ep05,ep02')
+        throw new Error('Sequence export did not send exact approved Owner request');
+      sequenceExports++;
+      return route.fulfill({json:{published:false}});
+    }
     if(p.startsWith('/api/film/sequences/')){
       if(route.request().method()!=='GET')throw new Error('Sequence inspection must stay read-only');
       if(p!=='/api/film/sequences/demo/ep05/ep02')return route.fulfill({
         status:400,json:{error:'film_sequence_inputs_invalid'},
       });
       return route.fulfill({json:{segments:[{},{}],runtime_seconds:122.5,fps:12,
-        joins:[{frame:735,from_shot:'015',to_shot:'016'}],sequence_sha256:'fixture-sequence-sha'}});
+        joins:[{frame:735,from_shot:'015',to_shot:'016'}],sequence_sha256:'fixture-sequence-sha',can_render:true}});
     }
     if(p==='/api/film/productions/demo/ep02/preview')return route.fulfill({
       status:404,contentType:'application/json',body:JSON.stringify({error:'film_preview_unavailable'}),
@@ -236,6 +246,16 @@ try {
   await sequenceTotal.waitFor();
   await page2.getByText('61,25 giây · 015 → 016',{exact:true}).waitFor();
   await page2.getByText('Chưa xuất master từ danh sách này.',{exact:false}).waitFor();
+  const exportSequence=page2.getByRole('button',{name:'Xuất master MP4',exact:true});
+  await exportSequence.click();
+  const exportDialog=page2.getByRole('dialog',{name:'Xuất master MP4 local?'});
+  await exportDialog.getByRole('button',{name:'Hủy',exact:true}).click();
+  await exportDialog.waitFor({state:'hidden'});
+  if(sequenceExports)throw new Error('Cancelling sequence export ran FFmpeg');
+  await exportSequence.click();
+  await exportDialog.getByRole('button',{name:'Xác nhận xuất',exact:true}).click();
+  await page2.getByText('workspace/films/demo/sequences/fixture-sequence-sha/master.mp4',{exact:true}).waitFor();
+  if(sequenceExports!==1)throw new Error('Expected one explicit sequence export');
   await page2.getByRole('button',{name:'Bỏ ep02',exact:true}).click();
   await sequenceTotal.waitFor({state:'hidden'});
   await page2.setViewportSize({width:1440,height:900});
