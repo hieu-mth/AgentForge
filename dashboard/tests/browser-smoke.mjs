@@ -118,6 +118,14 @@ try {
       await sleep(300);
       return route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:'fixture_error'})});
     }
+    if(p.startsWith('/api/film/sequences/')){
+      if(route.request().method()!=='GET')throw new Error('Sequence inspection must stay read-only');
+      if(p!=='/api/film/sequences/demo/ep05/ep02')return route.fulfill({
+        status:400,json:{error:'film_sequence_inputs_invalid'},
+      });
+      return route.fulfill({json:{segments:[{},{}],runtime_seconds:122.5,fps:12,
+        joins:[{frame:735,from_shot:'015',to_shot:'016'}],sequence_sha256:'fixture-sequence-sha'}});
+    }
     if(p==='/api/film/productions/demo/ep02/preview')return route.fulfill({
       status:404,contentType:'application/json',body:JSON.stringify({error:'film_preview_unavailable'}),
     });
@@ -211,6 +219,25 @@ try {
   const studioOverflow=await page2.locator('.studio-table .ant-table-content').evaluate(
     table=>table.scrollWidth>table.clientWidth+2);
   if(studioOverflow)throw new Error('Studio table overflows on mobile');
+  studioEpisodes.push({film_slug:'demo',episode_id:'ep05',episode_sha256:'extra-render',
+    state:'RENDER_RECEIPT_PRESENT_UNINSPECTED',shot_count:15,runtime_seconds:61.25});
+  const productionPanel=page2.locator('.env-panel').filter({has:page2.getByText('Tập phim & bản dựng',{exact:true})});
+  await productionPanel.getByRole('button',{name:/Làm mới/}).click();
+  await productionPanel.locator('tr[data-row-key="demo:ep05"]').waitFor();
+  await page2.getByText('Kiểm tra phim dài',{exact:true}).click();
+  await page2.getByRole('button',{name:'Thêm ep02',exact:true}).click();
+  await page2.getByRole('button',{name:'Thêm ep05',exact:true}).click();
+  const checkJoins=page2.getByRole('button',{name:'Kiểm tra điểm nối',exact:true});
+  await checkJoins.click();
+  await page2.getByText('Không kiểm tra được thứ tự.',{exact:false}).waitFor();
+  await page2.getByRole('button',{name:'Đưa ep05 lên',exact:true}).click();
+  await checkJoins.click();
+  const sequenceTotal=page2.getByText('2 phân đoạn · 122,5 giây',{exact:true});
+  await sequenceTotal.waitFor();
+  await page2.getByText('61,25 giây · 015 → 016',{exact:true}).waitFor();
+  await page2.getByText('Chưa xuất master từ danh sách này.',{exact:false}).waitFor();
+  await page2.getByRole('button',{name:'Bỏ ep02',exact:true}).click();
+  await sequenceTotal.waitFor({state:'hidden'});
   await page2.setViewportSize({width:1440,height:900});
   await page2.getByRole('button',{name:'Cấu hình Model AI'}).click();
   await page2.waitForURL('**/#/models');

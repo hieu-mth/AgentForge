@@ -2,6 +2,7 @@ import {useState} from 'react';
 import {App as AntApp, Alert, Button, Card, Grid, Input, Select, Space, Table, Typography} from 'antd';
 import {PlayCircleOutlined,ReloadOutlined,VideoCameraOutlined} from '@ant-design/icons';
 import {SectionTitle,SettingsStatus} from '../components/settings.jsx';
+import {FilmSequence} from './FilmSequence.jsx';
 import {StudioPreview} from './StudioPreview.jsx';
 import {api} from '../api.js';
 import {useResource, ResourceStatus} from '../use_resource.jsx';
@@ -190,6 +191,7 @@ export function FilmProduction({mutate,resource:productionResource,onInspect}){
           {title:'Trạng thái',dataIndex:'state',render:state=><ProductionStatus state={state}/>},
           {title:'Kiểm tra & dựng',width:'38%',responsive:desktopColumns,render:(_,row)=>episodeActions(row)},
         ]}/>
+      <FilmSequence key={JSON.stringify(productions)} productions={productions}/>
       <details className="studio-details studio-panel-note"><summary>Điều kiện dựng và vị trí file</summary>
         <div>Chỉ ghép clip đã xác minh SHA và MP4. Sau khi dựng, Owner cần xem bản phim để kiểm tra chất lượng.</div>
         <div>Bản dựng nằm trong <code>workspace/films/&lt;film&gt;/productions/&lt;episode&gt;/episode.mp4</code>.</div>

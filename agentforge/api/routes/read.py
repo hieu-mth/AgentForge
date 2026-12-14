@@ -102,6 +102,14 @@ def dispatch(self, route):
     if route == "/api/video-studio/projects":
         from agentforge.video_projects import list_projects
         return self._reply(200, list_projects())
+    if route.startswith("/api/film/sequences/"):
+        from agentforge.features.film_studio import film_sequence
+        _, _, _, _, slug, *episodes = route.split("/")
+        try:
+            sequence = film_sequence.build(slug, episodes)
+        except (ValueError, PermissionError, FileNotFoundError):
+            return self._blocked(400, "film_sequence_inputs_invalid")
+        return self._reply(200, sequence)
     if route == "/api/film/productions":
         from agentforge.features.film_studio.production import list_episodes
         return self._reply(200, {
