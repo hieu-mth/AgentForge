@@ -1,8 +1,10 @@
-"""Build a read-only edit manifest from verified renders of one film plan."""
+"""Inspect or locally assemble verified renders from one film plan."""
 import argparse
 import json
+from pathlib import Path
 
-from agentforge.features.film_studio import long_form, production
+from agentforge.features.film_studio import long_form, motion_verify, production
+from agentforge.paths import ensure_local_root
 
 
 FORMAT = "agentforge.film.sequence.v1"
@@ -69,16 +71,121 @@ def build(film_slug, episode_ids, *, film_root=production.FILMS):
     return {**body, "sequence_sha256": production._digest(body)}
 
 
+def _assemble(sequence, sources, output):
+    rate = sequence["fps"]
+    args = ["-hide_banner", "-nostdin", "-v", "error", "-xerror", "-n", "-filter_complex_threads", "2"]
+    filters = []
+    for index, (segment, src) in enumerate(zip(sequence["segments"], sources, strict=True)):
+        args.extend(["-protocol_whitelist", "file", "-f", "mov", "-i", str(src)])
+        frames = segment["frames"]
+        samples = frames * 48000 // rate
+        filters.extend([
+            f"[{index}:v:0]trim=end_frame={frames},setpts=N/({rate}*TB),setsar=1,format=yuv420p[v{index}]",
+            f"[{index}:a:0]aformat=sample_rates=48000:channel_layouts=mono,apad,"
+            f"atrim=end_sample={samples},asetpts=N/SR/TB[a{index}]",
+        ])
+    filters.extend([
+        "".join(f"[v{i}]" for i in range(len(sources))) + f"concat=n={len(sources)}:v=1:a=0[video]",
+        "".join(f"[a{i}]" for i in range(len(sources))) + f"concat=n={len(sources)}:v=0:a=1[audio]",
+    ])
+    production._run([
+        *args, "-filter_complex", ";".join(filters), "-map", "[video]", "-map", "[audio]",
+        "-r", str(rate), "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-threads", "2",
+        "-c:a", "aac", "-b:a", "112k", "-movflags", "+faststart", "-f", "mp4", str(output),
+    ], timeout=540)
+
+
+def _audio_check(output, frames, fps):
+    raw = motion_verify._run("ffprobe", [
+        "-v", "error", "-select_streams", "a:0", "-show_entries",
+        "stream=sample_rate,channels,duration_ts,time_base", "-of", "json", str(output),
+    ], seconds=30)
+    try:
+        audio = json.loads(raw)["streams"][0]
+        samples = int(audio["duration_ts"])
+        if (audio["sample_rate"] != "48000" or audio["channels"] != 1
+                or audio["time_base"] != "1/48000" or abs(samples - frames * 48000 // fps) > 1024):
+            raise ValueError("Audio duration does not match the frame timeline")
+    except (ValueError, KeyError, IndexError, TypeError) as exc:
+        raise production.FilmProductionError("Master audio failed timeline verification") from exc
+    return samples
+
+
+def render(film_slug, episode_ids, sequence_sha256, *, confirmed=False, film_root=production.FILMS):
+    """Render the exact approved edit using existing local sources, never overwriting."""
+    if confirmed is not True:
+        raise PermissionError("Owner must approve local sequence assembly")
+    production.ops_control.require_active()
+    sequence = build(film_slug, episode_ids, film_root=film_root)
+    if production._checksum(sequence_sha256, "sequence SHA") != sequence["sequence_sha256"]:
+        raise PermissionError("Sequence SHA changed after Owner inspection")
+    if sequence["runtime_seconds"] > 180:
+        raise production.FilmProductionError("The sequence renderer supports up to 180 seconds")
+    shots, sources = [], []
+    for segment in sequence["segments"]:
+        episode = segment["episode_id"]
+        edit = production.inspect(episode, film_slug, film_root=film_root)
+        if edit["episode_sha256"] != segment["episode_sha256"]:
+            raise PermissionError("Episode changed before render")
+        shots.extend(edit["shots"])
+        sources.append(ensure_local_root(production._folder(film_slug, episode, film_root) / "episode.mp4"))
+
+    root = ensure_local_root(Path(film_root) / film_slug / "sequences")
+    root.mkdir(parents=True, exist_ok=True)
+    folder = ensure_local_root(root / sequence_sha256)
+    folder.mkdir(exist_ok=False)
+    pending, video, captions, receipt, draft_receipt = (
+        folder / name for name in ("master.pending.mp4", "master.mp4", "captions.srt",
+                                   "render-receipt.json", "render-receipt.pending.json")
+    )
+    committed = False
+    try:
+        _assemble(sequence, sources, pending)
+        if not pending.is_file() or not production.MIN_MP4 <= pending.stat().st_size <= production.MAX_OUTPUT_BYTES:
+            raise production.FilmProductionError("Missing or oversized sequence MP4")
+        technical = production._probe_master(pending, len(shots))
+        technical["audio_duration_samples_48000"] = _audio_check(pending, sequence["total_frames"], sequence["fps"])
+        if build(film_slug, episode_ids, film_root=film_root) != sequence:
+            raise PermissionError("Inputs changed during sequence render")
+        with captions.open("x", encoding="utf-8", newline="\n") as stream:
+            stream.write(production._srt(shots))
+        body = {
+            "format": "agentforge.film.sequence.render.v1",
+            "sequence": sequence,
+            "video_sha256": production._file_hash(pending),
+            "caption_sha256": production._file_hash(captions),
+            "technical": technical,
+            "owner_watched": False, "creative_quality": "NOT_VERIFIED", "published": False,
+        }
+        result = {**body, "receipt_sha256": production._digest(body)}
+        with draft_receipt.open("x", encoding="utf-8") as stream:
+            json.dump(result, stream, ensure_ascii=True, indent=2)
+        pending.rename(video)
+        draft_receipt.rename(receipt)
+        committed = True
+        return result
+    finally:
+        if not committed:
+            for item in (pending, video, captions, receipt, draft_receipt):
+                item.unlink(missing_ok=True)
+            folder.rmdir()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("film_slug")
     parser.add_argument("episodes", nargs="+", metavar="episode")
+    parser.add_argument("--render-sha", help="Render the exact inspected sequence SHA")
+    parser.add_argument("--confirm-ffmpeg", action="store_true", help="Approve one local FFmpeg render")
     args = parser.parse_args()
     try:
-        sequence = build(args.film_slug, args.episodes)
+        if args.confirm_ffmpeg or args.render_sha is not None:
+            report = render(args.film_slug, args.episodes, args.render_sha, confirmed=args.confirm_ffmpeg)
+        else:
+            report = build(args.film_slug, args.episodes)
     except (ValueError, OSError) as exc:
         parser.exit(2, f"Film sequence: {exc}\n")
-    print(json.dumps(sequence, ensure_ascii=True, indent=2))
+    print(json.dumps(report, ensure_ascii=True, indent=2))
 
 
 if __name__ == "__main__":

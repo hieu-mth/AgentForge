@@ -229,3 +229,20 @@ bao phủ toàn bộ shot của film plan theo đúng thứ tự. JSON ghi SHA c
 frame cần xem ở mỗi điểm nối. Ví dụ hai đoạn 15 shot cho timeline 122,5 giây theo
 profile hiện tại. Lệnh chỉ lập danh sách dựng, chưa ghép master hay duyệt chất
 lượng các điểm nối. Không dùng kết quả này để bỏ qua việc xem phim thật.
+
+### Xuất master sau khi kiểm tra danh sách dựng
+
+Mở các MP4 đầu vào và xem điểm nối đã đánh dấu. Khi sẵn sàng, dùng đúng
+`sequence_sha256` của danh sách vừa kiểm tra:
+
+```powershell
+.\.venv\Scripts\python.exe -m agentforge.features.film_studio.film_sequence cat-film chapter-one chapter-two --render-sha SEQUENCE_SHA --confirm-ffmpeg
+```
+
+Nếu đang ở chế độ Ops dừng hoặc SHA đã đổi, lệnh không xuất. File master,
+`captions.srt` và `render-receipt.json` xuất vào thư mục
+`workspace/films/<slug>/sequences/<sequence_sha256>/`. Lệnh không ghi đè, không
+gọi model và không đăng video. Bản hiện tại ghép cắt thẳng, tối đa 180 giây;
+âm thanh được đưa về mono 48 kHz và thời lượng mỗi đoạn khớp số frame. Phụ đề là
+file rời, nối theo mốc frame toàn phim. Mở lại master đã xuất để nghiệm thu
+hình, tiếng và phụ đề; receipt chỉ ghi kiểm tra kỹ thuật.
