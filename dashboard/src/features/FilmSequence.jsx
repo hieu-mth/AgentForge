@@ -1,6 +1,7 @@
 import {useState} from 'react';
 import {App as AntApp, Alert, Button, Select, Space, Typography} from 'antd';
 import {api,requestError} from '../api.js';
+import {StudioPreview} from './StudioPreview.jsx';
 
 const {Text}=Typography;
 const seconds=value=>new Intl.NumberFormat('vi-VN',{maximumFractionDigits:3}).format(value)+' giây';
@@ -58,6 +59,7 @@ export function FilmSequence({productions,mutate}){
       }
     },
   });
+  const hasMaster=Boolean(receipt||result?.master_available);
   return <details className="studio-details studio-panel-note">
     <summary>Kiểm tra phim dài</summary>
     {!film?<Text type="secondary">Cần ít nhất hai bản dựng có biên nhận trong cùng một phim.</Text>:
@@ -83,15 +85,19 @@ export function FilmSequence({productions,mutate}){
         {error&&<Alert showIcon type="error" title={error}/>}
         {result&&<>
           <Alert showIcon type="info" title={result.segments.length+' phân đoạn · '+seconds(result.runtime_seconds)}
-            description={receipt?'Đã xuất master. Cần xem hình, tiếng và các điểm nối.':'Chưa xuất master từ danh sách này. Chưa đánh giá hình, tiếng và các điểm nối.'}/>
+            description={hasMaster?'Đã có master. Cần xem hình, tiếng và các điểm nối.':'Chưa xuất master từ danh sách này. Chưa đánh giá hình, tiếng và các điểm nối.'}/>
           <ul>{result.joins.map(join=><li key={join.frame}>
             {seconds(join.frame/result.fps)} · {join.from_shot} → {join.to_shot}
           </li>)}</ul>
-          {result.can_render&&!receipt&&<Button aria-label="Xuất master MP4" onClick={confirmRender}
+          {result.can_render&&!hasMaster&&<Button aria-label="Xuất master MP4" onClick={confirmRender}
             disabled={busy}>Xuất master MP4</Button>}
-          {receipt&&<Text className="env-break">
-            <code>workspace/films/{film}/sequences/{result.sequence_sha256}/master.mp4</code>
-          </Text>}
+          {hasMaster&&<>
+            <StudioPreview key={result.sequence_sha256} label="Xem master" filename="master.mp4"
+              url={'/api/film/sequence-master/'+encodeURIComponent(film)+'/'+result.sequence_sha256+'/preview'}/>
+            <Text className="env-break">
+              <code>workspace/films/{film}/sequences/{result.sequence_sha256}/master.mp4</code>
+            </Text>
+          </>}
           <details className="studio-details"><summary>Mã phiên bản dựng</summary>
             <Text className="env-break" copyable>{result.sequence_sha256}</Text>
           </details>

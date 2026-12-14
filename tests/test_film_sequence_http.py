@@ -1,6 +1,8 @@
+import http.client
+import json
 from unittest.mock import patch
 
-from agentforge.features.film_studio import film_sequence
+from agentforge.features.film_studio import film_sequence, production
 from tests.owner_http_fixture import OwnerHttpFixture
 
 
@@ -61,3 +63,46 @@ class FilmSequenceHttpTests(OwnerHttpFixture):
                 "sequence_sha256": "a"*64, "runtime_seconds": 181,
         }):
             self.assertFalse(self.req("GET", "/api/film/sequences/demo/chapter-one/chapter-two")[1]["can_render"])
+
+    def test_preview_serves_authenticated_ranges_and_rejects_changed_artifacts(self):
+        film = "demo"
+        seq = {"format": film_sequence.FORMAT, "film_slug": film, "total_frames": 1470}
+        sha = production._digest(seq)
+        seq["sequence_sha256"] = sha
+        path = f"/api/film/sequence-master/{film}/{sha}/preview"
+        with patch.object(production, "FILMS", self.root):
+            directory = film_sequence.master_folder(film, sha)
+            directory.mkdir(parents=True)
+            video, captions = directory / "master.mp4", directory / "captions.srt"
+            clip = b"fixture-verified-read" * 100
+            video.write_bytes(clip)
+            captions.write_text("captions", encoding="utf-8")
+            body = {"format": film_sequence.RENDER_FORMAT, "sequence": seq,
+                    "video_sha256": production._file_hash(video), "caption_sha256": production._file_hash(captions),
+                    "technical": {"full_decode_pass": True, "frames_decoded": 1470}}
+            receipt = directory / "render-receipt.json"
+            receipt.write_text(json.dumps({**body, "receipt_sha256": production._digest(body)}), encoding="utf-8")
+            self.assertEqual(self.req("GET", path)[0], 401)
+            self.login()
+            conn = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=8)
+            try:
+                conn.request("GET", path, headers={"Cookie": self.cookie, "Range": "bytes=5-15"})
+                response = conn.getresponse()
+                self.assertEqual(response.status, 206)
+                self.assertEqual(response.getheader("Content-Type"), "video/mp4")
+                self.assertEqual(response.getheader("Cache-Control"), "no-store")
+                self.assertEqual(response.read(), clip[5:16])
+            finally:
+                conn.close()
+            with patch.object(film_sequence, "build", return_value={**seq, "runtime_seconds": 122.5}):
+                self.server.allow_external_actions = True
+                status, listing, _ = self.req("GET", "/api/film/sequences/demo/first/second")
+                self.assertEqual(status, 200)
+                self.assertTrue(listing["master_available"])
+                self.assertFalse(listing["can_render"])
+            captions.write_text("changed", encoding="utf-8")
+            self.assertEqual(self.req("GET", path)[0], 404)
+            captions.write_text("captions", encoding="utf-8")
+            video.write_bytes(b"x" + clip[1:])
+            self.assertEqual(self.req("GET", path)[0], 404)
+            self.assertEqual(self.req("GET", path.replace(sha, "not-a-sha"))[0], 404)

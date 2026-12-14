@@ -37,6 +37,16 @@ def preview(handler, film, episode):
                       episode, film, film_root=production.FILMS, video_stream=stream))
 
 
+def sequence_preview(handler, film, sha):
+    from agentforge.features.film_studio import film_sequence
+    try:
+        path = film_sequence.master_folder(film, sha) / "master.mp4"
+    except (ValueError, OSError):
+        return handler._blocked(404, "film_preview_unavailable")
+    return _serve(handler, path, production.MAX_OUTPUT_BYTES, "master.mp4",
+                  lambda stream: film_sequence.verify_master(film, sha, stream))
+
+
 def clip_preview(handler, job_id):
     try:
         root, db = motion_comfy.FILMS, motion_comfy.DB
