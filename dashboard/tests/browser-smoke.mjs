@@ -119,6 +119,7 @@ try {
       await sleep(300);
       return route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:'fixture_error'})});
     }
+    if(p==='/api/film/sequence-master/demo/fixture-sequence-sha/preview')return route.fulfill({status:404});
     if(p==='/api/film/sequences/render'){
       const body=route.request().postDataJSON();
       if(route.request().method()!=='POST'||!route.request().headers()['x-csrf-token']
@@ -256,6 +257,11 @@ try {
   await exportDialog.getByRole('button',{name:'Xác nhận xuất',exact:true}).click();
   await page2.getByText('workspace/films/demo/sequences/fixture-sequence-sha/master.mp4',{exact:true}).waitFor();
   if(sequenceExports!==1)throw new Error('Expected one explicit sequence export');
+  const masterDownload=productionPanel.getByRole('link',{name:'Tải MP4',exact:true});
+  if(await masterDownload.getAttribute('href')!=='/api/film/sequence-master/demo/fixture-sequence-sha/preview')
+    throw new Error('Wrong verified master download path');
+  await productionPanel.getByRole('button',{name:'Xem master',exact:true}).click();
+  await productionPanel.getByText('Không phát được MP4',{exact:true}).waitFor();
   await page2.getByRole('button',{name:'Bỏ ep02',exact:true}).click();
   await sequenceTotal.waitFor({state:'hidden'});
   await page2.setViewportSize({width:1440,height:900});

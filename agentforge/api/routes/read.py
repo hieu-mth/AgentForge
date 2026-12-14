@@ -102,6 +102,12 @@ def dispatch(self, route):
     if route == "/api/video-studio/projects":
         from agentforge.video_projects import list_projects
         return self._reply(200, list_projects())
+    if route.startswith("/api/film/sequence-master/"):
+        from agentforge.api.routes.film_preview import sequence_preview
+        parts = route.split("/")
+        if len(parts) != 7 or parts[6] != "preview":
+            return self._blocked(404, "film_preview_unavailable")
+        return sequence_preview(self, parts[4], parts[5])
     if route.startswith("/api/film/sequences/"):
         from agentforge.features.film_studio import film_sequence
         _, _, _, _, slug, *episodes = route.split("/")
@@ -110,7 +116,9 @@ def dispatch(self, route):
         except (ValueError, PermissionError, FileNotFoundError):
             return self._blocked(400, "film_sequence_inputs_invalid")
         self._session()["reviewed_film_sequence"] = (slug, tuple(episodes), sequence["sequence_sha256"])
-        return self._reply(200, {**sequence, "can_render": self.server.allow_external_actions
+        has_master = film_sequence.master_available(slug, sequence["sequence_sha256"])
+        return self._reply(200, {**sequence, "master_available": has_master,
+                                 "can_render": not has_master and self.server.allow_external_actions
                                  and sequence["runtime_seconds"] <= film_sequence.MAX_RENDER_SECONDS})
     if route == "/api/film/productions":
         from agentforge.features.film_studio.production import list_episodes

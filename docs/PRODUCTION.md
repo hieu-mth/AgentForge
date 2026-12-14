@@ -253,5 +253,7 @@ Kiểm tra phim dài**. Thêm các đoạn có biên nhận theo thứ tự chi�
 `--allow-external-tools`, bạn có thể chọn **Xuất master MP4** rồi xác nhận một
 lần. AgentForge chỉ xuất đúng thứ tự và mã phiên bản vừa kiểm tra. Nếu thứ tự
 hoặc file đầu vào thay đổi, kiểm tra lại. Giao diện hiện vị trí file local khi
-xuất xong; vẫn cần mở và xem master trước khi sử dụng. Có thể dùng lệnh trên
+xuất xong. Chọn **Xem master** hoặc **Tải MP4**; Studio kiểm tra lại SHA của
+video, phụ đề và biên nhận trước khi trả dữ liệu. Kiểm tra lại cùng danh sách
+để mở master đã xuất mà không dựng lần nữa. Luôn xem phim trước khi sử dụng. Có thể dùng lệnh trên
 thay cho nút xuất.

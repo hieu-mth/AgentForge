@@ -1,5 +1,6 @@
 """Inspect or locally assemble verified renders from one film plan."""
 import argparse
+import hashlib
 import json
 from pathlib import Path
 
@@ -8,6 +9,7 @@ from agentforge.paths import ensure_local_root
 
 
 FORMAT = "agentforge.film.sequence.v1"
+RENDER_FORMAT = "agentforge.film.sequence.render.v1"
 MAX_SEGMENTS = 8
 MAX_RENDER_SECONDS = 180
 
@@ -112,6 +114,40 @@ def _audio_check(output, frames, fps):
     return samples
 
 
+def master_folder(film_slug, sequence_sha256, *, film_root=None):
+    slug = long_form._id(film_slug, "film slug")
+    sha = production._checksum(sequence_sha256, "sequence SHA")
+    return ensure_local_root(Path(production.FILMS if film_root is None else film_root)
+                             / slug / "sequences" / sha)
+
+
+def master_available(film_slug, sequence_sha256):
+    """Existence hint only; playback still verifies the receipt and both files."""
+    try:
+        folder = master_folder(film_slug, sequence_sha256)
+        return all(ensure_local_root(folder / name).is_file() for name in ("render-receipt.json", "master.mp4"))
+    except OSError:
+        return False
+
+
+def verify_master(film_slug, sequence_sha256, stream, *, film_root=None):
+    folder = master_folder(film_slug, sequence_sha256, film_root=film_root)
+    receipt = production._signed(production._read_json(folder / "render-receipt.json"), "receipt_sha256")
+    edit = production._signed(receipt.get("sequence"), "sequence_sha256")
+    technical = receipt.get("technical")
+    if (receipt.get("format") != RENDER_FORMAT
+            or edit.get("format") != FORMAT
+            or edit.get("film_slug") != film_slug
+            or edit["sequence_sha256"] != sequence_sha256
+            or not isinstance(technical, dict)
+            or technical.get("full_decode_pass") is not True
+            or type(edit.get("total_frames")) is not int or edit["total_frames"] < 1
+            or technical.get("frames_decoded") != edit["total_frames"]
+            or receipt.get("caption_sha256") != production._file_hash(folder / "captions.srt")
+            or receipt.get("video_sha256") != hashlib.file_digest(stream, "sha256").hexdigest()):
+        raise production.FilmProductionError("Master receipt or file does not match the selected sequence")
+
+
 def render(film_slug, episode_ids, sequence_sha256, *, confirmed=False, film_root=production.FILMS):
     """Render the exact approved edit using existing local sources, never overwriting."""
     if confirmed is not True:
@@ -131,9 +167,8 @@ def render(film_slug, episode_ids, sequence_sha256, *, confirmed=False, film_roo
         shots.extend(edit["shots"])
         sources.append(ensure_local_root(production._folder(film_slug, episode, film_root) / "episode.mp4"))
 
-    root = ensure_local_root(Path(film_root) / film_slug / "sequences")
-    root.mkdir(parents=True, exist_ok=True)
-    folder = ensure_local_root(root / sequence_sha256)
+    folder = master_folder(film_slug, sequence_sha256, film_root=film_root)
+    folder.parent.mkdir(parents=True, exist_ok=True)
     folder.mkdir(exist_ok=False)
     pending, video, captions, receipt, draft_receipt = (
         folder / name for name in ("master.pending.mp4", "master.mp4", "captions.srt",
@@ -151,7 +186,7 @@ def render(film_slug, episode_ids, sequence_sha256, *, confirmed=False, film_roo
         with captions.open("x", encoding="utf-8", newline="\n") as stream:
             stream.write(production._srt(shots))
         body = {
-            "format": "agentforge.film.sequence.render.v1",
+            "format": RENDER_FORMAT,
             "sequence": sequence,
             "video_sha256": production._file_hash(pending),
             "caption_sha256": production._file_hash(captions),
