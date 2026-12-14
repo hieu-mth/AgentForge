@@ -56,7 +56,7 @@ export function FilmSequence({productions}){
             <Button size="small" aria-label={'Bỏ '+id} disabled={busy} onClick={()=>change(episodes.filter(value=>value!==id))}>Bỏ</Button>
           </Space></li>)}
         </ol>}
-        <Button type="primary" loading={busy} disabled={busy||episodes.length<2} onClick={inspect}>Kiểm tra điểm nối</Button>
+        <Button aria-label="Kiểm tra điểm nối" type="primary" loading={busy} disabled={busy||episodes.length<2} onClick={inspect}>Kiểm tra điểm nối</Button>
         {error&&<Alert showIcon type="error" title={error}/>}
         {result&&<>
           <Alert showIcon type="info" title={result.segments.length+' phân đoạn · '+seconds(result.runtime_seconds)}
