@@ -1,6 +1,6 @@
 import './CharacterLibrary.css';
 import { useState } from 'react';
-import { Alert, Button, Card, Col, Collapse, Empty, Form, Image, Input, Modal, Popconfirm, Row, Space, Tag, Typography } from 'antd';
+import { Alert, Button, Card, Col, Collapse, Empty, Form, Image, Input, Modal, Popconfirm, Row, Select, Space, Tag, Typography } from 'antd';
 import { useResource, ResourceStatus } from '../use_resource.jsx';
 
 const { Text, Paragraph } = Typography;
@@ -19,6 +19,14 @@ const FIELDS = [
   ['voice','Giọng nói / phong cách kể chuyện',300],['model_ref','Model / LoRA tham chiếu (nếu có)',200],
   ['reference_notes','Nguồn ảnh, ghi chú bản thiết kế',2000],
 ];
+const KINDS = {unspecified:'Chưa phân loại',human:'Người',animal:'Động vật',prop:'Đạo cụ / đồ vật',location:'Bối cảnh'};
+const KIND_OPTIONS = Object.entries(KINDS).map(([value,label])=>({value,label}));
+const ASSET_VIEWS = {
+  prop: [['primary','Ảnh chính của đạo cụ','Hình dáng, màu và chi tiết nhận diện'],
+    ['full_body','Toàn bộ đạo cụ','Tỷ lệ và hình dáng đầy đủ']],
+  location: [['primary','Góc chính của bối cảnh','Không gian, bố cục và điểm mốc'],
+    ['full_body','Toàn cảnh','Vị trí các vật thể và hướng nhìn']],
+};
 const MAX_FILE = 1024*1024;
 const MAX_SOURCE = 20*1024*1024;
 const readURL = file => new Promise((resolve,reject)=>{
@@ -63,10 +71,12 @@ export function CharacterLibrary({mutate,onNavigate}) {
   const registry=useResource('/api/characters');
   const [editing,setEditing]=useState(null);
   const [archived,setArchived]=useState(false);
+  const [filter,setFilter]=useState('all');
   const [busy,setBusy]=useState(false);
   const all=registry.data?.characters||[];
   const active=all.filter(item=>!item.archived);
-  const items=all.filter(item=>Boolean(item.archived)===archived);
+  const names=new Map(all.map(item=>[item.id,item.name]));
+  const items=all.filter(item=>Boolean(item.archived)===archived&&(filter==='all'||(item.kind||'unspecified')===filter));
   async function archive(item){
     setBusy(true);
     try{
@@ -76,15 +86,17 @@ export function CharacterLibrary({mutate,onNavigate}) {
     }finally{setBusy(false);}
   }
   return <Space direction="vertical" size="large" style={{width:'100%'}}>
-    <Alert type="info" showIcon message="Thư viện nhân vật · ảnh nhận diện"
-      description="Lưu ảnh nhận diện, góc nhìn và bản thiết kế đã duyệt trên máy. Chưa tự gửi ảnh cho model hoặc bảo đảm giữ ngoại hình khi tạo video."/>
-    <Card title={'Nhân vật của tôi · '+active.length} extra={<Space wrap>
+    <Alert type="info" showIcon message="Thư viện nhân vật và tài sản phim"
+      description="Lưu diện mạo, ảnh tham chiếu và quan hệ giữa người, động vật, đạo cụ, bối cảnh. Mô tả hỗ trợ storyboard; ảnh chỉ được dùng khi bật tùy chọn và chọn model hỗ trợ."/>
+    <Card title={'Hồ sơ phim · '+active.length} extra={<Space wrap>
+      <Select aria-label="Lọc loại hồ sơ" style={{width:155}} value={filter} onChange={setFilter}
+        options={[{value:'all',label:'Tất cả loại'},...KIND_OPTIONS]}/>
       <Button onClick={()=>setArchived(!archived)}>{archived?'Đang xem lưu trữ · về thư viện':'Đã lưu trữ ('+(all.length-active.length)+')'}</Button>
       <Button onClick={registry.reload} loading={registry.loading}>Làm mới</Button>
       <Button type="primary" onClick={()=>setEditing({})}>Tạo nhân vật</Button>
     </Space>}>
       <ResourceStatus resource={registry} label="danh sách nhân vật"/>
-      {!items.length&&!registry.loading&&!registry.error&&<Empty description={archived?'Chưa có nhân vật lưu trữ':'Chưa có nhân vật'}/>}
+      {!items.length&&!registry.loading&&!registry.error&&<Empty description={archived?'Không có hồ sơ lưu trữ phù hợp':'Không có hồ sơ phù hợp'}/>}
       <Row gutter={[16,16]}>{items.map(item=>{
         const pack=item.reference_pack;
         return <Col key={item.id} xs={24} sm={12} lg={8} xl={6}><Card size="small" style={{height:'100%'}}
@@ -93,10 +105,18 @@ export function CharacterLibrary({mutate,onNavigate}) {
             <div style={{height:180,display:'grid',placeItems:'center',background:'rgba(128,128,128,.08)'}}><Text type="secondary">Chưa có ảnh</Text></div>}>
           <Space direction="vertical" style={{width:'100%'}}>
             <Text strong>{item.name}</Text>
-            <Text type="secondary">{item.species||'Chưa phân loại'}</Text>
+            <Space wrap><Tag color="blue">{KINDS[item.kind]||KINDS.unspecified}</Tag>
+              {item.species&&<Text type="secondary">{item.species}</Text>}</Space>
             <Paragraph ellipsis={{rows:2}} style={{margin:0,minHeight:42}}>{item.appearance||'Chưa có mô tả nhận diện'}</Paragraph>
             <Space wrap><Tag>{pack?pack.roles.length+'/'+ROLES.length+' ảnh · v'+pack.revision:'Chưa có bộ ảnh'}</Tag>
               {pack?.roles.includes('sheet')&&<Tag color="success">Có bản thiết kế</Tag>}</Space>
+            {item.relationships?.length>0&&<div aria-label="Quan hệ trong phim">
+              {item.relationships.slice(0,2).map(relation=><Paragraph key={relation.target_id}
+                ellipsis={{rows:1,tooltip:true}} style={{margin:0}}>
+                {names.get(relation.target_id)||'Hồ sơ khác'}: {relation.label}
+              </Paragraph>)}
+              {item.relationships.length>2&&<Text type="secondary">+{item.relationships.length-2} quan hệ</Text>}
+            </div>}
             <Space wrap>
               {!item.archived&&<Button onClick={()=>setEditing(item)}>Xem / Sửa</Button>}
               <Popconfirm title={item.archived?'Khôi phục nhân vật?':'Lưu trữ nhân vật?'}
@@ -110,9 +130,9 @@ export function CharacterLibrary({mutate,onNavigate}) {
       })}</Row>
     </Card>
     <Button onClick={()=>onNavigate('media-studio')}>Mở Studio video</Button>
-    {editing&&(editing.id?<ExistingEditor key={editing.id} character={editing} mutate={mutate}
+    {editing&&(editing.id?<ExistingEditor key={editing.id} character={editing} subjects={all} mutate={mutate}
       onClose={()=>setEditing(null)} onSaved={async()=>{setEditing(null);await registry.reload();}}/>:
-      <CharacterEditor character={editing} mutate={mutate} onClose={()=>setEditing(null)}
+      <CharacterEditor character={editing} subjects={all} mutate={mutate} onClose={()=>setEditing(null)}
         onSaved={async()=>{setEditing(null);await registry.reload();}}/>)}
   </Space>;
 }
@@ -123,8 +143,12 @@ function ExistingEditor(props){
     footer={null} onCancel={props.onClose}><ResourceStatus resource={resource} label="bộ ảnh nhận diện"/></Modal>;
   return <CharacterEditor {...props} resource={resource.data}/>;
 }
-function CharacterEditor({character,resource,mutate,onClose,onSaved}){
+function CharacterEditor({character,subjects,resource,mutate,onClose,onSaved}){
   const [form]=Form.useForm();
+  const kind=Form.useWatch('kind',form)||character.kind||'unspecified';
+  const assetViews=[...(ASSET_VIEWS[kind]||ROLES.slice(0,2)),...ROLES.slice(2)];
+  const relationOptions=subjects.filter(item=>item.id!==character.id)
+    .map(item=>({value:item.id,label:item.name+(item.archived?' (lưu trữ)':'')}));
   const [files,setFiles]=useState({});
   const [removed,setRemoved]=useState([]);
   const [processing,setProcessing]=useState(false);
@@ -160,7 +184,7 @@ function CharacterEditor({character,resource,mutate,onClose,onSaved}){
     if(changed&&!has('primary')){setError('Cần ảnh chính để lưu bộ nhận diện.');return;}
     setSaving(true);setError(null);
     try{
-      const data={ack:'SAVE_CHARACTER',character:{...values}};
+      const data={ack:'SAVE_CHARACTER',character:{...values,relationships:values.relationships||[]}};
       if(character.id)Object.assign(data.character,{id:character.id,expected_version:character.version});
       if(changed)data.pack={expected_revision:resource?.latest_revision||0,
         images:Object.entries(files).map(([role,src])=>({role,data_base64:src.split(',')[1]})),
@@ -205,12 +229,32 @@ function CharacterEditor({character,resource,mutate,onClose,onSaved}){
   return <Modal open centered width={720} styles={{body:{maxHeight:'calc(100dvh - 160px)',overflowY:'auto',paddingInlineEnd:8}}} title={character.id?'Chỉnh sửa nhân vật':'Tạo nhân vật'} footer={<Space><Button disabled={busy} onClick={onClose}>Hủy</Button><Button type="primary" form="character-editor" htmlType="submit" loading={saving} disabled={processing||analyzing}>Lưu nhân vật</Button></Space>}
     onCancel={()=>{if(!busy)onClose();}} closable={!busy} maskClosable={!busy}>
     <Form id="character-editor" scrollToFirstError form={form} layout="vertical" onFinish={save}
-      initialValues={Object.fromEntries(FIELDS.map(([key])=>[key,character[key]||'']))}>
+      initialValues={{...Object.fromEntries(FIELDS.map(([key])=>[key,character[key]||''])),
+        kind:character.kind||'unspecified',relationships:character.relationships||[]}}>
       <Space direction="vertical" size="middle" style={{width:'100%'}}>
-        <Row gutter={12}><Col xs={24} sm={12}>{field(FIELDS[0])}</Col><Col xs={24} sm={12}>{field(FIELDS[1])}</Col></Row>
-        {imageSlots(ROLES.slice(0,1))}
+        <Row gutter={12}>
+          <Col xs={24} sm={8}>{field(FIELDS[0])}</Col>
+          <Col xs={24} sm={8}><Form.Item name="kind" label="Loại hồ sơ">
+            <Select aria-label="Loại hồ sơ" options={KIND_OPTIONS}/></Form.Item></Col>
+          <Col xs={24} sm={8}>{field(FIELDS[1])}</Col>
+        </Row>
+        <Collapse items={[{key:'relationships',label:'Quan hệ trong phim',children:
+          <Form.List name="relationships">{(fields,{add,remove})=><Space direction="vertical" style={{width:'100%'}}>
+            <Text type="secondary">Ví dụ: Mèo thường giấu điện thoại của người trong nhà. Tạo hồ sơ liên quan trước khi chọn.</Text>
+            {fields.map(({key,name})=><Row key={key} gutter={[8,0]} align="bottom">
+              <Col xs={24} sm={9}><Form.Item name={[name,'target_id']} label="Hồ sơ liên quan" rules={[{required:true}]}>
+                <Select aria-label="Hồ sơ liên quan" showSearch optionFilterProp="label" options={relationOptions}/>
+              </Form.Item></Col>
+              <Col xs={20} sm={12}><Form.Item name={[name,'label']} label="Mô tả quan hệ" rules={[{required:true,whitespace:true}]}>
+                <Input maxLength={160} placeholder="Ví dụ: chủ sở hữu, bạn cùng nhà"/>
+              </Form.Item></Col>
+              <Col xs={4} sm={3}><Form.Item><Button onClick={()=>remove(name)} aria-label="Xóa quan hệ">×</Button></Form.Item></Col>
+            </Row>)}
+            <Button disabled={busy||fields.length>=8||!relationOptions.length} onClick={()=>add()}>Thêm quan hệ</Button>
+          </Space>}</Form.List>}]}/>
+        {imageSlots(assetViews.slice(0,1))}
         <Text type="secondary">Chọn ảnh PNG hoặc JPEG tối đa 20 MiB. Ảnh lớn sẽ được giảm xuống tối đa 1 MiB.</Text>
-        <Collapse items={[{key:'angles',label:'Ảnh tham chiếu bổ sung ('+ROLES.slice(1).filter(([role])=>has(role)).length+'/'+(ROLES.length-1)+')',children:imageSlots(ROLES.slice(1))}]}/>
+        <Collapse items={[{key:'angles',label:'Ảnh tham chiếu bổ sung ('+ROLES.slice(1).filter(([role])=>has(role)).length+'/'+(ROLES.length-1)+')',children:imageSlots(assetViews.slice(1))}]}/>
         <Popconfirm title="Phân tích ảnh chính bằng AI?"
           description="Dùng model Vision đã phân công. Nếu là cloud, ảnh sẽ được gửi ra ngoài và có thể phát sinh phí."
           onConfirm={analyze} okText="Đồng ý gọi AI" cancelText="Hủy">

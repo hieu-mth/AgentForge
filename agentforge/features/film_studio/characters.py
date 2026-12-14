@@ -1,4 +1,5 @@
 """Local-first character metadata registry. No implicit model training or uploads."""
+import json
 import os
 import re
 import sqlite3
@@ -11,6 +12,8 @@ from agentforge.paths import REPOSITORY_ROOT, ensure_local_root
 
 _LOCK = threading.RLock()
 _ID = re.compile(r"^[a-f0-9]{32}$")
+KINDS = frozenset({"unspecified", "human", "animal", "prop", "location"})
+MAX_RELATIONSHIPS = 8
 def _db_path(path=None):
     candidate = Path(path) if path is not None else Path(
         os.environ.get("AGENTFORGE_CHARACTER_DB", "data/characters.sqlite3"))
@@ -68,6 +71,58 @@ def _archive_exists(conn):
     return bool(conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='character_archives'").fetchone())
 
 
+def _subject_profile(data):
+    if "kind" not in data and "relationships" not in data:
+        return None
+    kind = data.get("kind")
+    relations = data.get("relationships")
+    if not isinstance(kind, str) or kind not in KINDS:
+        raise ValueError("Invalid film subject kind")
+    if not isinstance(relations, list) or len(relations) > MAX_RELATIONSHIPS:
+        raise ValueError("Invalid number of subject relationships")
+    result, seen = [], set()
+    for item in relations:
+        if not isinstance(item, dict) or set(item) != {"target_id", "label"}:
+            raise ValueError("Invalid subject relationship fields")
+        target = item["target_id"]
+        label = _clean(item["label"], 160)
+        if not isinstance(target, str) or not _ID.fullmatch(target) or target in seen or not label:
+            raise ValueError("Invalid or duplicate subject relationship")
+        seen.add(target)
+        result.append({"target_id": target, "label": label})
+    return kind, result
+
+
+def _has_profiles(conn):
+    return bool(conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='film_subject_profiles'").fetchone())
+
+
+def _profile(row):
+    return {"kind": row["kind"], "relationships": json.loads(row["relationships"])}
+
+
+def _save_profile(conn, identifier, profile):
+    if profile is not None:
+        kind, relations = profile
+        for item in relations:
+            target = item["target_id"]
+            if target == identifier or not conn.execute("SELECT 1 FROM characters WHERE id=?", (target,)).fetchone():
+                raise ValueError("Relationship must refer to another existing subject")
+        conn.execute("""CREATE TABLE IF NOT EXISTS film_subject_profiles (
+            character_id TEXT PRIMARY KEY REFERENCES characters(id),
+            kind TEXT NOT NULL,
+            relationships TEXT NOT NULL
+        )""")
+        conn.execute("""INSERT INTO film_subject_profiles(character_id,kind,relationships) VALUES (?,?,?)
+            ON CONFLICT(character_id) DO UPDATE SET kind=excluded.kind, relationships=excluded.relationships""",
+            (identifier, kind, json.dumps(relations, ensure_ascii=False)))
+    if _has_profiles(conn):
+        row = conn.execute("SELECT * FROM film_subject_profiles WHERE character_id=?", (identifier,)).fetchone()
+        if row is not None:
+            return _profile(row)
+    return {}
+
+
 def list_characters(path=None, *, include_archived=False):
     with _LOCK, _db(path) as conn:
         if conn is None:
@@ -80,10 +135,13 @@ def list_characters(path=None, *, include_archived=False):
                      + "ORDER BY c.updated_at DESC, c.id DESC")
         else:
             query = "SELECT *, 0 AS archived FROM characters ORDER BY updated_at DESC, id DESC"
-        return {"characters": [dict(row) for row in conn.execute(query)]}
+        profiles = ({row["character_id"]: _profile(row) for row in conn.execute(
+            "SELECT * FROM film_subject_profiles")} if _has_profiles(conn) else {})
+        return {"characters": [{**dict(row), **profiles.get(row["id"], {})} for row in conn.execute(query)]}
 
 
 def _save_record(conn, data, values):
+    profile = _subject_profile(data)
     now = datetime.now(timezone.utc).isoformat()
     identifier = data.get("id")
     if identifier is None:
@@ -107,7 +165,8 @@ def _save_record(conn, data, values):
             (*(values[k] for k in values),now,identifier,expected))
         if cursor.rowcount != 1:
             raise ValueError("Character changed or not found; refresh before editing")
-    return dict(conn.execute("SELECT * FROM characters WHERE id=?", (identifier,)).fetchone())
+    subject = _save_profile(conn, identifier, profile)
+    return {**dict(conn.execute("SELECT * FROM characters WHERE id=?", (identifier,)).fetchone()), **subject}
 
 
 def save_character(data, path=None):

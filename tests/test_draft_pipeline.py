@@ -283,6 +283,21 @@ class DraftTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "không còn hoạt động"):
                 draft._select_cast({"brief": {"character_ids": ["missing"]}}, bindings, "Story")
 
+    def test_cast_snapshot_includes_typed_relationships_without_archived_targets(self):
+        rows = [{"id": "cat", "name": "Miu", "kind": "animal", "version": 2,
+                 "relationships": [{"target_id": "phone", "label": "Hides the phone"},
+                                   {"target_id": "archived", "label": "Unavailable"}]},
+                {"id": "phone", "name": "Blue phone", "kind": "prop", "version": 1}]
+        job = {"brief": {"character_ids": ["cat", "phone"]}}
+        with patch.object(draft.characters, "list_characters", return_value={"characters": rows}):
+            cast = draft._select_cast(job, {"film.storyboard": {}}, "Story")
+        self.assertEqual(cast["phone"]["kind"], "prop")
+        self.assertEqual(cast["cat"]["reference_version"], 2)
+        self.assertEqual(cast["cat"]["relationships"], [
+            {"target_id": "phone", "subject": "Blue phone", "relation": "Hides the phone"}])
+        rows[1]["name"] = "Renamed later"
+        self.assertEqual(cast["cat"]["relationships"][0]["subject"], "Blue phone")
+
     def test_unexpected_error_has_safe_diagnostic_code(self):
         job = {"id": self.ident, "stage": "PLANNING", "status": "RUNNING",
                "brief": {"duration_mode": "auto"}}
