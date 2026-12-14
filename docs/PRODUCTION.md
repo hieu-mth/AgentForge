@@ -215,3 +215,17 @@ không ghi đè master hay file đích. Lệnh xác minh SHA nguồn, số frame
 giải mã video/âm thanh. Phụ đề rời không được đốt vào hình. Hãy xem lại bản dọc
 trước khi đăng thủ công; lệnh không gọi model, không upload, và không xác nhận
 video đạt yêu cầu kiếm tiền của nền tảng. Đây không phải tạo chuyển động dọc gốc.
+
+### Kiểm tra thứ tự phân đoạn cho phim dài
+
+Render các phân đoạn từ **cùng một film plan** theo quy trình trên, sau đó chạy:
+
+```powershell
+.\.venv\Scripts\python.exe -m agentforge.features.film_studio.film_sequence cat-film chapter-one chapter-two
+```
+
+Lệnh kiểm tra receipt và SHA MP4/phụ đề của từng đoạn, cấm trùng clip và yêu cầu
+bao phủ toàn bộ shot của film plan theo đúng thứ tự. JSON ghi SHA của bản dựng và
+frame cần xem ở mỗi điểm nối. Ví dụ hai đoạn 15 shot cho timeline 122,5 giây theo
+profile hiện tại. Lệnh chỉ lập danh sách dựng, chưa ghép master hay duyệt chất
+lượng các điểm nối. Không dùng kết quả này để bỏ qua việc xem phim thật.
