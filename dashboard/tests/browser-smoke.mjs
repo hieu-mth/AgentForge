@@ -367,6 +367,9 @@ try {
     ram_total:32*1024**3,ram_available:8*1024**3,
     vram_total_mib:12*1024,vram_free_mib:3*1024,
   }}));
+  const storyboardProp={id:'d'.repeat(32),name:'Điện thoại xanh',kind:'prop',appearance:'Ốp xanh',version:2};
+  const storyboardCast={id:'e'.repeat(32),name:'Miu',kind:'animal',version:1};
+  await settings.route('**/api/characters',route=>route.fulfill({json:{characters:[storyboardProp,storyboardCast]}}));
   await settings.goto(policyOrigin+'/dashboard/#/media-studio',{waitUntil:'networkidle'});
   await settings.getByText('Tài nguyên',{exact:true}).click();
   await settings.getByText('RAM dùng / khả dụng: 24 GB / 8 GB',{exact:true}).waitFor();
@@ -405,10 +408,16 @@ try {
         brief.seconds!==null||brief.scene_count!==null||brief.duration_mode!=='auto'||brief.ratio!=='16:9'||
         brief.mode!=='motion'||brief.route_strategy!=='assigned'||'max_cloud_seconds' in brief||'character_ids' in brief||'motion_approved' in brief)
       throw new Error('Unexpected draft submission');
+    const hasProp=brief.idea===formattedBrief;
+    if(hasProp?brief.subject_ids?.join(',')!==storyboardProp.id:'subject_ids' in brief)
+      throw new Error('Prop selection leaked into cast or did not reset after submission');
     draftFixture={id,brief:{...brief,seconds:6,scene_count:3},status:'RUNNING',stage:'PLANNING',worker_active:true,
+      ...(hasProp?{film_subjects:[storyboardProp]}:{}),
       activity:{operation:'plan',provider:'ollama',model:'fixture-planner'}};
     return route.fulfill({json:draftFixture});
   });
+  await settings.getByRole('combobox',{name:'Đạo cụ và bối cảnh',exact:true}).click();
+  await settings.getByText('Điện thoại xanh · Đạo cụ',{exact:true}).click();
   await settings.getByLabel('Nội dung video',{exact:true}).fill(formattedBrief);
   await settings.getByRole('button',{name:'Tạo storyboard',exact:true}).click();
   const draftProgress=settings.getByRole('region',{name:'Tiến độ tạo bản nháp'});
@@ -477,6 +486,9 @@ try {
   await sleep(2800);
   if(draftReads!==failedReads)throw new Error('Draft list retried automatically after an API failure');
   draftListStatus=200;
+  // Exercise explicit recovery after proving there were no automatic retries.
+  await settings.getByRole('button',{name:'Thử lại bản nháp',exact:true}).click();
+  await settings.getByText('Chưa có bản nháp',{exact:true}).waitFor();
   await settings.getByLabel('Nội dung video',{exact:true}).fill('Ý tưởng mới');
   await settings.getByRole('button',{name:'Tạo storyboard',exact:true}).click();
   await settings.getByRole('tab',{name:/^Ý tưởng mới/}).waitFor();

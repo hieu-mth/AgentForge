@@ -298,6 +298,46 @@ class DraftTests(unittest.TestCase):
         rows[1]["name"] = "Renamed later"
         self.assertEqual(cast["cat"]["relationships"][0]["subject"], "Blue phone")
 
+    def test_pinned_props_and_locations_do_not_consume_cast_slots(self):
+        rows = [{"id": "cat", "name": "Miu", "kind": "animal", "version": 2},
+                {"id": "host", "name": "Host", "kind": "human", "version": 1},
+                {"id": "phone", "name": "Blue phone", "kind": "prop", "version": 3,
+                 "appearance": "Blue case"},
+                {"id": "room", "name": "Living room", "kind": "location", "version": 4,
+                 "appearance": "Square table",
+                 "relationships": [{"target_id": "host", "label": "Home of"}]}]
+        with patch.object(draft.characters, "list_characters", return_value={"characters": rows}):
+            assets = draft._pin_film_subjects(["phone", "room"])
+            rows[2]["appearance"] = "Red case"
+            job = {"brief": {"character_ids": ["cat", "host"]},
+                   "subject_selection_version": 1, "film_subjects": assets}
+            cast = draft._select_cast(job, {"film.storyboard": {}}, "Story")
+            with self.assertRaisesRegex(ValueError, "không còn hoạt động"):
+                draft._select_cast({**job, "brief": {"character_ids": ["phone"]}},
+                                   {"film.storyboard": {}}, "Story")
+            with self.assertRaisesRegex(ValueError, "đạo cụ hoặc bối cảnh"):
+                draft._pin_film_subjects(["cat"])
+        self.assertEqual(set(cast), {"cat", "host"})
+        self.assertEqual(assets[0]["appearance"], "Blue case")
+        self.assertEqual(assets[0]["version"], 3)
+        self.assertEqual(assets[1]["relationships"], [{"subject": "Host", "relation": "Home of"}])
+
+    def test_pinned_assets_are_separate_storyboard_context_and_part_of_digest(self):
+        assets = [{"id": "phone", "name": "Blue phone", "kind": "prop", "version": 1}]
+        job = {"brief": {"seconds": 6, "scene_count": 3, "ratio": "16:9"},
+               "storyboard_version": 1, "board": {"title": "Title", "continuity": "Room", "scenes": []}}
+        before = draft.draft_timeline.digest(job)
+        job["subject_selection_version"] = 1
+        self.assertEqual(draft.draft_timeline.digest(job), before)
+        job["film_subjects"] = assets
+        self.assertNotEqual(draft.draft_timeline.digest(job), before)
+        with (patch.object(draft, "_activity"), patch.object(draft, "_measured", return_value=nullcontext()),
+              patch.object(draft, "_ask") as call):
+            draft._script_scene(job, {}, None, "Miu finds a phone.", "", 0, cast={"cat": {"name": "Miu"}})
+        context, schema = call.call_args.args[2:4]
+        self.assertEqual(context["film_subjects"], assets)
+        self.assertEqual(schema["properties"]["character_ids"]["items"]["enum"], ["cat"])
+
     def test_unexpected_error_has_safe_diagnostic_code(self):
         job = {"id": self.ident, "stage": "PLANNING", "status": "RUNNING",
                "brief": {"duration_mode": "auto"}}

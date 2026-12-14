@@ -312,6 +312,8 @@ def _script_scene(job, profile, comfy, source, continuity, index, *, proposed_sh
             context["rejected_duplicate_fields"] = proposed_shot["rejected_duplicate_fields"]
             context["already_covered"] = proposed_shot["already_covered"]
             context["previous_candidate"] = proposed_shot["previous_candidate"]
+    if job.get("film_subjects"):
+        context["film_subjects"] = job["film_subjects"]
     if cast:
         fields["character_ids"] = {"type": "array", "items": {**STRING, "enum": list(cast)}, "maxItems": 2}
         context["cast"] = cast
@@ -345,7 +347,10 @@ def _script_scene(job, profile, comfy, source, continuity, index, *, proposed_sh
                                          if proposed_shot else ""))
                     + ("Use character_ids only for supplied film subjects visibly present in this shot. "
                        "Respect kind and established relationships; a referenced subject is not necessarily present. "
-                       "Do not make a prop or location act as a person." if cast else ""),
+                       "Do not make a prop or location act as a person." if cast else "")
+                    + ("film_subjects are pinned prop/location references. Keep their visual markers when "
+                       "the script uses them; do not insert them into unrelated shots or put them in character_ids."
+                       if job.get("film_subjects") else ""),
                     context,
                     _object(**fields), comfy, job=job)
 
@@ -706,8 +711,11 @@ def _select_cast(job, bindings, outline):
     selector = bindings.get("character.select", bindings["film.storyboard"])
     rows = characters.list_characters()["characters"]
     names = {row["id"]: row["name"] for row in rows}
+    names.update({item["id"]: item["name"] for item in job.get("film_subjects", [])})
     candidates = {}
     for row in rows:
+        if job.get("subject_selection_version") == 1 and row.get("kind") in {"prop", "location"}:
+            continue
         candidate = {key: row.get(key, "") for key in ("name", "species", "appearance", "personality")}
         if row.get("kind") and row["kind"] != "unspecified":
             candidate["kind"] = row["kind"]
@@ -1278,13 +1286,28 @@ def _dispatch():
 def validate_submission_shape(data):
     """The current Studio brief is the only supported creation contract."""
     required = {"id", "idea", "seconds", "ratio", "scene_count", "mode", "duration_mode"}
-    optional = {"route_strategy", "max_cloud_seconds", "character_ids", "character_reference_revision"}
+    optional = {"route_strategy", "max_cloud_seconds", "character_ids", "character_reference_revision", "subject_ids"}
     if (not isinstance(data, dict)
             or not required <= data.keys() or data.keys() - required - optional
             or ("max_cloud_seconds" in data and "route_strategy" not in data)
             or data["duration_mode"] not in ("auto", "manual")
             or data["scene_count"] is not None):
         raise ValueError("Use the current Studio brief: auto or manual duration, with AI-planned scenes.")
+
+
+def _pin_film_subjects(ids):
+    rows = {row["id"]: row for row in characters.list_characters()["characters"]}
+    result = []
+    for identifier in ids:
+        row = rows.get(identifier)
+        if not row or row.get("kind") not in {"prop", "location"}:
+            raise ValueError("Chỉ chọn đạo cụ hoặc bối cảnh còn hoạt động.")
+        relations = [{"subject": rows[item["target_id"]]["name"], "relation": item["label"]}
+                     for item in row.get("relationships", []) if item["target_id"] in rows]
+        result.append({"id": identifier, "name": row["name"], "kind": row["kind"],
+                       "version": row["version"], "appearance": row["appearance"][:700],
+                       **({"relationships": relations} if relations else {})})
+    return result
 
 
 def submit(data):
@@ -1322,6 +1345,14 @@ def submit(data):
                 or len(set(ids)) != len(ids)):
             raise ValueError("Chọn tối đa hai nhân vật đã đăng ký.")
         brief["character_ids"] = ids
+    if "subject_ids" in data:
+        ids = data["subject_ids"]
+        if (not isinstance(ids, list) or len(ids) > 4
+                or any(not isinstance(item, str) or not re.fullmatch(r"[a-f0-9]{32}", item) for item in ids)
+                or len(set(ids)) != len(ids) or set(ids).intersection(brief.get("character_ids", []))):
+            raise ValueError("Chọn tối đa bốn đạo cụ hoặc bối cảnh, không trùng với nhân vật.")
+        if ids:
+            brief["subject_ids"] = list(ids)
     if "character_reference_revision" in data:
         reference_revision = data["character_reference_revision"]
         if (len(brief.get("character_ids", [])) != 1 or type(reference_revision) is not int
@@ -1351,11 +1382,15 @@ def submit(data):
             raise ValueError("Production ID already belongs to another brief")
         return prior
     ops_control.require_active()
+    film_subjects = _pin_film_subjects(brief["subject_ids"]) if "subject_ids" in brief else []
     _, bindings = model_hub.draft_routes(moving=motion_mode, planning=True)
     created_at = visual_jobs._now()
     job = {"id": ident, "brief": brief, "stage": "QUEUED", "status": "QUEUED",
            "video_sha": None, "created_at": created_at, "updated_at": created_at}
     job["storyboard_version"] = 1
+    job["subject_selection_version"] = 1
+    if film_subjects:
+        job["film_subjects"] = film_subjects
     if "character_reference_revision" in brief:
         ident_character = brief["character_ids"][0]
         if not any(row["id"] == ident_character for row in characters.list_characters()["characters"]):

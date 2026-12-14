@@ -229,6 +229,7 @@ export function StudioDrafts({mutate,onCharacters}) {
     if(motion)payload.route_strategy=values.routeStrategy??'assigned';
     if(values.casting==='manual')payload.character_ids=values.characterIds;
     else if(values.casting==='none')payload.character_ids=[];
+    if(values.subjectIds?.length)payload.subject_ids=values.subjectIds;
     if(values.characterReferenceRevision!==undefined)payload.character_reference_revision=values.characterReferenceRevision;
     const brief=JSON.stringify(payload);
     if(request.current?.brief!==brief)request.current={brief,id:crypto.randomUUID().replaceAll('-','')};

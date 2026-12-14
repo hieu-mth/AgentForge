@@ -47,6 +47,15 @@ export function StoryboardReview({job,initialShot=null,modelRoutes,busy,error,on
     {retiredEdit&&<Alert type="warning" showIcon message="Phiên bản dùng AI hậu kỳ thử nghiệm đã ngừng"
       description="Video cũ và lịch sử vẫn được giữ. Khôi phục cách dựng mặc định trước khi sản xuất lại."
       action={onRestoreEdit&&<Button disabled={busy} onClick={onRestoreEdit}>Khôi phục cách dựng mặc định</Button>}/>}
+    {job.film_subjects?.length>0&&<details className="storyboard-context">
+      <summary>Đạo cụ và bối cảnh đã khóa · {job.film_subjects.length}</summary>
+      <ul>{job.film_subjects.map(item=><li key={item.id}>
+        <strong>{item.name}</strong> · {item.kind==='prop'?'Đạo cụ':'Bối cảnh'} · v{item.version}
+        {item.appearance&&<p>{item.appearance}</p>}
+        {item.relationships?.length>0&&<p>{item.relationships.map(relation=>relation.subject+': '+relation.relation).join(' · ')}</p>}
+      </li>)}</ul>
+      <p className="env-muted">Đây là mô tả đã dùng cho storyboard, không phải ảnh gửi sang model.</p>
+    </details>}
     {job.character_reference&&<Alert type="info" showIcon message="Ảnh tham chiếu nhân vật đã khóa"
       description={`${job.cast?.[job.character_reference.character_id]?.name??'Nhân vật'} · Bộ ảnh v${job.character_reference.revision} · ${job.character_reference.images.length} ảnh. Khi duyệt, ảnh được gửi tới model tạo ảnh cho các shot có nhân vật này. Không đảm bảo tuyệt đối nhận diện.`}/>}
     {job.production_plan&&<Alert showIcon type="info" message={"Phương pháp: "+productionMethodLabels[job.production_plan.method]+" · "+job.production_plan.motion_ref}

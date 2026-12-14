@@ -8,7 +8,9 @@ khẳng định một phim đạt chất lượng hoặc kiếm được tiền.
 
 Dùng bộ ảnh mèo được Owner duyệt, một mèo thứ hai dễ phân biệt và một điện thoại
 màu xanh. Giữ nguyên kịch bản, bản ảnh, tỷ lệ xuất, các tiêu chí chấm và seed nếu
-model hỗ trợ khi so sánh hai phương án. Đi theo thứ tự:
+model hỗ trợ khi so sánh hai phương án. Trong Studio, chọn đạo cụ và bối cảnh
+riêng với nhân vật; mục đã khóa trên storyboard là mô tả dùng để lập cảnh, không
+phải ảnh gửi đi hoặc chứng nhận giữ được vật thể. Đi theo thứ tự:
 
 1. **6 giây, trung cảnh:** mèo đi tới cạnh ghế, quay nhìn điện thoại màu xanh.
 2. **6 giây, máy quay thấp:** mèo đi khuất sau chân ghế rồi xuất hiện lại, vẫn đúng
