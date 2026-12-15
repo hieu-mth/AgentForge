@@ -421,8 +421,14 @@ try {
     vram_total_mib:12*1024,vram_free_mib:3*1024,
   }}));
   const storyboardProp={id:'d'.repeat(32),name:'Điện thoại xanh',kind:'prop',appearance:'Ốp xanh',version:2};
-  const storyboardCast={id:'e'.repeat(32),name:'Miu',kind:'animal',version:1};
-  await settings.route('**/api/characters',route=>route.fulfill({json:{characters:[storyboardProp,storyboardCast]}}));
+  const storyboardCast={id:'e'.repeat(32),name:'Miu',kind:'animal',version:1,
+    reference_pack:{revision:3,roles:['primary','left','sheet']}};
+  const otherCast={id:'f'.repeat(32),name:'Mực',kind:'animal',version:1};
+  const leftReference={role:'left',sha256:'b'.repeat(64)};
+  await settings.route('**/api/characters',route=>route.fulfill({json:{characters:[storyboardProp,storyboardCast,otherCast]}}));
+  await settings.route('**/api/characters/'+storyboardCast.id+'/references/3/left',route=>
+    route.fulfill({contentType:'image/png',body:Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j164AAAAASUVORK5CYII=','base64')}));
   await settings.goto(policyOrigin+'/dashboard/#/media-studio',{waitUntil:'networkidle'});
   await settings.getByText('Tài nguyên',{exact:true}).click();
   await settings.getByText('RAM dùng / khả dụng: 24 GB / 8 GB',{exact:true}).waitFor();
@@ -459,9 +465,15 @@ try {
     const {id,...brief}=route.request().postDataJSON();
     if(!/^[0-9a-f]{32}$/.test(id)||![formattedBrief,'Ý tưởng mới'].includes(brief.idea)||
         brief.seconds!==null||brief.scene_count!==null||brief.duration_mode!=='auto'||brief.ratio!=='16:9'||
-        brief.mode!=='motion'||brief.route_strategy!=='assigned'||'max_cloud_seconds' in brief||'character_ids' in brief||'motion_approved' in brief)
+        brief.mode!=='motion'||brief.route_strategy!=='assigned'||'max_cloud_seconds' in brief||'motion_approved' in brief)
       throw new Error('Unexpected draft submission');
     const hasProp=brief.idea===formattedBrief;
+    if(hasProp&&('character_ids' in brief||'character_reference_mode' in brief))
+      throw new Error('Unselected cast and references were submitted');
+    if(!hasProp&&(brief.character_ids?.join(',')!==[storyboardCast.id,otherCast.id].join(',')||
+      brief.character_reference_mode!=='angle'||brief.character_reference_id!==storyboardCast.id||
+      brief.character_reference_revision!==3))
+      throw new Error('Angle-reference mode was not submitted for the explicitly selected actor');
     if(hasProp?brief.subject_ids?.join(',')!==storyboardProp.id:'subject_ids' in brief)
       throw new Error('Prop selection leaked into cast or did not reset after submission');
     draftFixture={id,brief:{...brief,seconds:6,scene_count:3},status:'RUNNING',stage:'PLANNING',worker_active:true,
@@ -542,6 +554,20 @@ try {
   // Exercise explicit recovery after proving there were no automatic retries.
   await settings.getByRole('button',{name:'Thử lại bản nháp',exact:true}).click();
   await settings.getByText('Chưa có bản nháp',{exact:true}).waitFor();
+  await settings.getByRole('combobox',{name:'Nhân vật',exact:true}).click();
+  await settings.getByText('Chọn từ thư viện',{exact:true}).click();
+  const castPicker=settings.getByRole('combobox',{name:'Nhân vật từ thư viện',exact:true});
+  await castPicker.click();
+  await settings.getByText('Miu',{exact:true}).click();
+  await settings.getByText('Mực',{exact:true}).click();
+  await settings.keyboard.press('Escape');
+  const referenceActor=settings.getByRole('combobox',{name:'Nhân vật dùng ảnh tham chiếu',exact:true});
+  await referenceActor.click();
+  const actorOptions=await referenceActor.getAttribute('aria-controls');
+  await settings.locator('[id="'+actorOptions+'"]').getByRole('option',{name:'Miu',exact:true}).click();
+  await settings.getByRole('checkbox',{name:'Dùng ảnh tham chiếu nhân vật (thử nghiệm)'}).check();
+  await settings.getByRole('combobox',{name:'Cách dùng ảnh tham chiếu'}).click();
+  await settings.getByText('Một ảnh theo góc máy',{exact:true}).click();
   await settings.getByLabel('Nội dung video',{exact:true}).fill('Ý tưởng mới');
   await settings.getByRole('button',{name:'Tạo storyboard',exact:true}).click();
   await settings.getByRole('tab',{name:/^Ý tưởng mới/}).waitFor();
@@ -551,7 +577,9 @@ try {
     editor_constraints:{layout_editable:true,duration_editable:true,min_scenes:3,max_scenes:6,duration:{min:4,max:60}},
     brief:{...draftFixture.brief,idea:'Miu tìm đường về nhà.\n'.repeat(450)},
     duration_plan:{estimated_duration_seconds:6,recommended_shot_count:3,duration_reasoning:'Ba hành động chính.'},
-    board:{title:'Ý tưởng mới',scenes:[scene,scene,scene]}};
+    cast:{[storyboardCast.id]:storyboardCast},
+    character_reference:{mode:'angle',character_id:storyboardCast.id,revision:3,images:[leftReference]},
+    board:{title:'Ý tưởng mới',scenes:[{...scene,character_ids:[storyboardCast.id],reference_image:leftReference},scene,scene]}};
   await settings.route('**/api/film/drafts/*/storyboard-approve',route=>{
     const {sha256}=route.request().postDataJSON();
     if(sha256!==draftFixture.storyboard_sha)throw new Error('Approval did not use exact storyboard SHA');
@@ -586,6 +614,16 @@ try {
   await checkDraftIconsAligned(settings.getByRole('tab',{name:/^Ý tưởng mới/}),['Xem storyboard','Xóa bản nháp']);
   await settings.getByRole('button',{name:'Xem storyboard',exact:true}).click();
   const storyboardDialog=settings.getByRole('dialog',{name:'Ý tưởng mới'});
+  await storyboardDialog.getByText('Ảnh tham chiếu cho shot · Nghiêng trái',{exact:true}).waitFor();
+  const anglePreview=storyboardDialog.getByRole('img',{name:'Ảnh tham chiếu: Nghiêng trái',exact:true});
+  if(!(await anglePreview.getAttribute('src')).endsWith('/references/3/left'))
+    throw new Error('Storyboard preview did not use the pinned reference revision and role');
+  await storyboardDialog.getByRole('button',{name:'Sửa cảnh',exact:true}).click();
+  const angleEditor=settings.getByRole('dialog',{name:'Sửa cảnh 1',exact:true});
+  await angleEditor.getByRole('combobox',{name:'Ảnh tham chiếu cho shot',exact:true}).click();
+  await angleEditor.getByRole('option',{name:'Nghiêng trái',exact:true}).click();
+  await settings.keyboard.press('Escape');
+  await angleEditor.waitFor({state:'hidden'});
   await storyboardDialog.getByText('Nội dung & phiên bản',{exact:true}).click({trial:true});
   const storyboardHeight=()=>storyboardDialog.locator('.ant-modal-container').evaluate(panel=>panel.offsetHeight);
   const sceneHeight=await storyboardHeight();

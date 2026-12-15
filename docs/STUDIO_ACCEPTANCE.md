@@ -81,3 +81,26 @@ trống, không điền 0 thay cho số chưa biết. Chi phí mỗi giây giữ
 loại và chỉ hiện khi cổng đạt và có đủ số tiền. Mã thoát 0 là đạt cổng shot,
 1 là chưa đạt/chưa chấm, 2 là đầu vào lỗi. Cổng này **không** thay việc xem cả
 chuỗi ở tốc độ thường và kiểm tra các điểm cắt.
+
+### Đối chứng ảnh tổng hợp và một ảnh đúng góc
+
+Trong Studio, chọn Bắp từ thư viện (có thể chọn thêm một mèo diễn cùng), bật
+ảnh tham chiếu cho Bắp và chọn **Một ảnh theo góc máy**. Cần ảnh chân dung và
+ít nhất một ảnh riêng khác; ảnh tổng hợp không thay thế ảnh riêng. Storyboard
+hiện ảnh dự kiến cho từng shot có Bắp. Nếu mô tả góc không rõ hoặc thiếu ảnh,
+Studio dùng ảnh chân dung. Vào **Sửa cảnh → Ảnh tham chiếu cho shot** để chọn
+lại. Bản nháp cũ dùng chân dung và ảnh toàn thân như trước.
+
+Thử **Ảnh tổng hợp (đối chứng)** trong bản nháp khác từ cùng bộ ảnh. Trước khi
+duyệt, đối chiếu đúng shot, prompt ảnh/chuyển động, mô tả bối cảnh, thời lượng,
+tỷ lệ, model và seed (nếu provider hỗ trợ); đừng so hai storyboard viết lại với
+nhau. Ví dụ với shot thấp ngang tầm mèo: cố định điện thoại ngay chân ghế,
+để Bắp khuất rồi xuất hiện, và mô tả rõ điện thoại chỉ trượt sau khi chân Bắp
+chạm vào. Giữ sơ đồ bối cảnh giống nhau ở góc quay đối diện.
+
+Kiểm tra nhận diện ở keyframe lẫn video (đặc biệt trước/sau khi Bắp khuất),
+chuyển động chân và vị trí điện thoại. Biên nhận Studio ghi vai trò và SHA của
+ảnh đã khóa cho mỗi shot ở chế độ theo góc. Nếu model tạo ảnh chưa nhận được
+ảnh tham chiếu hoặc chưa có quyền gửi ảnh, dừng ở storyboard; không đổi model
+hay tuyến sản xuất ngầm. Một ảnh riêng chỉ tốt hơn ảnh tổng hợp nếu clip thật
+cho thấy điều đó.

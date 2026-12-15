@@ -792,6 +792,19 @@ def _stamp_storyboard(job):
         scene.setdefault("motion_prompt", scene["description"])
         scene.update(frames=frames, seconds=frames / fps if moving or scene.get("content_scene") else frames // fps)
     _refresh_cloud_budget(job)
+    pin = job.get("character_reference", {})
+    if pin.get("mode") == "angle":
+        for scene in board["scenes"]:
+            if pin["character_id"] not in scene.get("character_ids", []):
+                scene.pop("reference_image", None)
+                scene.pop("reference_override", None)
+                continue
+            selected = character_references.angle_image(
+                pin, scene.get("creative_camera", ""), scene.get("reference_override"))
+            if scene.get("reference_image") not in (None, selected):
+                scene.update(image_key=uuid4().hex, asset=None, job_id=None, attempts=0)
+                draft_continuity.clear_motion(scene)
+            scene["reference_image"] = selected
     job["storyboard_sha"] = draft_timeline.digest(job)
     job.update(status="STORYBOARD_REVIEW", stage="STORYBOARD", error=None)
     job.pop("approved_storyboard_sha", None)
@@ -801,6 +814,11 @@ def _stamp_storyboard(job):
 def _reference_for_shot(job, scene):
     pin = job.get("character_reference")
     if pin and pin["character_id"] in scene.get("character_ids", []):
+        if pin.get("mode") == "angle":
+            selected = scene.get("reference_image")
+            if selected not in pin["images"]:
+                raise ValueError("Shot chưa khóa ảnh tham chiếu hợp lệ.")
+            return {**pin, "images": [selected]}
         return pin
     return None
 
@@ -812,11 +830,16 @@ def _validate_character_reference(job, image_profile):
     if not image_profile or job.get("production_plan", {}).get("method") == "cloud":
         raise ValueError("Ảnh tham chiếu cần tuyến sản xuất qua model tạo ảnh.")
     maximum = studio_runtime.image_adapter(image_profile).output_limits(image_profile).get("reference_probe_max_images", 0)
-    if maximum < len(pin["images"]):
-        raise ValueError("Model tạo ảnh đã phân công không hỗ trợ bộ ảnh tham chiếu này.")
-    if not any(_reference_for_shot(job, scene) for scene in job["board"]["scenes"]):
+    selected = [shot_pin for scene in job["board"]["scenes"]
+                if (shot_pin := _reference_for_shot(job, scene))]
+    if not selected:
         raise ValueError("Storyboard chưa có shot chứa nhân vật tham chiếu.")
-    character_references.production_images(pin)
+    if maximum < max(len(shot_pin["images"]) for shot_pin in selected):
+        raise ValueError("Model tạo ảnh đã phân công không hỗ trợ bộ ảnh tham chiếu này.")
+    # Verify each exact input once before approving any provider dispatch.
+    for roles in {tuple(item["role"] for item in shot_pin["images"]) for shot_pin in selected}:
+        character_references.production_images({**pin, "images": [
+            item for item in pin["images"] if item["role"] in roles]})
 
 
 def _image(job, index, scene, revision, profile):
@@ -853,6 +876,9 @@ def _image(job, index, scene, revision, profile):
                             scene.get("scene_notes", ""), scene["image_prompt"]))
         if pin:
             prompt += ". Preserve the identity and natural proportions of the reference character; adapt pose, expression, lighting and setting to this shot."
+            if len(scene["character_ids"]) > 1:
+                prompt += (". The attached character reference depicts " + cast[pin["character_id"]]["name"]
+                           + " only; do not copy its markings or appearance onto any other character.")
         request = studio_runtime.ImageRequest(prompt, job["brief"]["ratio"],
                                               f"{job['id']}/episode-01/scene-{index+1:02d}",
                                               scene["job_id"], revision, lambda: _dispatch_guard(job), references, reference_key)
@@ -993,7 +1019,9 @@ def _render(job):
                        "subtitle_sha": _sha(subtitles) if subtitles else None,
                        "shots": [{key: scene.get(key) for key in ("shot_id", "frames", "job_id", "asset",
                                   "motion_job", "motion_sha")} | ({"motion_source": scene["motion_source"]}
-                                      if scene.get("motion_source") else {}) for scene in job["board"]["scenes"]]}
+                                      if scene.get("motion_source") else {}) |
+                                 ({"reference_image": scene["reference_image"]} if "reference_image" in scene else {})
+                                 for scene in job["board"]["scenes"]]}
             if job.get("character_reference"):
                 receipt["character_reference"] = job["character_reference"]
             if audio_evidence:
@@ -1286,10 +1314,13 @@ def _dispatch():
 def validate_submission_shape(data):
     """The current Studio brief is the only supported creation contract."""
     required = {"id", "idea", "seconds", "ratio", "scene_count", "mode", "duration_mode"}
-    optional = {"route_strategy", "max_cloud_seconds", "character_ids", "character_reference_revision", "subject_ids"}
+    optional = {"route_strategy", "max_cloud_seconds", "character_ids", "character_reference_revision",
+                "character_reference_id", "character_reference_mode", "subject_ids"}
     if (not isinstance(data, dict)
             or not required <= data.keys() or data.keys() - required - optional
             or ("max_cloud_seconds" in data and "route_strategy" not in data)
+            or ("character_reference_revision" not in data
+                and {"character_reference_id", "character_reference_mode"} & data.keys())
             or data["duration_mode"] not in ("auto", "manual")
             or data["scene_count"] is not None):
         raise ValueError("Use the current Studio brief: auto or manual duration, with AI-planned scenes.")
@@ -1355,10 +1386,19 @@ def submit(data):
             brief["subject_ids"] = list(ids)
     if "character_reference_revision" in data:
         reference_revision = data["character_reference_revision"]
-        if (len(brief.get("character_ids", [])) != 1 or type(reference_revision) is not int
+        cast_ids = brief.get("character_ids", [])
+        reference_id = data.get("character_reference_id", cast_ids[0] if len(cast_ids) == 1 else None)
+        reference_mode = data.get("character_reference_mode", "standard")
+        if (reference_id not in cast_ids or type(reference_revision) is not int
                 or not 1 <= reference_revision <= 2**63-1):
-            raise ValueError("Thử nghiệm ảnh tham chiếu cần đúng một nhân vật được chọn thủ công.")
+            raise ValueError("Chọn nhân vật dùng ảnh tham chiếu trong dàn nhân vật.")
+        if reference_mode not in character_references.PRODUCTION_REFERENCE_MODES:
+            raise ValueError("Cách dùng ảnh tham chiếu không hợp lệ.")
         brief["character_reference_revision"] = reference_revision
+        if len(cast_ids) > 1:
+            brief["character_reference_id"] = reference_id
+        if reference_mode != "standard":
+            brief["character_reference_mode"] = reference_mode
     if "route_strategy" in data:
         if not motion_mode or data.get("route_strategy") not in {"assigned", "auto", "local", "hybrid", "cloud"}:
             raise ValueError("Chọn tuyến sản xuất chỉ áp dụng storyboard motion mới.")
@@ -1392,11 +1432,12 @@ def submit(data):
     if film_subjects:
         job["film_subjects"] = film_subjects
     if "character_reference_revision" in brief:
-        ident_character = brief["character_ids"][0]
+        ident_character = brief.get("character_reference_id", brief["character_ids"][0])
         if not any(row["id"] == ident_character for row in characters.list_characters()["characters"]):
             raise ValueError("Nhân vật tham chiếu không còn hoạt động.")
         job["character_reference"] = character_references.production_pin(
-            ident_character, brief["character_reference_revision"])
+            ident_character, brief["character_reference_revision"],
+            mode=brief.get("character_reference_mode", "standard"))
     if motion_mode and script_analysis.AUTHORED_HEADING.search(idea):
         job["creative_director_version"] = 1
     job["studio_plan"] = studio_runtime.routing_identity(bindings, moving=motion_mode)
@@ -1691,6 +1732,16 @@ def _storyboard_action(job, action, data):
         for key, limit in (("caption", 220), ("scene_notes", 240)):
             if key in data:
                 prompts[key] = _text(data[key], limit).replace("\n", " ") if data[key] != "" else ""
+        if "reference_override" in data and action == "storyboard-edit":
+            pin = job.get("character_reference", {})
+            if pin.get("mode") != "angle" or pin["character_id"] not in scene["character_ids"]:
+                raise ValueError("Shot này không dùng ảnh tham chiếu theo góc máy.")
+            override = data["reference_override"]
+            character_references.angle_image(pin, "", override)
+            if override is None:
+                scene.pop("reference_override", None)
+            else:
+                scene["reference_override"] = override
         notes = prompts.get("scene_notes", scene.get("scene_notes", ""))
         changed_notes = notes != scene.get("scene_notes", "")
         image_changed = changed_notes or prompts["image_prompt"] != scene.get("image_prompt")

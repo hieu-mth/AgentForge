@@ -7,6 +7,7 @@ import {useResource,ResourceStatus} from '../use_resource.jsx';
 import {api,requestError} from '../api.js';
 import {formatMemory,formatVram} from '../environment_format.js';
 import {StudioPreview} from './StudioPreview.jsx';
+import {referenceRoleLabels} from './studioReferences.js';
 import {StoryboardReview} from './StoryboardReview.jsx';
 import {ProductionProgress} from './ProductionProgress.jsx';
 import {ScriptContent} from './ScriptContent.jsx';
@@ -230,7 +231,11 @@ export function StudioDrafts({mutate,onCharacters}) {
     if(values.casting==='manual')payload.character_ids=values.characterIds;
     else if(values.casting==='none')payload.character_ids=[];
     if(values.subjectIds?.length)payload.subject_ids=values.subjectIds;
-    if(values.characterReferenceRevision!==undefined)payload.character_reference_revision=values.characterReferenceRevision;
+    if(values.characterReferenceRevision!==undefined){
+      payload.character_reference_revision=values.characterReferenceRevision;
+      if(values.characterIds.length>1)payload.character_reference_id=values.characterReferenceId;
+      if(values.characterReferenceMode!=='standard')payload.character_reference_mode=values.characterReferenceMode;
+    }
     const brief=JSON.stringify(payload);
     if(request.current?.brief!==brief)request.current={brief,id:crypto.randomUUID().replaceAll('-','')};
     return run('/start',{...payload,id:request.current.id},result=>{
@@ -433,7 +438,8 @@ export function StudioDrafts({mutate,onCharacters}) {
       {!editor.adding&&editor.job.status==='FAILED'&&<Alert type="info" showIcon
         message="Sửa riêng shot này"
         description="Chỉ sửa prompt chuyển động nếu ảnh nguồn đã phù hợp. Thay prompt ảnh hoặc ghi chú hình ảnh sẽ yêu cầu tạo lại ảnh. Clip độc lập đã xác minh được giữ; clip tiếp nối phụ thuộc có thể cần tạo lại. Cần duyệt phiên bản mới trước khi sản xuất."/>}
-      <Form layout="vertical" initialValues={{...editor.scene,description:editor.scene.shot_description??editor.scene.description}} onFinish={values=>
+      <Form layout="vertical" initialValues={{...editor.scene,description:editor.scene.shot_description??editor.scene.description,
+        ...(editor.scene.reference_image?{reference_override:editor.scene.reference_override??null}:{})}} onFinish={values=>
         run('/'+editor.job.id+'/storyboard-'+(editor.rewrite?'rewrite':editor.adding?'add':'edit'),
           {...values,index:editor.index,sha256:editor.job.storyboard_sha},()=>setEditor(null))}>
         {editor.rewrite?<Form.Item label="Yêu cầu viết lại" name="feedback" rules={[{required:true,whitespace:true}]}>
@@ -445,6 +451,13 @@ export function StudioDrafts({mutate,onCharacters}) {
         <Form.Item name="image_prompt" label="Prompt ảnh" rules={[{required:true,whitespace:true}]}>
           <Input.TextArea maxLength={600}/>
         </Form.Item>
+        {!editor.adding&&editor.job.character_reference?.mode==='angle'&&editor.scene.reference_image&&
+          <Form.Item name="reference_override" label="Ảnh tham chiếu cho shot">
+            <Select aria-label="Ảnh tham chiếu cho shot" virtual={false} options={[
+              {value:null,label:'Tự chọn theo góc máy'},
+              ...editor.job.character_reference.images.map(item=>({value:item.role,label:referenceRoleLabels[item.role]})),
+            ]}/>
+          </Form.Item>}
         <Form.Item name="motion_prompt" label="Prompt chuyển động" rules={[{required:true,whitespace:true}]}
           hidden={editor.job.brief.mode!=='motion'} initialValue={editor.adding?videoModes.still:undefined}>
           <Input.TextArea maxLength={600}/>
