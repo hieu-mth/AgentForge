@@ -3,11 +3,21 @@ import base64
 import binascii
 import hashlib
 import io
+import re
 from datetime import datetime, timezone
 
 from agentforge.features.film_studio import characters
 
 ROLES = ("primary", "full_body", "alternate", "left", "right", "rear", "sheet")
+PRODUCTION_REFERENCE_MODES = ("standard", "angle", "sheet")
+_ANGLE_CUES = {
+    "left": r"(?:left(?:[- ]side)? (?:profile|view)|(?:profile|view) from (?:the )?left|nghiêng trái|nghiêng (?:bên|về bên) trái)",
+    "right": r"(?:right(?:[- ]side)? (?:profile|view)|(?:profile|view) from (?:the )?right|nghiêng phải|nghiêng (?:bên|về bên) phải)",
+    "rear": r"(?:rear view|back view|góc sau lưng|nhìn từ sau lưng)",
+    "alternate": r"(?:three[- ]quarter(?:s)? (?:view|profile|angle)|góc 3/4)",
+    "full_body": r"(?:full[- ]body(?: (?:shot|view))?|toàn thân)",
+    "primary": r"(?:front(?:al)? view|front[- ]facing|chính diện)",
+}
 MAX_IMAGE_BYTES = 1024 * 1024
 MAX_PIXELS = 12_000_000
 
@@ -267,7 +277,7 @@ def analyze_primary(reference, *, allow_cloud):
     return {**result, "model_id": profile["id"], "scope": "PRIMARY_IMAGE_ADVISORY"}
 
 
-def production_pin(ident, revision):
+def production_pin(ident, revision, *, mode="standard"):
     """Pin one explicitly selected character's immutable reference pack, not its bytes."""
     ident = _identifier(ident)
     revision = _revision(revision)
@@ -278,9 +288,31 @@ def production_pin(ident, revision):
     images = {item["role"]: item for item in pack["images"]}
     if "primary" not in images:
         raise ValueError("Nhân vật cần ảnh chân dung tham chiếu.")
+    if mode not in PRODUCTION_REFERENCE_MODES:
+        raise ValueError("Cách dùng ảnh tham chiếu không hợp lệ.")
+    if mode == "sheet" and "sheet" not in images:
+        raise ValueError("Bộ ảnh chưa có ảnh tổng hợp để đối chứng.")
+    if mode == "angle" and not any(role in images for role in ROLES[1:-1]):
+        raise ValueError("Thêm ít nhất một ảnh riêng ngoài ảnh chân dung để thử theo góc.")
+    roles = {"standard": ("primary", "full_body"), "angle": ROLES[:-1], "sheet": ("sheet",)}[mode]
     return {"character_id": ident, "revision": revision,
-            "images": [{"role": role, "sha256": images[role]["sha256"]}
-                       for role in ("primary", "full_body") if role in images]}
+            "images": [{"role": role, "sha256": images[role]["sha256"]} for role in roles if role in images],
+            **({"mode": mode} if mode != "standard" else {})}
+
+
+def angle_image(pin, camera, override):
+    """Prefer an explicit view; don't guess a character's side from camera height or movement."""
+    images = {image["role"]: image for image in pin["images"]}
+    if override is not None:
+        if not isinstance(override, str) or override not in images:
+            raise ValueError("Chọn ảnh thuộc bộ tham chiếu đã khóa của shot này.")
+        return images[override]
+    cues = {role for role, cue in _ANGLE_CUES.items()
+            if re.search(r"(?<!\w)" + cue + r"(?!\w)", camera, re.I)}
+    # Full body is a framing cue, not a competing camera direction.
+    direction = cues - {"full_body"}
+    role = next(iter(direction)) if len(direction) == 1 else "full_body" if not direction and cues else "primary"
+    return images.get(role, images["primary"])
 
 
 def production_images(pin):

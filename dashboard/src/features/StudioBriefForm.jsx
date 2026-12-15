@@ -40,14 +40,26 @@ export function StudioBriefForm({hub,pending,waiting,onCharacters,onSubmit}){
   const activeCharacters=activeSubjects.filter(item=>!['prop','location'].includes(item.kind));
   const availableAssets=activeSubjects.filter(item=>['prop','location'].includes(item.kind));
   const pinnedSelection=Array.isArray(values.subjectIds)&&values.subjectIds.length>0;
-  const selected=casting==='manual'&&values.characterIds?.length===1?activeCharacters.find(c=>c.id===values.characterIds[0]):null;
+  const [referenceActor,setReferenceActor]=useState(null);
+  const chosenActors=casting==='manual'?activeCharacters.filter(c=>values.characterIds?.includes(c.id)):[];
+  const selected=chosenActors.length===1?chosenActors[0]:chosenActors.find(c=>c.id===referenceActor);
+  const eligibleActors=chosenActors.filter(c=>c.reference_pack?.roles.includes('primary'));
   const referencePack=selected?.reference_pack;
   const referenceReady=Boolean(referencePack?.roles.includes('primary')&&!characters.loading&&!characters.error);
   const [useReference,setUseReference]=useState(false);
+  const [referenceMode,setReferenceMode]=useState('standard');
+  const modes=[
+    {value:'standard',label:'Chân dung và toàn thân'},
+    {value:'angle',label:'Một ảnh theo góc máy',disabled:!referencePack?.roles.some(role=>!['primary','sheet'].includes(role))},
+    {value:'sheet',label:'Ảnh tổng hợp (đối chứng)',disabled:!referencePack?.roles.includes('sheet')},
+  ];
+  const mode=modes.find(option=>option.value===referenceMode)?.disabled?'standard':referenceMode;
   const referenceEnabled=useReference&&referenceReady;
   function resetBrief(){
     form.setFieldsValue(briefDefaults);
     setUseReference(false);
+    setReferenceActor(null);
+    setReferenceMode('standard');
     try {
       localStorage.removeItem(editorKey);
       setSaveFailed(false);
@@ -58,9 +70,13 @@ export function StudioBriefForm({hub,pending,waiting,onCharacters,onSubmit}){
   return (
     <Card className="env-panel" title="Tạo video mới"
       extra={<Button onClick={onCharacters}>Thư viện nhân vật</Button>}>
-    <Form aria-label="Tạo video mới" form={form} layout="vertical" onFinish={values=>onSubmit({...values,...(referenceEnabled?{characterReferenceRevision:referencePack.revision}:{})},resetBrief)} initialValues={initialBrief}
+    <Form aria-label="Tạo video mới" form={form} layout="vertical" onFinish={values=>onSubmit({...values,...(referenceEnabled?{characterReferenceRevision:referencePack.revision,characterReferenceMode:mode,characterReferenceId:selected.id}:{})},resetBrief)} initialValues={initialBrief}
       onValuesChange={(changed,next)=>{
-        if('casting' in changed||'characterIds' in changed)setUseReference(false);
+        if('casting' in changed||'characterIds' in changed){
+          setUseReference(false);
+          setReferenceActor(null);
+          setReferenceMode('standard');
+        }
         try {
           localStorage.setItem(editorKey,JSON.stringify(next));
           setSaveFailed(false);
@@ -115,9 +131,17 @@ export function StudioBriefForm({hub,pending,waiting,onCharacters,onSubmit}){
           placeholder="Ví dụ: điện thoại xanh, phòng khách" options={availableAssets.map(item=>({
             value:item.id,label:item.name+' · '+(item.kind==='prop'?'Đạo cụ':'Bối cảnh')}))}/>
       </Form.Item>}
+      {chosenActors.length>1&&eligibleActors.length>0&&<Form.Item label="Nhân vật dùng ảnh tham chiếu">
+        <Select aria-label="Nhân vật dùng ảnh tham chiếu" virtual={false} allowClear value={referenceActor??undefined}
+          placeholder="Không bắt buộc · chọn một nhân vật"
+          onChange={id=>{setReferenceActor(id);setUseReference(false);setReferenceMode('standard');}}
+          options={eligibleActors.map(actor=>({value:actor.id,label:actor.name}))}/>
+      </Form.Item>}
       {referenceReady&&<Form.Item>
         <Checkbox checked={referenceEnabled} onChange={e=>setUseReference(e.target.checked)}>Dùng ảnh tham chiếu nhân vật (thử nghiệm)</Checkbox>
-        <p className="env-muted">Gửi ảnh chân dung và toàn thân (nếu có) của {selected.name} đến model tạo ảnh được phân công khi duyệt sản xuất. Bộ ảnh v{referencePack.revision} được khóa theo production. Chỉ áp dụng shot có nhân vật này.</p>
+        {referenceEnabled&&<Select aria-label="Cách dùng ảnh tham chiếu" value={mode} options={modes}
+          style={{display:'block',marginTop:8,maxWidth:320}} onChange={setReferenceMode}/>}
+        <p className="env-muted">Bộ ảnh v{referencePack.revision} của {selected.name} được khóa khi lập storyboard. Chỉ gửi ảnh đã chọn tới model tạo ảnh sau khi duyệt sản xuất, cho các shot có nhân vật này.</p>
       </Form.Item>}
       {casting==='manual'&&characters.error&&<Alert type="warning" showIcon message="Không đọc được thư viện nhân vật"
         action={<Button onClick={characters.reload}>Thử lại</Button>}/>}

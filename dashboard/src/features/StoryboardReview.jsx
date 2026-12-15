@@ -3,6 +3,7 @@ import {Alert,Button,Checkbox,Image,Input,Modal,Segmented,Select,Space,Tag} from
 import {NumberField} from '../components/NumberField.jsx';
 import {ScriptContent} from './ScriptContent.jsx';
 import {draftTitle} from './scriptPresentation.js';
+import {referenceRoleLabels} from './studioReferences.js';
 import {groupDraftScenes} from './studioScenes.js';
 import {productionMethodLabels,cloudSecondsRemainingEstimate} from './studioDuration.js';
 import './storyboard-review.css';
@@ -20,6 +21,8 @@ export function StoryboardReview({job,initialShot=null,modelRoutes,busy,error,on
   const routeAssigned=id=>modelRoutes?.some(route=>route.id===id&&['CONFIG_ONLY','LOCAL_RUNTIME'].includes(route.status));
   const index=Math.max(0,scenes.findIndex((s,i)=>(s.shot_id??i)===shot));
   const scene=scenes[index];
+  const reference=job.character_reference;
+  const shotReference=scene?.reference_image;
   const failedShot=job.status==='FAILED'&&job.failed_scene===index+1;
   const chained=scene?.continuity_plan?.transition==='CONTINUE';
   const previous=index>0?scenes[index-1]:null;
@@ -56,8 +59,8 @@ export function StoryboardReview({job,initialShot=null,modelRoutes,busy,error,on
       </li>)}</ul>
       <p className="env-muted">Đây là mô tả đã dùng cho storyboard, không phải ảnh gửi sang model.</p>
     </details>}
-    {job.character_reference&&<Alert type="info" showIcon message="Ảnh tham chiếu nhân vật đã khóa"
-      description={`${job.cast?.[job.character_reference.character_id]?.name??'Nhân vật'} · Bộ ảnh v${job.character_reference.revision} · ${job.character_reference.images.length} ảnh. Khi duyệt, ảnh được gửi tới model tạo ảnh cho các shot có nhân vật này. Không đảm bảo tuyệt đối nhận diện.`}/>}
+    {reference&&<Alert type="info" showIcon message="Ảnh tham chiếu nhân vật đã khóa"
+      description={`${job.cast?.[reference.character_id]?.name??'Nhân vật'} · Bộ ảnh v${reference.revision} · ${reference.mode==='angle'?'Một ảnh theo góc của mỗi shot':reference.mode==='sheet'?'Ảnh tổng hợp đối chứng':reference.images.length+' ảnh'}. Chỉ gửi tới model tạo ảnh sau khi duyệt sản xuất. Không đảm bảo tuyệt đối nhận diện.`}/>}
     {job.production_plan&&<Alert showIcon type="info" message={"Phương pháp: "+productionMethodLabels[job.production_plan.method]+" · "+job.production_plan.motion_ref}
       description={<><p>{job.production_plan.reason}</p>{job.production_plan.method!=="local"&&<p>Cloud đã giữ ngân sách: {job.cloud_motion_seconds??0} giây. Dự kiến cần thêm {cloudSecondsRemainingEstimate(job)??'—'} giây; giới hạn đã lập kế hoạch {job.production_plan.max_cloud_seconds} giây. Cloud có thể tính phí theo toàn bộ clip được sinh, kể cả phần bị cắt. {job.production_plan.native_audio!==false?'Có âm thanh native nếu chưa có Audio Director.':''}</p>}</>}/>}
     {reviewing&&job.deferred_media_binding&&<Alert type="info" showIcon
@@ -157,6 +160,12 @@ export function StoryboardReview({job,initialShot=null,modelRoutes,busy,error,on
           description={job.error??'Kiểm tra nội dung và ảnh nguồn trước khi sửa shot.'}/>}
         <p>{scene.shot_description??scene.description}</p>
         {scene.creative_camera&&<p className="env-muted">Góc máy · {scene.creative_camera}</p>}
+        {shotReference&&<div className="storyboard-context">
+          <strong>Ảnh tham chiếu cho shot · {referenceRoleLabels[shotReference.role]}</strong>
+          <p className="env-muted">{scene.reference_override?'Đã chọn thủ công':shotReference.role==='primary'?'Tự chọn chân dung nếu chưa rõ góc hoặc thiếu ảnh đúng góc':'Tự chọn theo góc máy'}</p>
+          <Image loading="lazy" width={80} alt={'Ảnh tham chiếu: '+referenceRoleLabels[shotReference.role]}
+            src={`/api/characters/${reference.character_id}/references/${reference.revision}/${shotReference.role}`}/>
+        </div>}
         {scene.shot_reason&&!authoredScenes&&<p className="env-muted">{scene.shot_reason}</p>}
         {scene.continuity_plan&&<div className="storyboard-context">
           <strong>{({CUT:'Chuyển cảnh',CAMERA_CHANGE:'Đổi góc',CONTINUE:'Tiếp nối frame cuối'})[scene.continuity_plan.transition]}</strong>
