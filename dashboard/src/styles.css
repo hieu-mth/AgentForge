@@ -524,10 +524,19 @@ code{font-family:ui-monospace,"Cascadia Code",Consolas,monospace;font-size:.88em
 .studio-workbench {display:grid;grid-template-columns:minmax(0,1fr);align-items:start;gap:16px}
 .studio-workbench > .ant-card {min-width:0}
 .studio-composer {border-top:2px solid var(--primary)}
-.studio-composer .draft-editor-field textarea {background:var(--env-raised);line-height:1.6}
+.studio-composer .ant-form-item {margin-bottom:14px}
+.studio-composer .draft-editor-field textarea {background:var(--env-raised);line-height:1.55}
+.studio-composer .draft-editor-field textarea::placeholder {color:var(--muted)}
+.studio-composer .ant-space,.studio-composer .ant-space-item {max-width:100%}
+.studio-composer .ant-select {max-width:100%}
+.studio-composer-options.ant-space {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:12px;row-gap:0}
+.studio-composer-options .ant-select {width:100%!important}
 .studio-composer .ant-card-head,.studio-drafts-list .ant-card-head {border-bottom-color:var(--line)}
 @media(min-width:1440px){
   .studio-workbench {grid-template-columns:minmax(0,1.15fr) minmax(0,1fr)}
+}
+@media(max-width:991px){
+  .af-sidebar.ant-layout-sider {display:none}
 }
 @media(max-width:600px){
   .app-header {height:auto;min-height:58px}

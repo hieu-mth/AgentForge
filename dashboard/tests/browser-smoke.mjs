@@ -375,8 +375,17 @@ try {
     await page2.screenshot({path:join(process.env.AGENTFORGE_UI_SCREENSHOT_DIR,'studio-toi.png')});
   await page2.setViewportSize({width:390,height:850});
   if(await sideBySide())throw new Error('Studio workbench should stack on mobile');
-  if(await page2.locator('.studio-page').evaluate(el=>el.scrollWidth>el.clientWidth+1))
-    throw new Error('Studio workbench overflows on mobile');
+  const studioBounds=await page2.locator('.studio-page').evaluate(el=>{
+    if(el.scrollWidth<=el.clientWidth+1)return null;
+    const right=el.getBoundingClientRect().right;
+    return [...el.querySelectorAll('*')].map(node=>[node.tagName,String(node.className),Math.round(node.getBoundingClientRect().right-right)])
+      .filter(row=>row[2]>2).slice(0,14);
+  });
+  if(studioBounds){
+    if(process.env.AGENTFORGE_UI_SCREENSHOT_DIR)
+      await page2.screenshot({path:join(process.env.AGENTFORGE_UI_SCREENSHOT_DIR,'studio-overflow.png')});
+    throw new Error('Studio workbench overflows on mobile: '+JSON.stringify(studioBounds));
+  }
   if(process.env.AGENTFORGE_UI_SCREENSHOT_DIR){
     await page2.getByRole('button',{name:'Sáng'}).click();
     await page2.waitForFunction(()=>document.documentElement.dataset.theme==='light');
