@@ -30,7 +30,13 @@ export function StoryboardReview({job,initialShot=null,modelRoutes,busy,error,on
   const [voices,setVoices]=useState(job.audio_plan?.voices??{});
   const [generateAudio,setGenerateAudio]=useState(Boolean(job.audio_plan?.generated_profiles));
   const scenes=job.board.scenes;
-  const nativeAudio=['hybrid','cloud'].includes(job.production_plan?.method);
+  const nativeAudio=job.brief.mode==='motion'&&['hybrid','cloud'].includes(job.production_plan?.method)
+    &&job.production_plan.native_audio===true;
+  const directed=job.audio_plan?.format==='directed.v1';
+  const plannedSound=directed?job.audio_plan.cues.length>0:Boolean(job.audio_plan)||nativeAudio;
+  const soundIssues=directed?job.audio_plan.unresolved.length:0;
+  const audioSummary=directed?(plannedSound?'Kế hoạch âm thanh · '+job.audio_plan.cues.length+' cue':'Kế hoạch âm thanh chưa có cue'):
+    job.audio_plan?'Lời thoại từ phụ đề · '+job.audio_plan.engine:nativeAudio?'Dự kiến lấy tiếng từ model video':'Chưa có nguồn âm thanh';
   const routeAssigned=id=>modelRoutes?.some(route=>route.id===id&&['CONFIG_ONLY','LOCAL_RUNTIME'].includes(route.status));
   const index=Math.max(0,scenes.findIndex((s,i)=>(s.shot_id??i)===shot));
   const scene=scenes[index];
@@ -56,7 +62,7 @@ export function StoryboardReview({job,initialShot=null,modelRoutes,busy,error,on
         {reviewing&&<div className="env-muted">Duyệt phiên bản này để {job.production_plan?.method==='cloud'?'tạo video cloud trực tiếp':'tạo ảnh'+(job.brief.mode==='motion'?' và chuyển động':'')} tuần tự cho {scenes.length} {authoredScenes?'shot':'cảnh'}.</div>}
       </div>
       <Space wrap><Button onClick={onClose}>{reviewing?'Xem sau':'Đóng'}</Button>
-        {reviewing&&<Button type="primary" disabled={busy||retiredEdit} onClick={onApprove}>Duyệt và bắt đầu sản xuất</Button>}
+        {reviewing&&<Button type="primary" disabled={busy||retiredEdit} onClick={()=>onApprove({missingAudio:!plannedSound,unresolved:soundIssues})}>Duyệt và bắt đầu sản xuất</Button>}
       </Space>
     </div>}>
     {!blocking&&error&&<Alert type="error" showIcon message={error}/>}
@@ -78,10 +84,15 @@ export function StoryboardReview({job,initialShot=null,modelRoutes,busy,error,on
     {reference&&<Alert type="info" showIcon message="Ảnh tham chiếu nhân vật đã khóa"
       description={`${job.cast?.[reference.character_id]?.name??'Nhân vật'} · Bộ ảnh v${reference.revision} · ${reference.mode==='angle'?'Một ảnh theo góc của mỗi shot':reference.mode==='sheet'?'Ảnh tổng hợp đối chứng':reference.images.length+' ảnh'}. Chỉ gửi tới model tạo ảnh sau khi duyệt sản xuất. Không đảm bảo tuyệt đối nhận diện.`}/>}
     {job.production_plan&&<Alert showIcon type="info" message={"Phương pháp: "+productionMethodLabels[job.production_plan.method]+" · "+job.production_plan.motion_ref}
-      description={<><p>{job.production_plan.reason}</p>{job.production_plan.method!=="local"&&<p>Cloud đã giữ ngân sách: {job.cloud_motion_seconds??0} giây. Dự kiến cần thêm {cloudSecondsRemainingEstimate(job)??'—'} giây; giới hạn đã lập kế hoạch {job.production_plan.max_cloud_seconds} giây. Cloud có thể tính phí theo toàn bộ clip được sinh, kể cả phần bị cắt. {job.production_plan.native_audio!==false?'Có âm thanh native nếu chưa có Audio Director.':''}</p>}</>}/>}
+      description={<><p>{job.production_plan.reason}</p>{job.production_plan.method!=="local"&&<p>Cloud đã giữ ngân sách: {job.cloud_motion_seconds??0} giây. Dự kiến cần thêm {cloudSecondsRemainingEstimate(job)??'—'} giây; giới hạn đã lập kế hoạch {job.production_plan.max_cloud_seconds} giây. Cloud có thể tính phí theo toàn bộ clip được sinh, kể cả phần bị cắt.</p>}</>}/>}
     {reviewing&&job.deferred_media_binding&&<Alert type="info" showIcon
       message="Storyboard chưa khóa model media"
       description="Bạn có thể xem và chỉnh nội dung trước khi duyệt. Khi duyệt sản xuất, hệ thống kiểm tra và khóa các model media theo tuyến đã chọn."/>}
+    {reviewing&&<Alert type={!plannedSound||soundIssues?'warning':'info'} showIcon message={audioSummary}
+      description={!plannedSound?'Ghi chú tiếng động và phụ đề trong kịch bản không tự tạo track âm thanh. Có thể thêm hiệu ứng từ WAV mà không cần chọn giọng.':
+        soundIssues?soundIssues+' chỗ thiếu âm thanh. Kiểm tra cue trước khi sản xuất.':
+        'Đây là kế hoạch, chưa phải kiểm tra được track âm thanh sau khi dựng.'}
+      action={onAudio&&view!=='source'&&<Button onClick={()=>setView('source')}>Kiểm tra âm thanh</Button>}/>}
     {onVisualReviewBatch&&<div className="storyboard-context">
       <Space wrap>
         <Button disabled={busy} onClick={onVisualReviewBatch}>AI đánh giá tối đa 8 cảnh chưa kiểm tra</Button>
@@ -111,8 +122,7 @@ export function StoryboardReview({job,initialShot=null,modelRoutes,busy,error,on
         <Button disabled={busy} onClick={onContinuity}>AI lập liên tục chuyển động</Button>
       </div>}
       <h3>Âm thanh</h3>
-      <p>{job.audio_plan?.format==='directed.v1'?'AI Audio Director · '+job.audio_plan.cues.length+' cue':
-        job.audio_plan?'Lời thoại từ phụ đề · '+job.audio_plan.engine:nativeAudio?'Âm thanh từ model video cloud':'Không có lời thoại tự động'}</p>
+      <p>{audioSummary}</p>
       {job.audio_plan?.format==='directed.v1'&&<div className="storyboard-context">
         {job.audio_plan.cues.map((cue,i)=><p key={i}>{cue.kind} · Cảnh {scenes.findIndex(s=>s.shot_id===cue.shot_id)+1}
           {' · frame '+cue.start_frame+'–'+cue.end_frame+' · '+cue.gain_db+' dB · '+(cue.text||cue.asset)}
@@ -129,11 +139,11 @@ export function StoryboardReview({job,initialShot=null,modelRoutes,busy,error,on
           {engine!=='none'&&<Input aria-label="Mã giọng đọc" value={voice} maxLength={100}
             onChange={e=>setVoice(e.target.value)} placeholder={engine==='piper'?'voice.onnx':engine==='cloud'?'Mã voice cloud':'Voice mặc định nếu để trống'}/>}
           <Button disabled={busy||engine==='cloud'||engine==='piper'&&!voice}
-            onClick={()=>onAudio(engine,engine==='none'?'':voice)}>{engine==='none'?'Tắt âm thanh':'Chỉ đọc phụ đề'}</Button>
-          {onAudioDirect&&<Button type="primary" disabled={busy||engine==='none'||['cloud','piper'].includes(engine)&&!voice}
-            onClick={()=>onAudioDirect(engine,voice,voices,generateAudio)}>AI lập kế hoạch âm thanh</Button>}
+            onClick={()=>onAudio(engine,engine==='none'?'':voice)} >{engine==='none'?'Bỏ kế hoạch âm thanh':'Chỉ đọc phụ đề'}</Button>
+          {onAudioDirect&&<Button type="primary" disabled={busy||['cloud','piper'].includes(engine)&&!voice}
+            onClick={()=>onAudioDirect(engine,engine==='none'?'':voice,engine==='none'?{}:voices,generateAudio)}>AI lập kế hoạch âm thanh</Button>}
         </Space>
-        {onAudioDirect&&engine!=='none'&&<p><Checkbox checked={generateAudio} disabled={!generateAudio&&!routeAssigned('film.sound')&&!routeAssigned('film.music')} onChange={event=>setGenerateAudio(event.target.checked)}>Cho phép AI sinh hiệu ứng/nhạc cloud khi thiếu WAV phù hợp</Checkbox></p>}
+        {onAudioDirect&&<p><Checkbox checked={generateAudio} disabled={!generateAudio&&!routeAssigned('film.sound')&&!routeAssigned('film.music')} onChange={event=>setGenerateAudio(event.target.checked)}>Cho phép AI sinh hiệu ứng/nhạc cloud khi thiếu WAV phù hợp</Checkbox></p>}
         {engine!=='none'&&Object.entries(job.cast??{}).map(([id,character])=><p key={id}>
           <label>{character.name} · voice riêng <Input value={voices[id]??''} maxLength={100}
             onChange={e=>setVoices(old=>({...old,[id]:e.target.value}))} placeholder="Để trống dùng voice mặc định"/></label>

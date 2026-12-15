@@ -72,6 +72,9 @@ def prepare(job, folder, fps):
         yield None
         return
     if audio.get("format") == "directed.v1":
+        if not audio["cues"]:
+            yield None
+            return
         from agentforge.features.film_studio import audio_director
         with audio_director.prepare(job, folder, fps) as result:
             yield result

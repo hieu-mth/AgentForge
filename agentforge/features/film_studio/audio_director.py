@@ -69,6 +69,10 @@ def _voice(engine, name):
 
 
 def _config(engine, voice_name, voices, cast):
+    if engine == "none":
+        if voice_name != "" or not isinstance(voices, dict) or voices:
+            raise ValueError("A sound-only plan cannot assign voices")
+        return {"engine": engine, "voice_name": "", "voices": {}}
     default = _voice(engine, voice_name)
     if (not isinstance(voices, dict) or not voices.keys() <= cast.keys()
             or any(not isinstance(value, str) for value in voices.values())):
@@ -90,6 +94,8 @@ def _cue(row, scene, config, assets):
         raise ValueError("Invalid audio cue fields")
     result = {**row, "shot_id": scene["shot_id"], "shot_frames": scene["frames"]}
     if kind in SPEECH:
+        if config["engine"] == "none":
+            raise ValueError("Speech is not allowed in a sound-only plan")
         if (speaker not in {"narrator", "unregistered", *scene.get("character_ids", [])}
                 or not 1 <= len(text.strip()) <= 180 or asset):
             raise ValueError("Invalid speech cue or character")
@@ -126,6 +132,7 @@ def propose(job, engine, voice_name, voices, infer, *, generate=False):
     assets = library()
     scenes = job["board"]["scenes"]
     cues, unresolved = [], []
+    kinds = [kind for kind in KINDS if engine != "none" or kind not in SPEECH]
     for index in range(0, len(scenes), 4):
         batch = scenes[index:index+4]
         ids = [scene["shot_id"] for scene in batch]
@@ -138,7 +145,7 @@ def propose(job, engine, voice_name, voices, infer, *, generate=False):
                      "cues": {"type": "array", "maxItems": 3, "items": {
                       "type": "object", "additionalProperties": False,
                       "required": ["kind", "start_frame", "end_frame", "gain_db", "speaker", "text", "asset"],
-                      "properties": {"kind": {"type": "string", "enum": list(KINDS)},
+                      "properties": {"kind": {"type": "string", "enum": kinds},
                        "start_frame": {"type": "integer", "minimum": 0},
                        "end_frame": {"type": "integer", "minimum": 1},
                        "gain_db": {"type": "integer", "minimum": -30, "maximum": 0},
@@ -162,7 +169,9 @@ def propose(job, engine, voice_name, voices, infer, *, generate=False):
             "Never invent a filename. Empty speaker for non-speech. Frame positions are relative to each shot; "
             "end_frame is exclusive. Keep speech very short, allow natural reading time, use lower gains for background. "
             "Maximum three cues per shot; prefer purposeful sound. Return every shot in order, including silent shots. "
-            "Do not add dialogue that contradicts the original story.", data, schema)
+            "Do not add dialogue that contradicts the original story."
+            + (" This film has no speech. Plan only sound effects, ambience or music." if engine == "none" else ""),
+            data, schema)
         rows = result.get("shots") if isinstance(result, dict) and set(result) == {"shots"} else None
         if not isinstance(rows, list) or len(rows) != len(ids):
             raise ValueError("AI returned incomplete audio plan")
