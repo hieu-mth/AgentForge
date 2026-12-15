@@ -80,6 +80,34 @@ class FilmPublishingTests(unittest.TestCase):
         self.assertEqual(handed["metadata"]["privacy"], "private")
         self.assertTrue(handed["video_file"].endswith("episode.mp4"))
 
+    def test_release_preview_uses_exact_reviewed_source_and_supports_ranges(self):
+        from tests.owner_http_fixture import OwnerHttpFixture
+        http = OwnerHttpFixture()
+        http.setUp()
+        self.addCleanup(http.doCleanups)
+        item = self._prepare()
+        prefix = "/api/publishing/" + item["release_id"] + "/"
+        route = prefix + item["release_sha256"] + "/preview"
+        wrong = prefix + "0" * 64 + "/preview"
+        path = self.folder/"episode.mp4"
+        source = path.read_bytes()
+        real_inspect = publishing.inspect
+        with (patch.object(production, "FILMS", self.films),
+              patch.object(publishing, "inspect", side_effect=lambda release_id, **kw:
+                  real_inspect(release_id, db_path=self.db, film_root=self.films, **kw))):
+            self.assertEqual(http.req("GET", route)[0], 401)
+            http.login()
+            self.assertEqual(http.req("GET", wrong)[0], 404)
+            status, body, headers = http.req("GET", route, range_header="bytes=0-15")
+            self.assertEqual((status, body), (206, source[:16].decode("utf-8", errors="replace")))
+            self.assertEqual(headers["Content-Range"], f"bytes 0-15/{len(source)}")
+            self.assertEqual(headers["Cache-Control"], "no-store")
+            self.assertNotIn(item["release_id"],
+                             http.server.sessions[http.cookie.split("=", 1)[1]].get("reviewed_publishing", {}))
+            self.assertEqual(http.req("GET", route, range_header="bytes=9999999-")[0], 416)
+            path.write_bytes(b"x" + source[1:])
+            self.assertEqual(http.req("GET", route, range_header="bytes=0-15")[0], 404)
+
     def test_plan_date_is_timezone_aware_future_only_and_not_actual_schedule(self):
         soon=(datetime.now(timezone.utc)+timedelta(seconds=2)).isoformat()
         with self.assertRaises(publishing.PublishingError):
@@ -353,6 +381,10 @@ class ApprovedDraftReleaseTests(unittest.TestCase):
                 handed = publishing.handoff(result["release_id"], db_path=db)
                 self.assertEqual(Path(handed["video_file"]), path)
                 self.assertFalse(handed["automatic_upload"])
+                with path.open("rb") as stream:
+                    checked = publishing.source_render(
+                        result["film_slug"], result["episode_id"], production.FILMS, video_stream=stream)
+                    self.assertEqual(checked["video_sha256"], handed["video_sha256"])
                 path.write_bytes(b"tampered")
                 with self.assertRaises(publishing.PublishingError):
                     publishing.inspect(result["release_id"], db_path=db)

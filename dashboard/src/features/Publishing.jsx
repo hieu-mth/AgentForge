@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Alert, App as AntApp, Button, Card, Checkbox, Descriptions, Form,
   Input, Select, Space, Table, Tag, Typography } from 'antd';
 import {NumberField} from '../components/NumberField.jsx';
+import {StudioPreview} from './StudioPreview.jsx';
 import { api } from '../api.js';
 import {useReadSequence} from '../use_resource.jsx';
 
@@ -27,6 +28,8 @@ export function Publishing({mutate,data}) {
   const [metricsForm]=Form.useForm();
 
   const beginRead=useReadSequence();
+  const beginReleaseRead=useReadSequence();
+  const beginHandoffRead=useReadSequence();
   const reload=useCallback(async()=>{
     const current=beginRead();
     setBusy(true);
@@ -95,16 +98,24 @@ export function Publishing({mutate,data}) {
   };
 
   const inspect=async row=>{
+    const current=beginReleaseRead();
+    beginHandoffRead();
+    setRelease(null);setHandoff(null);
     try{
       const detail=await api('/api/publishing/'+row.release_id);
-      setRelease(detail);setHandoff(null);
-      attestForm.resetFields();metricsForm.resetFields();
-    }catch(err){message.error(err.message||'Release không hợp lệ hoặc file SHA thay đổi');}
+      if(current()){
+        setRelease(detail);
+        attestForm.resetFields();metricsForm.resetFields();
+      }
+    }catch(err){if(current())message.error(err.message||'Release không hợp lệ hoặc file SHA thay đổi');}
   };
 
   const showHandoff=async()=>{
-    try{setHandoff(await api('/api/publishing/'+release.release_id+'/handoff'));}
-    catch(err){message.error(err.message||'Không mở được handoff');}
+    const current=beginHandoffRead();
+    try{
+      const result=await api('/api/publishing/'+release.release_id+'/handoff');
+      if(current())setHandoff(result);
+    }catch(err){if(current())message.error(err.message||'Không mở được handoff');}
   };
 
   const attest=v=>{
@@ -217,6 +228,10 @@ export function Publishing({mutate,data}) {
         {key:'verified',label:'Platform verified',children:'Không — chỉ xác nhận Owner/API private response'},
       ]}/>
       <Space direction="vertical" style={{width:'100%',marginTop:14}}>
+        <StudioPreview key={release.release_sha256}
+          url={'/api/publishing/'+release.release_id+'/'+release.release_sha256+'/preview'}
+          label="Xem MP4 của bản phát hành" filename="release.mp4" portraitPreview/>
+        <Paragraph type="secondary">Xem đúng MP4 đã duyệt theo mã bản phát hành. Mô phỏng 9:16 không đổi file tải xuống, không xuất bản.</Paragraph>
         <Button onClick={showHandoff}>Xem đường dẫn file & metadata cho YouTube Studio</Button>
         {handoff&&<Card size="small">
           <Paragraph>Video MP4: <Text code copyable>{handoff.video_file}</Text></Paragraph>

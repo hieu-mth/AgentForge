@@ -47,6 +47,32 @@ def sequence_preview(handler, film, sha):
                   lambda stream: film_sequence.verify_master(film, sha, stream))
 
 
+def release_preview(handler, release_id, release_sha):
+    from agentforge.features.film_studio import draft_pipeline as draft, publishing
+    try:
+        item = publishing.inspect(release_id, verify_source=False)
+        if item["release_sha256"] != release_sha:
+            raise PermissionError("Release revision differs")
+        film, episode = item["film_slug"], item["episode_id"]
+        if film.startswith("draft:"):
+            path = draft.video_path(draft._read(film.removeprefix("draft:")))
+            max_size = draft.MAX_VIDEO
+        else:
+            path = production._folder(film, episode, production.FILMS) / "episode.mp4"
+            max_size = production.MAX_OUTPUT_BYTES
+    except (ValueError, OSError, KeyError):
+        return handler._blocked(404, "film_preview_unavailable")
+
+    def verify(stream):
+        # Authenticate the bytes on the same open descriptor used for Range.
+        report = publishing.source_render(film, episode, production.FILMS, video_stream=stream)
+        if (report["episode_sha256"], report["receipt_sha256"], report["video_sha256"]) != (
+                item["episode_sha256"], item["render_receipt_sha256"], item["video_sha256"]):
+            raise ValueError("Film source no longer matches the reviewed release")
+
+    return _serve(handler, path, max_size, "release.mp4", verify)
+
+
 def clip_preview(handler, job_id):
     try:
         root, db = motion_comfy.FILMS, motion_comfy.DB

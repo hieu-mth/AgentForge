@@ -1581,6 +1581,39 @@ try {
   await characterPage.getByText('Hồ sơ lưu trữ · 1',{exact:true}).waitFor();
   await characterPage.close();
   console.log('Character Library multi-view import, explicit vision and atomic save UI: PASS');
+
+  const releasePage=await browser.newPage({viewport:{width:390,height:844}});
+  const releaseId='a'.repeat(32), releaseSha='b'.repeat(64);
+  const releaseFixture={release_id:releaseId,release_sha256:releaseSha,title:'Release fixture',
+    status:'READY_FOR_MANUAL_HANDOFF',film_slug:'fixture',episode_id:'one',video_sha256:'c'.repeat(64)};
+  const releasePath='/api/publishing/'+releaseId+'/'+releaseSha+'/preview';
+  let releaseLoads=0, releaseMutations=0;
+  await releasePage.route('**/api/**',route=>{
+    const req=route.request(), path=new URL(req.url()).pathname;
+    if(req.method()!=='GET'){releaseMutations++;return route.fulfill({status:403,json:{}});}
+    if(path===releasePath){releaseLoads++;return route.fulfill({contentType:'video/webm',body:landscapeFixture});}
+    return route.fulfill({json:path==='/api/session'?{csrf:'fixture'}:
+      path==='/api/publishing'?{releases:[releaseFixture]}:
+      path==='/api/publishing/'+releaseId?releaseFixture:
+      path==='/api/film/productions'?{episodes:[]}:
+      path==='/api/film/drafts'?{drafts:[]}:{}});
+  });
+  await releasePage.goto(origin+'/dashboard/#/channels');
+  await releasePage.getByRole('button',{name:'Inspect SHA',exact:true}).click();
+  await releasePage.getByRole('button',{name:'Xem MP4 của bản phát hành',exact:true}).click();
+  const releaseVideo=releasePage.locator('video[aria-label="Xem MP4 của bản phát hành"]');
+  await releasePage.waitForFunction(()=>document.querySelector('video[aria-label="Xem MP4 của bản phát hành"]')?.readyState>=2);
+  if(new URL(await releaseVideo.evaluate(video=>video.currentSrc)).pathname!==releasePath)
+    throw new Error('Release preview did not bind the source to exact release ID and SHA');
+  const initialReleaseLoads=releaseLoads;
+  await releasePage.getByText('Mô phỏng cắt 9:16',{exact:true}).click();
+  await releasePage.getByText('Trái',{exact:true}).click();
+  await releasePage.getByText('Chỉ xem thử vùng cắt. Không đổi, không lưu hoặc xuất lại MP4.',{exact:true}).waitFor();
+  const releasedCrop=await releaseVideo.evaluate(video=>getComputedStyle(video).objectPosition);
+  if(releasedCrop!=='0% 50%'||releaseLoads!==initialReleaseLoads||releaseMutations)
+    throw new Error('Release portrait mode must be a local preview without mutations or replacing the source');
+  await releasePage.close();
+  console.log('SHA-bound release preview and local-only portrait crop: PASS');
 } finally {
   if (browser) await browser.close();
   vite.kill();

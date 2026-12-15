@@ -37,9 +37,11 @@ class OwnerHttpFixture(unittest.TestCase):
         self.server.server_close()
         self.thread.join(timeout=4)
 
-    def req(self, method, path, data=None, *, csrf=True, cookie=True):
+    def req(self, method, path, data=None, *, csrf=True, cookie=True, range_header=None):
         conn = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=8)
         headers = {"Host": self.host}
+        if range_header is not None:
+            headers["Range"] = range_header
         if method == "POST":
             headers["Origin"] = "http://" + self.host
             headers["Content-Type"] = "application/json"
