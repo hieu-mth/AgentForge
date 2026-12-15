@@ -366,9 +366,16 @@ try {
   await page2.getByRole('list',{name:'Các bước sản xuất'}).waitFor();
   const workbench=page2.locator('.studio-workbench');
   await workbench.locator('.studio-composer').waitFor();
+  const stage=page2.getByRole('region',{name:'Bàn dựng',exact:true});
+  await stage.getByRole('button',{name:'Viết kịch bản'}).focus();
+  await page2.keyboard.press('Enter');
+  if(!await page2.getByLabel('Nội dung video',{exact:true}).evaluate(el=>el===document.activeElement))
+    throw new Error('Stage keyboard action did not focus the script');
+  await page2.evaluate(()=>window.scrollTo(0,0));
   const sideBySide=()=>workbench.evaluate(node=>{
-    const [composer,queue]=node.children;
-    return composer.getBoundingClientRect().right<=queue.getBoundingClientRect().left;
+    const stage=node.querySelector('.studio-stage');
+    const queue=node.querySelector('.studio-drafts-list');
+    return stage.getBoundingClientRect().right<=queue.getBoundingClientRect().left;
   });
   if(!await sideBySide())throw new Error('Studio workbench should show editor and queue side by side at 1440px');
   if(process.env.AGENTFORGE_UI_SCREENSHOT_DIR)
@@ -388,8 +395,9 @@ try {
   }
   if(process.env.AGENTFORGE_UI_SCREENSHOT_DIR){
     await page2.getByRole('button',{name:'Sáng'}).click();
-    await page2.waitForFunction(()=>document.documentElement.dataset.theme==='light');
-    await page2.screenshot({path:join(process.env.AGENTFORGE_UI_SCREENSHOT_DIR,'studio-dien-thoai.png')});
+    await page2.waitForFunction(()=>document.documentElement.dataset.theme==='light'&&
+      getComputedStyle(document.querySelector('.studio-composer textarea')).backgroundColor==='rgb(241, 236, 250)');
+    await page2.screenshot({path:join(process.env.AGENTFORGE_UI_SCREENSHOT_DIR,'studio-dien-thoai.png'),animations:'disabled'});
     await page2.getByRole('button',{name:'Tối'}).click();
     await page2.waitForFunction(()=>document.documentElement.dataset.theme==='dark');
   }
@@ -667,7 +675,11 @@ try {
       throw new Error(`Draft icons differ in alignment or visible height: ${JSON.stringify(bounds)}`);
   }
   await checkDraftIconsAligned(settings.getByRole('tab',{name:/^Ý tưởng mới/}),['Xem storyboard','Xóa bản nháp']);
-  await settings.getByRole('button',{name:'Xem storyboard',exact:true}).click();
+  const activeStage=settings.getByRole('region',{name:'Bàn dựng',exact:true});
+  const storyboardPhase=activeStage.getByRole('list',{name:'Các bước sản xuất'});
+  if(!(await storyboardPhase.locator('[aria-current="step"]').textContent()).includes('Storyboard'))
+    throw new Error('Stage did not reflect the current draft storyboard');
+  await activeStage.getByRole('button',{name:'Mở storyboard',exact:true}).click();
   const storyboardDialog=settings.getByRole('dialog',{name:'Ý tưởng mới'});
   await storyboardDialog.getByText('Ảnh tham chiếu cho shot · Nghiêng trái',{exact:true}).waitFor();
   const anglePreview=storyboardDialog.getByRole('img',{name:'Ảnh tham chiếu: Nghiêng trái',exact:true});

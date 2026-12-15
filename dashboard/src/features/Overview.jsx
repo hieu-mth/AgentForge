@@ -47,7 +47,7 @@ export function Overview({onNavigate}){
       <div className="studio-cover-copy">
         <p className="studio-kicker">AgentForge <span/> Film workspace</p>
         <h1>Tổng quan Video Studio</h1>
-        <p>Theo dõi bản dựng, xem video chờ duyệt và tiếp tục tập phim đang làm.</p>
+        <p>Mở bàn dựng để viết cảnh mới, tiếp tục storyboard hoặc xem bản dựng đang chờ duyệt.</p>
         {studioButton}
       </div>
       <div className="studio-cover-art" aria-hidden="true">
