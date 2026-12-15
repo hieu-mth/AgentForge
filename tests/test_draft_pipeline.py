@@ -607,7 +607,10 @@ class DraftTests(unittest.TestCase):
                 "testsrc2=size=320x192:rate=12", "-frames:v", "36", "-c:v", "libx264", str(clip)], cwd=folder)
             reloaded["video_sha"] = draft._render(reloaded)
             self.assertEqual(json.loads(draft.verified_receipt(reloaded))["technical"],
-                             {"frames_decoded": 72, "fps": 12, "width": 320, "height": 192})
+                             {"frames_decoded": 72, "fps": 12, "width": 320, "height": 192,
+                              "audio_track_present": False})
+            self.assertEqual(reloaded["draft_output_audio"],
+                             {"video_sha": reloaded["video_sha"], "track_present": False})
 
     def test_runtime_selection_uses_registry_provider_and_refuses_unknown_adapter(self):
         transport = studio_ollama.runtime

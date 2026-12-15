@@ -26,7 +26,7 @@ function draftError(failure) {
 const labels={QUEUED:'Đã tiếp nhận',PLANNING:'Đang lập kế hoạch',STORYBOARD:'Đang viết storyboard',
   STORYBOARD_REVIEW:'Storyboard chờ duyệt',NEEDS_RECONCILIATION:'Cần đối soát',INTERRUPTED:'Đã gián đoạn',
   IMAGES:'Đang tạo ảnh từng cảnh',MOTION:'Đang tạo chuyển động',RENDER:'Đang dựng MP4',VERIFY:'Đang xác minh MP4',
-  REVIEW:'Video hoàn chỉnh · chờ duyệt',RUNNING:'Đang sản xuất',
+  REVIEW:'Bản dựng · chờ duyệt nội dung',RUNNING:'Đang sản xuất',
   FAILED:'Cần xử lý',APPROVED:'Đã duyệt',REJECTED:'Đã từ chối',
   WAITING_RESOURCES:'Chờ tài nguyên',WAITING_CLOUD_RESOURCES:'Chờ tài nguyên Cloud',CANCELLED:'Đã hủy'};
 const warnings={RAM_LOW:'RAM khả dụng không đủ',COMMIT_LOW:'Hạn mức bộ nhớ cam kết không đủ',
@@ -114,6 +114,8 @@ export function StudioDrafts({mutate,onCharacters}) {
   const visibleDrafts=drafts.filter(job=>historyStates.has(job.status)===(filter==='history'))
     .sort((a,b)=>draftTime(b)-draftTime(a));
   const preview=drafts.find(job=>job.id===previewId&&job.video_sha);
+  const audioTrack=preview?.draft_output_audio?.video_sha===preview?.video_sha
+    ?preview?.draft_output_audio?.track_present:undefined;
   const listError=resource.error?draftError(resource.error):
     data&&!Array.isArray(data.drafts)?'API bản nháp trả dữ liệu không hợp lệ.':null;
   const active=drafts.find(job=>['RUNNING','WAITING_CLOUD_RESOURCES'].includes(job.status)&&job.worker_active);
@@ -429,16 +431,24 @@ export function StudioDrafts({mutate,onCharacters}) {
     {preview&&<Modal open title={draftTitle(preview)} footer={null}
       onCancel={()=>setPreviewId(null)}>
       <StudioPreview key={preview.video_sha} url={API+'/'+preview.id+'/preview?v='+preview.video_sha}
-        filename="draft.mp4" label="Xem bản nháp MP4" initiallyOpen reviewActions={preview.status==='REVIEW'?<>
-        <Button type="primary" disabled={pending}
-          onClick={()=>run('/'+preview.id+'/approve',{sha256:preview.video_sha},()=>setPreviewId(null))}>Duyệt bản nháp</Button>
+        filename="draft.mp4" label="Xem bản nháp MP4" initiallyOpen reviewActions={preview.status==='REVIEW'?playable=><>
+        <Button type="primary" disabled={pending||!playable} onClick={()=>modal.confirm({
+          title:'Xác nhận đã xem bản dựng?',
+          content:audioTrack===false?'MP4 không có track âm thanh. Chỉ duyệt nếu bạn chủ ý để clip im lặng và đã kiểm tra các cảnh, điểm cắt và đoạn kết.':
+            'Chỉ duyệt khi đã xem hình, điểm cắt, đoạn kết và kiểm tra tiếng/phụ đề theo kịch bản. Kiểm tra kỹ thuật không đánh giá nội dung.',
+          okText:'Xác nhận duyệt',cancelText:'Xem lại',
+          onOk:()=>run('/'+preview.id+'/approve',{sha256:preview.video_sha},()=>setPreviewId(null)),
+        })}>Duyệt bản nháp</Button>
         <Button danger disabled={pending}
           onClick={()=>run('/'+preview.id+'/reject',{sha256:preview.video_sha},()=>setPreviewId(null))}>Từ chối</Button>
       </>:null}/>
       {preview.receipt_sha&&<Space wrap>
-        <Tag>Kỹ thuật đã xác minh</Tag><Tag>Hình ảnh chờ kiểm tra</Tag>
+        <Tag>Kỹ thuật đã xác minh</Tag>
+        <Tag>{preview.status==='APPROVED'?'Chủ dự án đã duyệt':preview.status==='REJECTED'?'Đã từ chối':'Nội dung chưa được duyệt'}</Tag>
+        <Tag color={audioTrack===false?'warning':undefined}>{audioTrack===true?'Có track âm thanh':
+          audioTrack===false?'MP4 không có track âm thanh':'Chưa xác minh track âm thanh'}</Tag>
         <a href={API+'/'+preview.id+'/receipt'}>Tải biên nhận</a>
-        {preview.subtitle_sha&&<a href={API+'/'+preview.id+'/captions'}>Tải phụ đề SRT</a>}
+        {preview.subtitle_sha&&<a href={API+'/'+preview.id+'/captions'}>Tải phụ đề SRT riêng</a>}
       </Space>}
     </Modal>}
     {editor&&<Modal open title={(editor.rewrite?'AI viết lại cảnh ':editor.adding?'Thêm cảnh ':'Sửa cảnh ')+(editor.index+1)} footer={null}

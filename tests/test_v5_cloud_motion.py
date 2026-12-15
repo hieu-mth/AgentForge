@@ -113,6 +113,7 @@ class CloudMotionIntegrationTests(unittest.TestCase):
                 receipt = json.loads(draft.verified_receipt(result))
                 self.assertEqual(receipt["technical"]["frames_decoded"], 96)
                 self.assertTrue(receipt["audio"]["audio_decoded"])
+                self.assertTrue(receipt["technical"]["audio_track_present"])
                 self.assertEqual(receipt["audio"]["mode"], "CLOUD_NATIVE")
 
     def test_ambiguous_post_is_not_repeated(self):
