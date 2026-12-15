@@ -10,7 +10,7 @@ import hashlib
 import json
 import re
 import sqlite3
-from contextlib import closing
+from contextlib import closing, nullcontext
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from uuid import uuid4
@@ -115,8 +115,9 @@ def _db(path=DB, *, create=False):
     return db
 
 
-def _render(film_slug, episode_id, film_root):
-    report = production.inspect_render(episode_id, film_slug, film_root=film_root)
+def _render(film_slug, episode_id, film_root, *, video_stream=None):
+    report = production.inspect_render(episode_id, film_slug, film_root=film_root,
+                                       **({"video_stream": video_stream} if video_stream is not None else {}))
     if (report.get("status") != production.READY
             or report.get("video_accepted") is not False
             or report.get("published") is not False):
@@ -124,7 +125,7 @@ def _render(film_slug, episode_id, film_root):
     return report
 
 
-def draft_source(draft_id):
+def draft_source(draft_id, *, video_stream=None):
     """A Studio approval is the source of truth; do not assemble a second episode."""
     from agentforge.features.film_studio import draft_pipeline as draft, draft_timeline
     job = draft._read(_id(draft_id, "draft ID"))
@@ -134,7 +135,7 @@ def draft_source(draft_id):
             or job["storyboard_sha"] != draft_timeline.digest(job)):
         raise PermissionError("Chỉ phát hành video Studio đã duyệt đúng phiên bản.")
     path = draft.video_path(job)
-    with path.open("rb") as stream:
+    with (path.open("rb") if video_stream is None else nullcontext(video_stream)) as stream:
         draft.verify_video(job, stream)
     receipt = json.loads(draft.verified_receipt(job))
     if (receipt.get("production_id") != draft_id or receipt.get("version") != job["storyboard_version"]
@@ -149,13 +150,13 @@ def draft_source(draft_id):
             "title": job["board"]["title"], "video_file": str(path)}
 
 
-def source_render(film_slug, episode_id, film_root):
+def source_render(film_slug, episode_id, film_root, *, video_stream=None):
     if film_slug.startswith("draft:"):
-        result = draft_source(film_slug.removeprefix("draft:"))
+        result = draft_source(film_slug.removeprefix("draft:"), **({"video_stream": video_stream} if video_stream is not None else {}))
         if result["episode_id"] != episode_id:
             raise PermissionError("Studio source version changed.")
         return result
-    return _render(film_slug, episode_id, film_root)
+    return _render(film_slug, episode_id, film_root, video_stream=video_stream)
 
 
 def _validated_payload(payload):

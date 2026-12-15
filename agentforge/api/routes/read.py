@@ -89,6 +89,9 @@ def dispatch(self, route):
     if route.startswith("/api/publishing/"):
         from agentforge.features.film_studio import publishing
         parts = route.split("/")
+        if len(parts) == 6 and parts[5] == "preview":
+            from agentforge.api.routes.film_preview import release_preview
+            return release_preview(self, parts[3], parts[4])
         if len(parts) not in (4, 5) or parts[:3] != ["", "api", "publishing"]:
             raise ValueError("Invalid release read path")
         rid = parts[3]
