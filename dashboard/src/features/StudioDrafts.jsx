@@ -469,6 +469,10 @@ export function StudioDrafts({mutate,onCharacters}) {
           <Form.Item name="scene_notes" label="Bối cảnh, trang phục, đạo cụ và góc máy">
             <Input.TextArea maxLength={240}/>
           </Form.Item>
+          {!editor.adding&&<Form.Item name="action_check" label="Dấu hiệu kiểm cảnh"
+            extra="Một điều người xem kiểm được trong clip. Không đổi prompt hay yêu cầu tạo lại ảnh/clip độc lập.">
+            <Input.TextArea maxLength={180} placeholder="Ví dụ: Điện thoại chỉ bắt đầu trượt sau khi chân Bắp chạm vào."/>
+          </Form.Item>}
           <Form.Item name="caption" label="Phụ đề của cảnh"><Input maxLength={220}/></Form.Item>
         </>
         </>}

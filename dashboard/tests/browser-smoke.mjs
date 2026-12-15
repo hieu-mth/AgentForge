@@ -425,6 +425,7 @@ try {
     reference_pack:{revision:3,roles:['primary','left','sheet']}};
   const otherCast={id:'f'.repeat(32),name:'Mực',kind:'animal',version:1};
   const leftReference={role:'left',sha256:'b'.repeat(64)};
+  const actionCheck='Điện thoại chỉ trượt sau khi Miu chạm.';
   await settings.route('**/api/characters',route=>route.fulfill({json:{characters:[storyboardProp,storyboardCast,otherCast]}}));
   await settings.route('**/api/characters/'+storyboardCast.id+'/references/3/left',route=>
     route.fulfill({contentType:'image/png',body:Buffer.from(
@@ -584,10 +585,10 @@ try {
       image_prompt:'Left profile of Miu',motion_prompt:'Miu turns its head'},scene,scene]}};
   await settings.route('**/api/film/drafts/*/storyboard-edit',route=>{
     const change=route.request().postDataJSON();
-    if(change.index!==0||change.reference_override!=='left'||change.sha256!==draftFixture.storyboard_sha)
+    if(change.index!==0||change.reference_override!=='left'||change.action_check!==actionCheck||change.sha256!==draftFixture.storyboard_sha)
       throw new Error('Shot editor did not submit the selected view and exact storyboard SHA');
     draftFixture={...draftFixture,storyboard_version:2,storyboard_sha:'2'.repeat(64),
-      board:{...draftFixture.board,scenes:[{...draftFixture.board.scenes[0],reference_override:'left'},scene,scene]}};
+      board:{...draftFixture.board,scenes:[{...draftFixture.board.scenes[0],reference_override:'left',action_check:actionCheck},scene,scene]}};
     return route.fulfill({json:draftFixture});
   });
   await settings.route('**/api/film/drafts/*/storyboard-blocking',route=>{
@@ -643,9 +644,11 @@ try {
   await shotReferenceSelect.click();
   const shotOptions=await shotReferenceSelect.getAttribute('aria-controls');
   await settings.locator('[id="'+shotOptions+'"]').getByRole('option',{name:'Nghiêng trái',exact:true}).click();
+  await angleEditor.getByRole('textbox',{name:'Dấu hiệu kiểm cảnh',exact:true}).fill(actionCheck);
   await angleEditor.getByRole('button',{name:'Lưu cảnh',exact:true}).click();
   await angleEditor.waitFor({state:'hidden'});
   await storyboardDialog.getByText('Đã chọn thủ công',{exact:true}).waitFor();
+  await storyboardDialog.getByText(actionCheck,{exact:true}).waitFor();
   const desktopSize=settings.viewportSize();
   await settings.setViewportSize({width:390,height:844});
   await storyboardDialog.getByRole('button',{name:'Sửa sơ đồ bối cảnh',exact:true}).click();

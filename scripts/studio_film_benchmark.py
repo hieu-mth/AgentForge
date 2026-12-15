@@ -10,6 +10,12 @@ from agentforge.features.media import render
 
 
 TRIAL = "studio-occlusion-v1"
+EVIDENCE_TRIAL = "studio-occlusion-v2"
+ACTION_EVENTS = {
+    "approach": ("cat_arrives", "looks_at_phone"),
+    "occlusion": ("cat_hidden", "same_cat_reappears"),
+    "reverse": ("phone_still", "paw_contact", "phone_slides"),
+}
 SHOTS = ("approach", "occlusion", "reverse")
 REFERENCES = {"lead", "second_cat", "blue_phone"}
 RUBRIC = {"identity", "motion", "continuity", "framing", "audio"}
@@ -62,7 +68,33 @@ def _inspect(clip):
     return seconds, (video["width"], video["height"])
 
 
-def _review(row, digest, technical):
+def _observed_action(row, seconds):
+    review = row.get("review")
+    if review is None:
+        return "NOT_REVIEWED"
+    if not isinstance(review, dict):
+        raise ValueError("Expected a human review object")
+    evidence = review.get("action_evidence")
+    if not isinstance(evidence, dict) or set(evidence) != {"verdict", "observed_seconds", "note"}:
+        raise ValueError("V2 review needs action_evidence: verdict, observed_seconds and note")
+    verdict, events, note = evidence["verdict"], evidence["observed_seconds"], evidence["note"]
+    required = ACTION_EVENTS[row["shot"]]
+    if (verdict not in ("PASS", "FAIL", "UNSEEN") or not isinstance(events, dict)
+            or events.keys() - set(required) or not isinstance(note, str) or not note.strip()):
+        raise ValueError("Record valid action events and a note, even if the action could not be seen")
+    stamps = {name: _amount(value, name) for name, value in events.items()}
+    if any(value >= seconds for value in stamps.values()):
+        raise ValueError("Action timestamp is outside the decoded clip")
+    if verdict != "PASS":
+        return verdict
+    if len(stamps) != len(required):
+        raise ValueError("PASS requires every expected action timestamp")
+    if any(stamps[a] >= stamps[b] for a, b in zip(required, required[1:])):
+        raise ValueError("PASS timestamps must follow the expected action order; use FAIL or UNSEEN")
+    return verdict
+
+
+def _review(row, digest, technical, action=None):
     review = row.get("review")
     if review is None:
         return "NOT_REVIEWED"
@@ -73,8 +105,8 @@ def _review(row, digest, technical):
             or any(type(value) is not int or not 1 <= value <= 5 for value in scores.values())
             or type(critical) is not bool or not isinstance(note, str)):
         raise ValueError("Review needs all five 1–5 scores, a critical flag and a note")
-    if critical or min(scores.values()) < 4 or not technical:
-        if not note.strip():
+    if critical or min(scores.values()) < 4 or not technical or action in ("FAIL", "UNSEEN"):
+        if not (note.strip() or action in ("FAIL", "UNSEEN")):
             raise ValueError("Explain why the attempt was rejected")
         return "REJECT"
     return "ACCEPT"
@@ -84,8 +116,9 @@ def benchmark(manifest):
     manifest = manifest.resolve()
     root = manifest.parent
     data = json.loads(manifest.read_text(encoding="utf-8"))
-    if not isinstance(data, dict) or data.get("trial") != TRIAL:
-        raise ValueError(f"Expected benchmark trial {TRIAL}")
+    if not isinstance(data, dict) or data.get("trial") not in (TRIAL, EVIDENCE_TRIAL):
+        raise ValueError(f"Expected benchmark trial {TRIAL} or {EVIDENCE_TRIAL}")
+    require_action = data["trial"] == EVIDENCE_TRIAL
     refs = data.get("references")
     if not isinstance(refs, dict) or refs.keys() != REFERENCES:
         raise ValueError("Reference files required: lead, second_cat, blue_phone")
@@ -119,6 +152,7 @@ def benchmark(manifest):
         if _sha(clip) != digest:
             raise ValueError("Clip changed during verification")
         technical = abs(seconds - 6) <= Decimal("0.25") and width * vertical == height * horizontal
+        action = _observed_action(row, seconds) if require_action else None
         entries.append({
             "clip": clip.relative_to(root).as_posix(),
             "sha256": digest, "model_reported": model,
@@ -129,7 +163,8 @@ def benchmark(manifest):
                                   if row.get("cost_usd") is not None else None),
             "seconds": str(seconds), "width": width, "height": height, "decode": "PASS",
             "technical": "PASS" if technical else "FAIL",
-            "human_result": _review(row, digest, technical), "human_review": row.get("review"),
+            "human_result": _review(row, digest, technical, action), "human_review": row.get("review"),
+            **({"observed_action": action, "required_action_events": ACTION_EVENTS[row["shot"]]} if require_action else {}),
         })
     selected = {}
     for shot, entries in shots.items():
@@ -145,7 +180,8 @@ def benchmark(manifest):
     total = sum(map(Decimal, costs), Decimal(0)) if all(cost is not None for cost in costs) else None
     kept = sum((Decimal(entry["seconds"]) for entry in selected.values()), Decimal(0))
     return {
-        "trial": TRIAL, "aspect": aspect, "reference_sha256": refs,
+        "trial": data["trial"], "aspect": aspect, "reference_sha256": refs,
+        **({"action_verification": "HUMAN_REPORTED_FROM_WHOLE_SHOT"} if require_action else {}),
         "shots": shots, "accepted_seconds": str(kept),
         "total_reported_usd": str(total) if total is not None else None,
         "reported_usd_per_accepted_second": str(round(total / kept, 8)) if complete and total is not None else None,

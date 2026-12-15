@@ -177,6 +177,11 @@ export function StoryboardReview({job,initialShot=null,modelRoutes,busy,error,on
           <p>Bắt đầu: {scene.continuity_plan.start_state}</p><p>Kết thúc: {scene.continuity_plan.end_state}</p>
           {scene.continuity_plan.transition==='CONTINUE'&&<p className="env-muted">{scene.asset?'Ảnh bên dưới là ảnh dự kiến; ':''}Clip dùng frame cuối đã xác minh của cảnh trước.</p>}
         </div>}
+        {scene.action_check&&<div className="storyboard-context">
+          <strong>Dấu hiệu kiểm cảnh</strong>
+          <p>{scene.action_check}</p>
+          <p className="env-muted">Xác nhận khi xem clip ở tốc độ thường. AI chỉ đánh giá frame mẫu.</p>
+        </div>}
         {scene.blocking_map&&<StudioBlockingPreview cells={scene.blocking_map}/>}
         {onBlocking&&scene.shot_id&&<Button disabled={busy} onClick={()=>setBlocking(scene)}>Sửa sơ đồ bối cảnh</Button>}
         {scene.asset&&<div className="storyboard-image">

@@ -76,6 +76,33 @@ class FilmBenchmarkTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "same clip"):
             self.evaluate()
 
+    def test_v2_requires_observed_actions_before_counting_clip(self):
+        self.data["trial"] = film.EVIDENCE_TRIAL
+        for shot in film.SHOTS:
+            self.add(shot)
+        with self.assertRaisesRegex(ValueError, "action_evidence"):
+            self.evaluate()
+        for attempt in self.data["attempts"]:
+            events = film.ACTION_EVENTS[attempt["shot"]]
+            attempt["review"]["action_evidence"] = {"verdict": "PASS",
+                "observed_seconds": {event: index+1 for index, event in enumerate(events)},
+                "note": "Viewed full shot and checked required action"}
+        report = self.evaluate()
+        self.assertEqual(report["gate"], "SHOT_TRIAL_PASS")
+        self.assertEqual(report["sequence_quality"], "NOT_VERIFIED")
+        evidence = self.data["attempts"][-1]["review"]["action_evidence"]
+        evidence["observed_seconds"]["phone_slides"] = 1.5
+        with self.assertRaisesRegex(ValueError, "expected action order"):
+            self.evaluate()
+        evidence["observed_seconds"]["phone_slides"] = 6
+        with self.assertRaisesRegex(ValueError, "outside"):
+            self.evaluate()
+        evidence.update(verdict="UNSEEN", observed_seconds={},
+                        note="Phone disappears behind chair before contact is visible")
+        report = self.evaluate()
+        self.assertEqual(report["shots"]["reverse"][0]["human_result"], "REJECT")
+        self.assertEqual(report["gate"], "SHOT_TRIAL_NOT_PASSED")
+
     def test_real_ffmpeg_verification_rejects_invalid_video(self):
         if not film.render.find_media_tool("ffprobe"):
             self.skipTest("ffprobe unavailable")

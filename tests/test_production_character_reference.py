@@ -86,6 +86,15 @@ class ProductionCharacterReferenceTests(unittest.TestCase):
             draft._storyboard_action(job, "storyboard-edit", {**fields, "reference_override": None})
             self.assertEqual(scene["reference_image"], images[1])
             self.assertNotIn("reference_override", scene)
+            fields["sha256"] = job["storyboard_sha"]
+            scene["asset"] = "verified"
+            scene["job_id"] = "same-image-job"
+            result = draft._storyboard_action(job, "storyboard-edit", {
+                **fields, "action_check": " Điện thoại chỉ trượt sau khi Bắp chạm. "})
+            self.assertEqual(scene["action_check"], "Điện thoại chỉ trượt sau khi Bắp chạm.")
+            self.assertNotEqual(result["storyboard_sha"], fields["sha256"])
+            self.assertEqual(scene["asset"], "verified")
+            self.assertEqual(scene["job_id"], "same-image-job")
 
     def test_reference_only_for_selected_shot_and_capable_image_route(self):
         pin = {"character_id": "a"*32, "revision": 1, "images": [{"role": "primary", "sha256": "b"*64}]}
