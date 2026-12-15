@@ -44,7 +44,7 @@ def handle(server, path, request, session=None):
             required = {"sha256", "video_sha", "max_reviews", "allow_cloud"}
         optional = {"caption", "scene_notes"} if action in {"storyboard-edit", "storyboard-add"} else set()
         if action == "storyboard-edit":
-            optional.add("reference_override")
+            optional.update(("reference_override", "action_check"))
         if action == "storyboard-audio-direct":
             optional = {"generate_audio"}
         if action == "resume":

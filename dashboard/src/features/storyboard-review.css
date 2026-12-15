@@ -82,3 +82,14 @@
   gap: 4px;
   overflow-wrap: anywhere;
 }
+
+.storyboard-reference-select {
+  width: 100%;
+  min-height: 36px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 4px 10px;
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+}

@@ -1027,6 +1027,7 @@ def _render(job):
                                       if scene.get("motion_source") else {}) |
                                  ({"reference_image": scene["reference_image"]} if "reference_image" in scene else {}) |
                                  ({"blocking_map": scene["blocking_map"]} if "blocking_map" in scene else {})
+                                 | ({"action_check": scene["action_check"]} if scene.get("action_check") else {})
                                  for scene in job["board"]["scenes"]]}
             if job.get("character_reference"):
                 receipt["character_reference"] = job["character_reference"]
@@ -1761,6 +1762,16 @@ def _storyboard_action(job, action, data):
                 scene.pop("reference_override", None)
             else:
                 scene["reference_override"] = override
+        if "action_check" in data and action == "storyboard-edit":
+            raw = data["action_check"]
+            check = "" if isinstance(raw, str) and not raw.strip() else " ".join(
+                _text(raw, 180, label="Dấu hiệu kiểm cảnh").split())
+            if any(ord(char) < 32 for char in check):
+                raise ValueError("Dấu hiệu kiểm cảnh chứa ký tự không hợp lệ.")
+            if check:
+                scene["action_check"] = check
+            else:
+                scene.pop("action_check", None)
         notes = prompts.get("scene_notes", scene.get("scene_notes", ""))
         changed_notes = notes != scene.get("scene_notes", "")
         image_changed = changed_notes or prompts["image_prompt"] != scene.get("image_prompt")

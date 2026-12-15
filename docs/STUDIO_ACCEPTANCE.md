@@ -118,3 +118,27 @@ Sơ đồ được khóa cùng storyboard, có trong biên nhận và được �
 tạo ảnh/chuyển động. Đây là chỉ dẫn bằng chữ theo sơ đồ, không phải ảnh đầu vào
 hay ràng buộc hình học. Khi xem clip, vẫn phải kiểm tra vị trí và hướng đi ở
 hai phía của điểm cắt.
+
+### Chấm hành động bằng mốc thời gian của clip thật
+
+Trong **Sửa cảnh → Dấu hiệu kiểm cảnh**, ghi điều nhìn thấy được, chẳng hạn
+“Điện thoại chỉ bắt đầu trượt sau khi chân Bắp chạm vào”. Tiêu chí được lưu
+trong storyboard và biên nhận; không phải câu lệnh thay đổi prompt hay kết
+luận từ AI. AI chỉ đọc frame mẫu và không thể xác nhận các việc xảy ra giữa
+hai frame.
+
+Khi nghiệm thu hai phương án thật, đặt `trial` thành `studio-occlusion-v2`.
+Giữ các điểm và SHA MP4 như cũ, thêm `review.action_evidence` cho mỗi lần thử
+sau khi xem toàn bộ shot. Ví dụ với shot `reverse`:
+
+```json
+{"verdict":"PASS","observed_seconds":{"phone_still":0.9,"paw_contact":2.1,"phone_slides":2.3},"note":"Điện thoại đứng yên đến khi chân mèo chạm, rồi mới trượt."}
+```
+
+Với `approach`, dùng `cat_arrives` rồi `looks_at_phone`. Với `occlusion`,
+dùng `cat_hidden` rồi `same_cat_reappears`. Mốc phải nằm trong clip và tăng
+theo thứ tự dự kiến. Nếu xảy ra sai thứ tự, ghi `FAIL`; nếu bị khuất, không
+đủ khung hình hoặc không chắc là cùng một mèo, ghi `UNSEEN` và giải thích.
+Không suy ra PASS từ một tấm ảnh. Công cụ kiểm tra mốc do người xem ghi, không
+tự nhận diện chúng. Bản `v1` còn đọc được báo cáo cũ nhưng không thay cho
+nghiệm thu hành động ở bản `v2`.

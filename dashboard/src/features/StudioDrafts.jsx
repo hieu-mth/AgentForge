@@ -456,10 +456,11 @@ export function StudioDrafts({mutate,onCharacters}) {
         </Form.Item>
         {!editor.adding&&editor.job.character_reference?.mode==='angle'&&editor.scene.reference_image&&
           <Form.Item name="reference_override" label="Ảnh tham chiếu cho shot">
-            <Select aria-label="Ảnh tham chiếu cho shot" virtual={false} options={[
-              {value:'auto',label:'Tự chọn theo góc máy'},
-              ...editor.job.character_reference.images.map(item=>({value:item.role,label:referenceRoleLabels[item.role]})),
-            ]}/>
+            <select aria-label="Ảnh tham chiếu cho shot" className="storyboard-reference-select">
+              <option value="auto">Tự chọn theo góc máy</option>
+              {editor.job.character_reference.images.map(item=>
+                <option key={item.role} value={item.role}>{referenceRoleLabels[item.role]}</option>)}
+            </select>
           </Form.Item>}
         <Form.Item name="motion_prompt" label="Prompt chuyển động" rules={[{required:true,whitespace:true}]}
           hidden={editor.job.brief.mode!=='motion'} initialValue={editor.adding?videoModes.still:undefined}>
@@ -469,6 +470,10 @@ export function StudioDrafts({mutate,onCharacters}) {
           <Form.Item name="scene_notes" label="Bối cảnh, trang phục, đạo cụ và góc máy">
             <Input.TextArea maxLength={240}/>
           </Form.Item>
+          {!editor.adding&&<Form.Item name="action_check" label="Dấu hiệu kiểm cảnh"
+            extra="Một điều người xem kiểm được trong clip. Không đổi prompt hay yêu cầu tạo lại ảnh/clip độc lập.">
+            <Input.TextArea maxLength={180} placeholder="Ví dụ: Điện thoại chỉ bắt đầu trượt sau khi chân Bắp chạm vào."/>
+          </Form.Item>}
           <Form.Item name="caption" label="Phụ đề của cảnh"><Input maxLength={220}/></Form.Item>
         </>
         </>}
