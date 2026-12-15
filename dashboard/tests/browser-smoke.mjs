@@ -875,6 +875,16 @@ try {
   await settings.waitForFunction(()=>document.querySelector('video[aria-label="Xem bản nháp MP4"]')?.readyState>=2);
   if(!await draftPreview.getByRole('button',{name:'Duyệt bản nháp'}).isEnabled())
     throw new Error('Playable draft does not enable editorial review');
+  await draftPreview.getByRole('button',{name:'Chỉnh âm thanh',exact:true}).click();
+  await draftPreview.getByText('Chỉnh tiếng từ bản dựng hiện tại',{exact:true}).waitFor();
+  await draftPreview.getByRole('button',{name:'AI lập kế hoạch âm thanh',exact:true}).waitFor();
+  if(await draftPreview.locator('video[aria-label="Xem bản nháp MP4"]').count())
+    throw new Error('Remix shortcut should replace the preview with the audio form, not stack dialogs');
+  await draftPreview.locator('.ant-modal-close').click();
+  await draftPreview.waitFor({state:'hidden'});
+  await settings.getByRole('button',{name:'Xem video',exact:true}).click();
+  await settings.waitForFunction(()=>document.querySelector('video[aria-label="Xem bản nháp MP4"]')?.readyState>=2);
+
   const original=await draftVideo.evaluate(video=>video.currentSrc);
   const beforeCropLoads=cropPreviewLoads;
   await draftPreview.getByText('Mô phỏng cắt 9:16',{exact:true}).click();

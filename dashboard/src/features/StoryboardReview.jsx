@@ -20,10 +20,10 @@ function ShotImage({src,alt,width}){
   return <Image loading="lazy" alt={alt} width={width} src={url} onError={()=>setFailed(true)}/>;
 }
 
-export function StoryboardReview({job,initialShot=null,modelRoutes,busy,error,onClose,onApprove,onEdit,onRewrite,onAdd,onMove,onRemove,onPreview,onDuration,onRegenerate,onVisualReview,onVisualReviewBatch,onQualityRepair,onRestoreEdit,onAudio,onContinuity,onAudioDirect,onBlocking}){
+export function StoryboardReview({job,initialShot=null,initialView='scenes',modelRoutes,busy,error,onClose,onApprove,onEdit,onRewrite,onAdd,onMove,onRemove,onPreview,onDuration,onRegenerate,onVisualReview,onVisualReviewBatch,onQualityRepair,onRestoreEdit,onAudio,onContinuity,onAudioDirect,onBlocking}){
   const [shot,setShot]=useState(initialShot);
   const [seconds,setSeconds]=useState(null);
-  const [view,setView]=useState('scenes');
+  const [view,setView]=useState(initialView);
   const [blocking,setBlocking]=useState(null);
   const [engine,setEngine]=useState(job.audio_plan?.engine??'none');
   const [voice,setVoice]=useState(job.audio_plan?.voice_name??'');
@@ -130,6 +130,9 @@ export function StoryboardReview({job,initialShot=null,modelRoutes,busy,error,on
         {job.audio_plan.unresolved.map((item,i)=><Alert key={i} type="warning" showIcon message={item.detail}/>)}
       </div>}
       {onAudio&&<div className="storyboard-context">
+        {job.status==='REVIEW'&&<Alert showIcon type="info"
+          message="Chỉnh tiếng từ bản dựng hiện tại"
+          description="Giữ các ảnh và clip đã xác minh. Lưu kế hoạch để tạo phiên bản mới, sau đó duyệt lại để dựng MP4; thêm kế hoạch riêng thay thế tiếng gốc của model, không trộn hai nguồn."/>}
         <p className="env-muted">AI lập lời thoại, thuyết minh, nhạc, môi trường và hiệu ứng. Ưu tiên WAV trong workspace/audio-library. Có thể cho phép sinh cloud riêng; chỉ chạy sau duyệt. Không tự tải model.</p>
         <Space wrap>
           <Select aria-label="Nguồn lời thoại" value={engine} onChange={setEngine} options={[

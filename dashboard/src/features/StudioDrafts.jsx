@@ -209,10 +209,10 @@ export function StudioDrafts({mutate,onCharacters}) {
       }}/></AppTooltip>;
   }
 
-  function openStoryboard(job,index=job.status==='FAILED'?job.failed_scene-1:0){
+  function openStoryboard(job,index=job.status==='FAILED'?job.failed_scene-1:0,view='scenes'){
     const scene=job.board?.scenes?.[index];
     setError(null);
-    setStoryboardSelection({id:job.id,shot:scene?.shot_id??(scene?index:0)});
+    setStoryboardSelection({id:job.id,shot:scene?.shot_id??(scene?index:0),view});
   }
 
   function draftViews(job) {
@@ -357,7 +357,7 @@ export function StudioDrafts({mutate,onCharacters}) {
       }))}/>}
     </Card>
     </div>
-    {reviewing&&<StoryboardReview key={reviewing.id+':'+storyboardSelection.shot} initialShot={storyboardSelection.shot} job={reviewing} modelRoutes={hub.data?.routes} busy={pending||running} error={editor?null:error}
+    {reviewing&&<StoryboardReview key={reviewing.id+':'+storyboardSelection.shot} initialShot={storyboardSelection.shot} initialView={storyboardSelection.view} job={reviewing} modelRoutes={hub.data?.routes} busy={pending||running} error={editor?null:error}
       onClose={()=>setStoryboardSelection(null)}
       onApprove={({missingAudio,unresolved})=>{
         const approve=()=>run('/'+reviewing.id+'/storyboard-approve',{sha256:reviewing.storyboard_sha},()=>setStoryboardSelection(null));
@@ -477,6 +477,9 @@ export function StudioDrafts({mutate,onCharacters}) {
         <Button danger disabled={pending}
           onClick={()=>run('/'+preview.id+'/reject',{sha256:preview.video_sha},()=>setPreviewId(null))}>Từ chối</Button>
       </>:null}/>
+      {preview.status==='REVIEW'&&preview.storyboard_version&&preview.board?.scenes.length>0&&
+        !preview.board.scenes.some(scene=>Object.hasOwn(scene,'edit_window'))&&<Button disabled={pending||running}
+          onClick={()=>{setPreviewId(null);openStoryboard(preview,0,'source');}}>Chỉnh âm thanh</Button>}
       {preview.receipt_sha&&<Space wrap>
         <Tag>Kỹ thuật đã xác minh</Tag>
         <Tag>{preview.status==='APPROVED'?'Chủ dự án đã duyệt':preview.status==='REJECTED'?'Đã từ chối':'Nội dung chưa được duyệt'}</Tag>
