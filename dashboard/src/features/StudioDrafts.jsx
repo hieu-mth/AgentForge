@@ -334,7 +334,16 @@ export function StudioDrafts({mutate,onCharacters}) {
     </div>
     {reviewing&&<StoryboardReview key={reviewing.id+':'+storyboardSelection.shot} initialShot={storyboardSelection.shot} job={reviewing} modelRoutes={hub.data?.routes} busy={pending||running} error={editor?null:error}
       onClose={()=>setStoryboardSelection(null)}
-      onApprove={()=>run('/'+reviewing.id+'/storyboard-approve',{sha256:reviewing.storyboard_sha},()=>setStoryboardSelection(null))}
+      onApprove={({missingAudio,unresolved})=>{
+        const approve=()=>run('/'+reviewing.id+'/storyboard-approve',{sha256:reviewing.storyboard_sha},()=>setStoryboardSelection(null));
+        if(!missingAudio&&!unresolved)return approve();
+        return modal.confirm({
+          title:missingAudio?'Sản xuất khi chưa có track âm thanh?':'Sản xuất khi còn cue âm thanh chưa xử lý?',
+          content:missingAudio?'Clip có thể xuất im lặng. Nếu kịch bản cần tiếng, quay lại kiểm tra kế hoạch âm thanh trước khi chạy.':
+            'Một số tiếng động trong kịch bản chưa có nguồn. Chỉ tiếp tục nếu chấp nhận thiếu các cue này.',
+          okText:'Vẫn sản xuất',cancelText:'Quay lại',onOk:approve,
+        });
+      }}
       onEdit={canEdit?(index,scene)=>setEditor({job:reviewing,index,scene}):null}
       onRewrite={canEdit?(index,scene)=>setEditor({job:reviewing,index,scene,rewrite:true}):null}
       onRegenerate={canEdit&&reviewing.status==='REVIEW'&&reviewing.video_sha?(index,scope)=>modal.confirm({

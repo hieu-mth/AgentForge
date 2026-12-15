@@ -716,7 +716,10 @@ try {
   await storyboardDialog.getByText('Nội dung & phiên bản',{exact:true}).click({trial:true});
   const storyboardHeight=()=>storyboardDialog.locator('.ant-modal-container').evaluate(panel=>panel.offsetHeight);
   const sceneHeight=await storyboardHeight();
-  await storyboardDialog.getByText('Nội dung & phiên bản',{exact:true}).click();
+  await storyboardDialog.getByRole('button',{name:'Kiểm tra âm thanh',exact:true}).click();
+  await storyboardDialog.getByRole('button',{name:'AI lập kế hoạch âm thanh',exact:true}).waitFor();
+  if(!await storyboardDialog.getByRole('button',{name:'AI lập kế hoạch âm thanh',exact:true}).isEnabled())
+    throw new Error('Effects-only audio planning should be available without a voice engine');
   await storyboardDialog.getByText('Ba hành động chính.',{exact:true}).waitFor();
   const sourceHeight=await storyboardHeight();
   const [sourceContent,sourceViewport]=await storyboardDialog.getByRole('region',{name:'Nội dung video và phiên bản'})
@@ -762,6 +765,10 @@ try {
     throw new Error('Storyboard review overflows mobile');
   if(reviewViewport)await settings.setViewportSize(reviewViewport);
   await storyboardDialog.getByRole('button',{name:'Duyệt và bắt đầu sản xuất',exact:true}).click();
+  const silentConfirm=settings.getByRole('dialog',{name:'Sản xuất khi chưa có track âm thanh?',exact:true});
+  await silentConfirm.getByRole('button',{name:'Quay lại',exact:true}).click();
+  await storyboardDialog.getByRole('button',{name:'Duyệt và bắt đầu sản xuất',exact:true}).click();
+  await silentConfirm.getByRole('button',{name:'Vẫn sản xuất',exact:true}).click();
   await storyboardDialog.waitFor({state:'hidden'});
   await draftProgress.getByText('Đang tạo chuyển động cảnh 2/3',{exact:true}).waitFor();
   await draftProgress.getByText('1/3 clip đã xác minh',{exact:true}).waitFor();

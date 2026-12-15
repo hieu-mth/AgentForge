@@ -23,6 +23,16 @@ nhẹ để xem nhịp; chỉ so với một phương án chất lượng cao kh
 đã rõ. Không tự chạy nhiều nhà cung cấp, dùng tài khoản khác hoặc tự fallback.
 Giữ lại cả shot bị loại; tối đa một lượt làm lại được duyệt cho mỗi shot thử.
 
+### Kiểm tra âm thanh trước khi duyệt storyboard
+
+Ghi chú tiếng động trong kịch bản không tạo track âm thanh. Với clip không thoại,
+chọn **Kiểm tra âm thanh → Không lời thoại → AI lập kế hoạch âm thanh**. Đặt
+WAV 16-bit PCM đã có quyền sử dụng vào `workspace/audio-library` để lập cue hiệu
+ứng, môi trường hoặc nhạc; không cần cài giọng đọc chỉ để có tiếng động.
+Kiểm tra cue chưa xử lý trước khi duyệt. Một kế hoạch không có cue không tạo
+track im lặng giả. Sau khi dựng, kiểm tra track thật và nghe các điểm nhấn trên
+timeline; tải SRT riêng nếu cần phụ đề.
+
 ## Cổng 2: tăng độ dài theo từng mức
 
 - Xem clip thử ở tốc độ thường, rồi kiểm tra các điểm cắt. Chỉ đạt khi không có lỗi

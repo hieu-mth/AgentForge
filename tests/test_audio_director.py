@@ -57,16 +57,34 @@ class AudioDirectorTests(unittest.TestCase):
                 {"shot_id": "one", "frames": 48, "description": "Rain", "character_ids": []}]}}
             cue = {"kind": "ambience", "start_frame": 0, "end_frame": 48,
                    "gain_db": -12, "speaker": "", "text": "", "asset": "rain.wav"}
-            plan = audio.propose(job, "windows", "", {}, lambda *args: {"shots": [{
+            plan = audio.propose(job, "none", "", {}, lambda *args: {"shots": [{
                 "shot_id": "one", "cues": [cue, dict(cue, kind="sfx", start_frame=12, end_frame=24)],
                 "unresolved": ""}]})
             job["audio_plan"] = plan
-            with patch.object(audio.ops_control, "require_active"):
+            with (patch.object(audio.ops_control, "require_active"), patch.object(audio, "_speech") as speech):
                 with audio.prepare(job, root, 24) as result:
                     self.assertEqual(result["evidence"]["samples"], 96000)
                     self.assertEqual(len(result["evidence"]["cues"]), 2)
                     with wave.open(str(result["path"]), "rb") as stream:
                         self.assertEqual(stream.getnframes(), 96000)
+                speech.assert_not_called()
             wav.write_bytes(b"changed")
             with self.assertRaisesRegex(ValueError, "asset changed"):
                 audio.validate(job, plan)
+
+    def test_sound_only_rejects_speech_and_empty_plan_does_not_create_silent_track(self):
+        from agentforge.features.film_studio import draft_audio
+        job = {"brief": {"idea": "Noise only"}, "cast": {}, "board": {"scenes": [
+            {"shot_id": "one", "frames": 48, "character_ids": []}]}}
+        speech = {"kind": "narration", "start_frame": 0, "end_frame": 24,
+                  "gain_db": -3, "speaker": "narrator", "text": "Unexpected", "asset": ""}
+        with patch.object(audio, "library", return_value={}):
+            with self.assertRaisesRegex(ValueError, "Speech is not allowed"):
+                audio.propose(job, "none", "", {}, lambda *args: {"shots": [
+                    {"shot_id": "one", "cues": [speech], "unresolved": ""}]})
+            with self.assertRaisesRegex(ValueError, "cannot assign voices"):
+                audio.propose(job, "none", "unexpected", {}, lambda *args: None)
+            job["audio_plan"] = audio.propose(job, "none", "", {}, lambda *args: {"shots": [
+                {"shot_id": "one", "cues": [], "unresolved": "No local sound available"}]})
+        with draft_audio.prepare(job, None, 24) as result:
+            self.assertIsNone(result)
