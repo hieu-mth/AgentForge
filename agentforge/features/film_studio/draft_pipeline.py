@@ -1019,7 +1019,8 @@ def _render(job):
             subtitles = draft_timeline.captions(job["board"]["scenes"], fps)
             receipt = {"production_id": job["id"], "version": job["storyboard_version"],
                        "storyboard_sha": job["approved_storyboard_sha"], "video_sha": digest,
-                       "technical": {"frames_decoded": int(frames[-1]), "fps": fps, "width": width, "height": height},
+                       "technical": {"frames_decoded": int(frames[-1]), "fps": fps, "width": width,
+                                     "height": height, "audio_track_present": bool(audio_evidence)},
                        "visual_qa": "UNVERIFIED", "owner_qa": "PENDING",
                        "subtitle_sha": _sha(subtitles) if subtitles else None,
                        "shots": [{key: scene.get(key) for key in ("shot_id", "frames", "job_id", "asset",
@@ -1043,6 +1044,7 @@ def _render(job):
                 staged.unlink(missing_ok=True)
             job["receipt_sha"] = _sha(record.read_bytes())
             job["subtitle_sha"] = receipt["subtitle_sha"]
+            job["draft_output_audio"] = {"video_sha": digest, "track_present": bool(audio_evidence)}
         return digest
     finally:
         temporary.unlink(missing_ok=True)
@@ -1792,6 +1794,7 @@ def _storyboard_action(job, action, data):
     job.pop("approved_motion", None)
     job.pop("receipt_sha", None)
     job.pop("subtitle_sha", None)
+    job.pop("draft_output_audio", None)
     draft_continuity.clear_stale_boundaries(scenes)
     _stamp_storyboard(job)
     if restore and [scene["frames"] for scene in scenes] != [scene["frames"] for scene in original["scenes"]]:

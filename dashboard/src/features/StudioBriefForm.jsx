@@ -113,7 +113,7 @@ export function StudioBriefForm({hub,pending,waiting,onCharacters,onSubmit,scrip
           rules={[{required:true,type:'integer',...targetBounds}]}>
           <NumberField min={targetBounds?.min} max={targetBounds?.max} precision={0} suffix="giây"/>
         </Form.Item>}
-        {moving?<Form.Item label="Tỷ lệ khung hình"><span>16:9 · Ngang</span></Form.Item>:
+        {moving?<Form.Item label="Tỷ lệ khung hình" extra="Studio dựng chuyển động ngang. Bản xuất 9:16 hiện giữ nguyên khung và thêm viền."><span>16:9 · Ngang</span></Form.Item>:
           <Form.Item name="ratio" label="Tỷ lệ khung hình">
             <Select aria-label="Tỷ lệ khung hình" style={{width:160}} options={['9:16','16:9'].map(value=>({value,label:value}))}/>
           </Form.Item>}
@@ -154,7 +154,7 @@ export function StudioBriefForm({hub,pending,waiting,onCharacters,onSubmit,scrip
             <Select aria-label="Kiểu video" style={{width:220}} options={Object.entries(videoModes).map(([value,label])=>({value,label}))}/>
           </Form.Item>
           {moving&&<Form.Item name="routeStrategy" label="Điều phối sản xuất">
-            <Select aria-label="Điều phối sản xuất" virtual={false} style={{width:260}} options={[{value:'assigned',label:'Theo model đã phân công'},{value:'auto',label:'AI tự chọn model phù hợp'}]}/>
+            <Select aria-label="Điều phối sản xuất" virtual={false} style={{width:260,maxWidth:'100%'}} options={[{value:'assigned',label:'Theo model đã phân công'},{value:'auto',label:'AI tự chọn model phù hợp'}]}/>
           </Form.Item>}
         </Space>
         <p className="env-muted">Model, quyền cloud và giới hạn lượt gọi được quản lý tại AI điều phối. Studio tự tính số giây cloud theo storyboard.</p>

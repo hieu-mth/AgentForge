@@ -794,9 +794,10 @@ try {
   cancelledDraft={...draftFixture,id:'c'.repeat(32),status:'CANCELLED',worker_active:false,board:null,
     brief:{...draftFixture.brief,idea:'Bản nháp đã hủy'}};
   draftFixture={...draftFixture,status:'REVIEW',worker_active:false,error:null,failed_scene:null,
-    created_at:'2026-06-20T03:00:00Z',video_sha:'fixture-video',receipt_sha:'fixture-receipt'};
+    created_at:'2026-06-20T03:00:00Z',video_sha:'fixture-video',receipt_sha:'fixture-receipt',
+    draft_output_audio:{video_sha:'fixture-video',track_present:false},subtitle_sha:'fixture-srt'};
   await settings.locator('.studio-drafts-list').getByRole('button',{name:'Làm mới',exact:false}).click();
-  await settings.locator('.production-header').getByText('Video hoàn chỉnh · chờ duyệt',{exact:true}).waitFor();
+  await settings.locator('.production-header').getByText('Bản dựng · chờ duyệt nội dung',{exact:true}).waitFor();
   await draftProgress.getByText('100%',{exact:true}).waitFor();
   await settings.locator('.draft-row-meta time[datetime="2026-06-20T03:00:00Z"]').waitFor();
   await settings.getByRole('tab',{name:/^Bản nháp đã hủy/}).waitFor({state:'hidden'});
@@ -805,6 +806,10 @@ try {
   const draftPreview=settings.getByRole('dialog',{name:'Ý tưởng mới'});
   await draftPreview.getByRole('button',{name:'Duyệt bản nháp'}).waitFor();
   await draftPreview.getByText('Không phát được MP4').waitFor();
+  await draftPreview.getByText('MP4 không có track âm thanh',{exact:true}).waitFor();
+  await draftPreview.getByRole('link',{name:'Tải phụ đề SRT riêng'}).waitFor();
+  if(await draftPreview.getByRole('button',{name:'Duyệt bản nháp'}).isEnabled())
+    throw new Error('A draft must not be approvable when its MP4 cannot play');
   await settings.keyboard.press('Escape');
   await draftPreview.waitFor({state:'hidden'});
   const authoredParts=['**Cảnh 1 — Phát hiện bướm (0–3 giây)**\nMiu nhìn con bướm.\n',
