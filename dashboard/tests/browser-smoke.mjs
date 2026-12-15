@@ -1280,7 +1280,8 @@ try {
   const characterId='a'.repeat(32);
   const picture=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aL4sAAAAASUVORK5CYII=','base64');
   const prop={id:'b'.repeat(32),name:'Điện thoại fixture',kind:'prop',version:1,archived:0};
-  let characterRows=[prop], analysisCalls=0, characterSaves=0;
+  const archivedProp={...prop,id:'c'.repeat(32),name:'Đạo cụ đã lưu trữ',archived:1};
+  let characterRows=[prop,archivedProp], analysisCalls=0, characterSaves=0;
   await characterPage.route('**/api/session',route=>route.fulfill({json:{csrf:'fixture'}}));
   await characterPage.route('**/api/characters',route=>route.fulfill({json:{characters:characterRows}}));
   await characterPage.route('**/api/characters/analyze',route=>{
@@ -1300,7 +1301,7 @@ try {
       throw new Error('Invalid atomic character save payload');
     characterSaves++;
     const character={...data.character,id:characterId,version:1,archived:0};
-    characterRows=[prop,{...character,reference_pack:{revision:1,roles:['primary','left','sheet'],
+    characterRows=[prop,archivedProp,{...character,reference_pack:{revision:1,roles:['primary','left','sheet'],
       preview_url:'/api/characters/'+characterId+'/references/1/primary'}}];
     return route.fulfill({json:{character}});
   });
@@ -1309,6 +1310,11 @@ try {
   await characterPage.getByRole('button',{name:'Tạo nhân vật',exact:true}).click();
   const characterDialog=characterPage.getByRole('dialog',{name:'Tạo nhân vật'});
   await characterDialog.getByLabel('Tên nhân vật',{exact:true}).fill('Mực fixture');
+  await characterPage.keyboard.press('Escape');
+  await characterDialog.getByText('Bạn có thay đổi chưa lưu.',{exact:true}).waitFor();
+  await characterDialog.getByRole('button',{name:'Tiếp tục chỉnh',exact:true}).click();
+  if(await characterDialog.getByLabel('Tên nhân vật',{exact:true}).inputValue()!=='Mực fixture')
+    throw new Error('Cancelling discard lost unsaved character input');
   await characterDialog.getByRole('combobox',{name:'Loại hồ sơ',exact:true}).click();
   await characterPage.getByText('Động vật',{exact:true}).click();
   await characterDialog.getByText('Quan hệ trong phim',{exact:true}).click();
@@ -1331,6 +1337,14 @@ try {
   await characterPage.getByText('Có bản thiết kế',{exact:true}).waitFor();
   await characterPage.getByText('Điện thoại fixture: Thường giấu đạo cụ',{exact:true}).waitFor();
   if(analysisCalls!==1||characterSaves!==1)throw new Error('Unexpected number of character requests');
+  await characterPage.getByRole('combobox',{name:'Lọc loại hồ sơ',exact:true}).click();
+  await characterPage.locator('.ant-select-dropdown:visible').getByText('Động vật',{exact:true}).click();
+  await characterPage.getByText('Hồ sơ phim · 1',{exact:true}).waitFor();
+  await characterPage.getByRole('button',{name:'Đã lưu trữ (1)',exact:true}).click();
+  await characterPage.getByText('Hồ sơ lưu trữ · 0',{exact:true}).waitFor();
+  await characterPage.getByRole('combobox',{name:'Lọc loại hồ sơ',exact:true}).click();
+  await characterPage.locator('.ant-select-dropdown:visible').getByText('Tất cả loại',{exact:true}).click();
+  await characterPage.getByText('Hồ sơ lưu trữ · 1',{exact:true}).waitFor();
   await characterPage.close();
   console.log('Character Library multi-view import, explicit vision and atomic save UI: PASS');
 } finally {
