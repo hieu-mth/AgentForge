@@ -8,6 +8,7 @@ import {useResource,ResourceStatus} from '../use_resource.jsx';
 import {api,requestError} from '../api.js';
 import {formatMemory,formatVram} from '../environment_format.js';
 import {StudioPreview} from './StudioPreview.jsx';
+import {closeStudioEditor} from './studioDiscard.js';
 import {referenceRoleLabels} from './studioReferences.js';
 import {StoryboardReview} from './StoryboardReview.jsx';
 import {ProductionProgress} from './ProductionProgress.jsx';
@@ -95,6 +96,12 @@ export function StudioDrafts({mutate,onCharacters}) {
   const [starting,setStarting]=useState(false);
   const [error,setError]=useState(null);
   const [editor,setEditor]=useState(null);
+  const [editorDirty,setEditorDirty]=useState(false);
+  function editShot(next){
+    setError(null);
+    setEditorDirty(false);
+    setEditor(next);
+  }
   const [missing,setMissing]=useState([]);
   const [filter,setFilter]=useState('work');
   const [previewId,setPreviewId]=useState(null);
@@ -160,7 +167,7 @@ export function StudioDrafts({mutate,onCharacters}) {
       setError(draftError(failure));
       if(failure.code==='draft_not_found'&&path!=='/start') {
         setMissing(ids=>[...ids,path.split('/')[1]]);
-        setEditor(null);
+        // Keep open input readable so deleted drafts do not also discard the user's text.
         setStoryboardSelection(null);
         setSelectedId(null);
       }
@@ -258,6 +265,13 @@ export function StudioDrafts({mutate,onCharacters}) {
     return run('/'+job.id+'/storyboard-'+action,{sha256:job.storyboard_sha,...fields});
   }
 
+  const editorMissing=editor&&missing.includes(editor.job.id);
+  const initialEditorValues=editor?{
+    ...editor.scene,description:editor.scene.shot_description??editor.scene.description,
+    ...(editor.adding?{motion_prompt:videoModes.still}:{}),
+    ...(editor.scene.reference_image?{reference_override:editor.scene.reference_override??'auto'}:{}),
+  }:null;
+
   return <>
     <div className="studio-workbench">
     <StudioStage job={featured??visibleDrafts[0]} labels={labels}
@@ -344,8 +358,8 @@ export function StudioDrafts({mutate,onCharacters}) {
           okText:'Vẫn sản xuất',cancelText:'Quay lại',onOk:approve,
         });
       }}
-      onEdit={canEdit?(index,scene)=>setEditor({job:reviewing,index,scene}):null}
-      onRewrite={canEdit?(index,scene)=>setEditor({job:reviewing,index,scene,rewrite:true}):null}
+      onEdit={canEdit?(index,scene)=>editShot({job:reviewing,index,scene}):null}
+      onRewrite={canEdit?(index,scene)=>editShot({job:reviewing,index,scene,rewrite:true}):null}
       onRegenerate={canEdit&&reviewing.status==='REVIEW'&&reviewing.video_sha?(index,scope)=>modal.confirm({
         title:'Tạo lại cảnh '+(index+1)+'?',
         content:scope==='motion'?'Giữ ảnh; làm lại chuyển động cảnh này và các cảnh tiếp nối phụ thuộc nếu có. Cần duyệt storyboard mới trước khi chạy.':
@@ -366,7 +380,7 @@ export function StudioDrafts({mutate,onCharacters}) {
       onAudio={canEdit?(engine,voice_name)=>storyboard(reviewing,'audio',{engine,voice_name}):null}
       onMove={canChangeLayout?(index,target)=>storyboard(reviewing,'move',{index,target}):null}
       onRemove={canChangeLayout&&sceneCount>minScenes?index=>storyboard(reviewing,'remove',{index}):null}
-      onAdd={canChangeLayout&&sceneCount<maxScenes?()=>setEditor({job:reviewing,adding:true,index:sceneCount,scene:{}}):null}
+      onAdd={canChangeLayout&&sceneCount<maxScenes?()=>editShot({job:reviewing,adding:true,index:sceneCount,scene:{}}):null}
       onDuration={canChangeLayout&&reviewing.editor_constraints?.duration_editable?seconds=>storyboard(reviewing,'duration',{seconds}):null}
       onVisualReviewBatch={reviewing.status==='REVIEW'&&reviewing.video_sha?()=>modal.confirm({
         title:'Đánh giá các cảnh chưa kiểm tra?',content:'Tối đa 8 lượt AI. Nếu dùng cloud, frame mẫu sẽ được gửi đến provider đã chọn và tính vào ngân sách.',
@@ -462,13 +476,18 @@ export function StudioDrafts({mutate,onCharacters}) {
       </Space>}
     </Modal>}
     {editor&&<Modal open title={(editor.rewrite?'AI viết lại cảnh ':editor.adding?'Thêm cảnh ':'Sửa cảnh ')+(editor.index+1)} footer={null}
-      onCancel={()=>setEditor(null)}>
-      {error&&<Alert showIcon type="error" message={error}/>}
+      maskClosable={false} closable={!pending} keyboard={!pending}
+      onCancel={()=>closeStudioEditor(modal,{dirty:editorDirty,busy:busy.current,onClose:()=>setEditor(null)})}>
+      {error&&<Alert showIcon type="error" message={error}
+        description={editorMissing?'Bạn vẫn có thể sao chép nội dung vừa nhập trước khi đóng.':undefined}/>}
       {!editor.adding&&editor.job.status==='FAILED'&&<Alert type="info" showIcon
         message="Sửa riêng shot này"
         description="Chỉ sửa prompt chuyển động nếu ảnh nguồn đã phù hợp. Thay prompt ảnh hoặc ghi chú hình ảnh sẽ yêu cầu tạo lại ảnh. Clip độc lập đã xác minh được giữ; clip tiếp nối phụ thuộc có thể cần tạo lại. Cần duyệt phiên bản mới trước khi sản xuất."/>}
-      <Form layout="vertical" initialValues={{...editor.scene,description:editor.scene.shot_description??editor.scene.description,
-        ...(editor.scene.reference_image?{reference_override:editor.scene.reference_override??'auto'}:{})}} onFinish={values=>
+      <Form layout="vertical" initialValues={initialEditorValues}
+        disabled={pending}
+        onValuesChange={(_,values)=>setEditorDirty(Object.keys(values).some(key=>
+          (values[key]??'')!==(initialEditorValues[key]??'')))}
+        onFinish={values=>!editorMissing&&
         run('/'+editor.job.id+'/storyboard-'+(editor.rewrite?'rewrite':editor.adding?'add':'edit'),
           {...values,...(values.reference_override==='auto'?{reference_override:null}:{}),
             index:editor.index,sha256:editor.job.storyboard_sha},()=>setEditor(null))}>
@@ -483,14 +502,14 @@ export function StudioDrafts({mutate,onCharacters}) {
         </Form.Item>
         {!editor.adding&&editor.job.character_reference?.mode==='angle'&&editor.scene.reference_image&&
           <Form.Item name="reference_override" label="Ảnh tham chiếu cho shot">
-            <select aria-label="Ảnh tham chiếu cho shot" className="storyboard-reference-select">
+            <select aria-label="Ảnh tham chiếu cho shot" className="storyboard-reference-select" disabled={pending}>
               <option value="auto">Tự chọn theo góc máy</option>
               {editor.job.character_reference.images.map(item=>
                 <option key={item.role} value={item.role}>{referenceRoleLabels[item.role]}</option>)}
             </select>
           </Form.Item>}
         <Form.Item name="motion_prompt" label="Prompt chuyển động" rules={[{required:true,whitespace:true}]}
-          hidden={editor.job.brief.mode!=='motion'} initialValue={editor.adding?videoModes.still:undefined}>
+          hidden={editor.job.brief.mode!=='motion'}>
           <Input.TextArea maxLength={600}/>
         </Form.Item>
         <>
@@ -508,7 +527,7 @@ export function StudioDrafts({mutate,onCharacters}) {
           </Form.Item>
         </>
         </>}
-        <Button type="primary" htmlType="submit" loading={pending}>Lưu cảnh</Button>
+        <Button type="primary" htmlType="submit" loading={pending} disabled={Boolean(editorMissing)}>Lưu cảnh</Button>
       </Form>
     </Modal>}
   </>;

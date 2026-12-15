@@ -694,6 +694,12 @@ try {
   const shotReferenceSelect=angleEditor.getByRole('combobox',{name:'Ảnh tham chiếu cho shot',exact:true});
   await shotReferenceSelect.selectOption({label:'Nghiêng trái'});
   await angleEditor.getByRole('textbox',{name:'Dấu hiệu kiểm cảnh',exact:true}).fill(actionCheck);
+  await settings.keyboard.press('Escape');
+  const discardShot=settings.getByRole('dialog',{name:'Bỏ thay đổi chưa lưu?',exact:true});
+  await discardShot.getByRole('button',{name:'Tiếp tục chỉnh sửa',exact:true}).click();
+  await discardShot.waitFor({state:'hidden'});
+  if(await angleEditor.getByRole('textbox',{name:'Dấu hiệu kiểm cảnh',exact:true}).inputValue()!==actionCheck)
+    throw new Error('Continuing editing lost the unsaved shot text');
   await angleEditor.getByRole('button',{name:'Lưu cảnh',exact:true}).click();
   await angleEditor.waitFor({state:'hidden'});
   await storyboardDialog.getByText('Đã chọn thủ công',{exact:true}).waitFor();
@@ -704,6 +710,12 @@ try {
   const setMap=settings.getByRole('dialog',{name:'Sơ đồ bối cảnh',exact:true});
   await setMap.getByRole('textbox',{name:'Giữa · Giữa',exact:true}).fill('Chân ghế');
   await setMap.getByRole('textbox',{name:'Gần · Phải',exact:true}).fill('Điện thoại xanh');
+  await setMap.locator('.ant-modal-footer').getByRole('button',{name:'Đóng',exact:true}).click();
+  const discardMap=settings.getByRole('dialog',{name:'Bỏ thay đổi chưa lưu?',exact:true});
+  await discardMap.getByRole('button',{name:'Tiếp tục chỉnh sửa',exact:true}).click();
+  await discardMap.waitFor({state:'hidden'});
+  if(await setMap.getByRole('textbox',{name:'Gần · Phải',exact:true}).inputValue()!=='Điện thoại xanh')
+    throw new Error('Continuing editing lost the unsaved blocking map');
   if(await setMap.evaluate(node=>node.scrollWidth>node.clientWidth+1))
     throw new Error('Set map overflows mobile');
   await setMap.getByRole('button',{name:'Lưu cho shot đã chọn',exact:true}).click();
@@ -795,6 +807,12 @@ try {
   if(await shotEditor.getByLabel('Prompt chuyển động',{exact:true}).inputValue()!=='Cat sits calmly')
     throw new Error('Failed shot editor did not receive the selected motion prompt');
   await settings.keyboard.press('Escape');
+  await shotEditor.waitFor({state:'hidden'});
+  await failedStoryboard.getByRole('button',{name:'Sửa cảnh',exact:true}).click();
+  await shotEditor.getByLabel('Prompt chuyển động',{exact:true}).fill('Change that should be discarded');
+  await settings.keyboard.press('Escape');
+  await settings.getByRole('dialog',{name:'Bỏ thay đổi chưa lưu?',exact:true})
+    .getByRole('button',{name:'Bỏ thay đổi',exact:true}).click();
   await shotEditor.waitFor({state:'hidden'});
   await settings.keyboard.press('Escape');
   await failedStoryboard.waitFor({state:'hidden'});
