@@ -456,7 +456,7 @@ export function StudioDrafts({mutate,onCharacters}) {
         </Form.Item>
         {!editor.adding&&editor.job.character_reference?.mode==='angle'&&editor.scene.reference_image&&
           <Form.Item name="reference_override" label="Ảnh tham chiếu cho shot">
-            <Select aria-label="Ảnh tham chiếu cho shot" virtual={false} options={[
+            <Select aria-label="Ảnh tham chiếu cho shot" getPopupContainer={trigger=>trigger.parentElement} virtual={false} options={[
               {value:'auto',label:'Tự chọn theo góc máy'},
               ...editor.job.character_reference.images.map(item=>({value:item.role,label:referenceRoleLabels[item.role]})),
             ]}/>

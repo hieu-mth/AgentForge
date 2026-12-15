@@ -40,7 +40,7 @@ export function StudioBlockingEditor({scene,options,busy,error,onClose,onSave}){
     <p className="env-muted">Giữ nguyên hướng quy chiếu dù máy quay đổi góc. Đây là chỉ dẫn cho model, không khóa vật thể bằng phần mềm 3D.</p>
     <BlockingGrid cells={cells} onChange={(key,value)=>setCells(old=>({...old,[key]:value}))}/>
     <p><label htmlFor="studio-blocking-shots">Áp dụng cùng sơ đồ cho các shot</label></p>
-    <Select id="studio-blocking-shots" style={{width:'100%'}} mode="multiple" value={ids} options={options} onChange={setIds}/>
+    <Select id="studio-blocking-shots" getPopupContainer={trigger=>trigger.parentElement} style={{width:'100%'}} mode="multiple" value={ids} options={options} onChange={setIds}/>
     <p className="env-muted">Chỉ thay sơ đồ ở các shot đã chọn. Shot thay đổi và clip nối tiếp phụ thuộc sẽ cần duyệt lại.</p>
     {warning&&<Alert showIcon type="warning" message={warning}/>}
     {error&&<Alert showIcon type="error" message={error}/>}
