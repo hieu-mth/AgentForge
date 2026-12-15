@@ -388,6 +388,7 @@ export function StudioDrafts({mutate,onCharacters}) {
         title:'AI lập kế hoạch âm thanh?',content:'Model storyboard lập các cue. Nếu chọn speech cloud, khi sản xuất lời thoại sẽ gửi đến endpoint đã gán và tính vào ngân sách production. Nhạc/hiệu ứng ưu tiên WAV local; nếu bật sinh cloud, prompt âm thanh sẽ được gửi đến model đã gán và có thể tính phí.',
         okText:'Lập kế hoạch',cancelText:'Hủy',onOk:()=>storyboard(reviewing,'audio-direct',{engine,voice_name,voices,generate_audio}),
       }):null}
+      onLocalEffect={canEdit?(index,asset,start_frame)=>storyboard(reviewing,'audio-local',{index,asset,start_frame}):null}
       onAudio={canEdit?(engine,voice_name)=>storyboard(reviewing,'audio',{engine,voice_name}):null}
       onMove={canChangeLayout?(index,target)=>storyboard(reviewing,'move',{index,target}):null}
       onRemove={canChangeLayout&&sceneCount>minScenes?index=>storyboard(reviewing,'remove',{index}):null}

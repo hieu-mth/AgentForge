@@ -189,6 +189,36 @@ def propose(job, engine, voice_name, voices, infer, *, generate=False):
     return {**config, "format": "directed.v1", "cues": cues, "unresolved": unresolved}
 
 
+def attach_local_effect(job, scene, asset, start_frame):
+    """Pin an Owner-selected WAV without asking any model."""
+    from agentforge.features.film_studio import draft_audio, draft_timeline
+
+    path = _asset_path(asset)
+    if (WORKSPACE_DIR / "audio-library" / asset).is_symlink():
+        raise ValueError("Không dùng tệp WAV liên kết.")
+    try:
+        seconds = draft_audio._pcm_duration(path)
+    except (ValueError, OSError) as error:
+        raise ValueError("Không đọc được WAV PCM trong workspace/audio-library.") from error
+    if type(start_frame) is not int or not 0 <= start_frame < scene["frames"]:
+        raise ValueError("Frame bắt đầu nằm ngoài cảnh.")
+    fps = draft_timeline.job_fps(job)
+    config = {"engine": "none", "voice_name": "", "voices": {}}
+    old = job.get("audio_plan")
+    if old and (old.get("format") != "directed.v1" or old.get("engine") != "none"
+                or old.get("generated_profiles")):
+        raise ValueError("Bản này đã có kế hoạch thoại hoặc audio cloud. Không tự thay thế.")
+    row = {"kind": "sfx", "start_frame": start_frame,
+           "end_frame": min(scene["frames"], start_frame + max(1, round(seconds * fps))),
+           "gain_db": -6, "speaker": "", "text": "", "asset": asset}
+    cue = _cue(row, scene, config, {asset: {"sha256": _hash(path)}})
+    cues = (old or {}).get("cues", [])
+    if cue not in cues:
+        cues = [*cues, cue]
+    plan = {**config, "format": "directed.v1", "cues": cues, "unresolved": (old or {}).get("unresolved", [])}
+    return validate(job, plan)
+
+
 def validate(job, audio):
     if audio.get("format") != "directed.v1":
         raise ValueError("Invalid directed audio format")

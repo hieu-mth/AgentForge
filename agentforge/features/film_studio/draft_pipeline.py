@@ -1673,6 +1673,13 @@ def _storyboard_action(job, action, data):
                 scene["continuity_plan"] = entry
                 scene.update(image_key=uuid4().hex, asset=None, job_id=None, attempts=0)
                 draft_continuity.clear_motion(scene)
+    elif action == "storyboard-audio-local":
+        from agentforge.features.film_studio import audio_director
+
+        audio = audio_director.attach_local_effect(job, scenes[index], data["asset"], data["start_frame"])
+        if audio == job.get("audio_plan"):
+            return job
+        job["audio_plan"] = audio
     elif action == "storyboard-audio-direct":
         from agentforge.features.film_studio import audio_director
         _, bindings, _ = _studio_bindings(job)
@@ -1816,7 +1823,7 @@ def _storyboard_action(job, action, data):
     if restore and [scene["frames"] for scene in scenes] != [scene["frames"] for scene in original["scenes"]]:
         raise ValueError("Timeline cũ không khớp. Không thay đổi phiên bản hoặc clip nguồn.")
     draft_continuity.invalidate_dependencies(scenes, original["scenes"], checkpoints)
-    if action in {"storyboard-audio", "storyboard-audio-direct"} and job["storyboard_history"][-1]["status"] == "REVIEW":
+    if action in {"storyboard-audio", "storyboard-audio-direct", "storyboard-audio-local"} and job["storyboard_history"][-1]["status"] == "REVIEW":
         # Audio repair must not silently turn a complete edit into a new image
         # or video generation. Keep the prior render available if a pin drifts.
         for scene, old, previous in zip(scenes, checkpoints, original["scenes"], strict=True):

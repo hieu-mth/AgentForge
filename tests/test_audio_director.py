@@ -88,3 +88,54 @@ class AudioDirectorTests(unittest.TestCase):
                 {"shot_id": "one", "cues": [], "unresolved": "No local sound available"}]})
         with draft_audio.prepare(job, None, 24) as result:
             self.assertIsNone(result)
+
+    def test_manual_wav_api_pins_frame_and_renders_without_models(self):
+        from agentforge.features.film_studio import draft_pipeline as draft
+        from tests.owner_http_fixture import OwnerHttpFixture
+
+        http = OwnerHttpFixture()
+        http.setUp()
+        self.addCleanup(http.doCleanups)
+        http.login()
+        root = http.root
+        library = root / "audio-library"
+        library.mkdir()
+        wav = library / "snack.wav"
+        with wave.open(str(wav), "wb") as stream:
+            stream.setnchannels(1)
+            stream.setsampwidth(2)
+            stream.setframerate(16000)
+            stream.writeframes((b"\x10\x27\xf0\xd8") * 4000)
+        job = {"id": "a"*32, "status": "STORYBOARD_REVIEW", "storyboard_version": 1,
+               "deferred_media_binding": True, "video_sha": None,
+               "brief": {"idea": "Cat reacts", "seconds": 6, "scene_count": 2, "ratio": "16:9"},
+               "cast": {}, "board": {"title": "Cat", "continuity": "Indoor",
+               "scenes": [{"description": name, "image_prompt": name, "character_ids": []}
+                          for name in ("Bag", "Cat")]}}
+        route = "/api/film/drafts/" + job["id"] + "/storyboard-audio-local"
+        with (patch.object(audio, "WORKSPACE_DIR", root), patch.object(draft, "DB", root/"drafts.sqlite"),
+              patch.object(draft, "_ask") as ai, patch.object(audio, "_speech") as speech,
+              patch.object(audio, "_generate") as generate,
+              patch.object(audio.ops_control, "require_active")):
+            draft._stamp_storyboard(job)
+            draft._save(job)
+            request = {"sha256": job["storyboard_sha"], "index": 0, "asset": "snack.wav", "start_frame": 12}
+            for invalid in ({"asset": "../snack.wav"}, {"start_frame": 1000}):
+                self.assertEqual(http.req("POST", route, {**request, **invalid})[0], 400)
+                self.assertEqual(draft._read(job["id"]), job)
+            status, revised, _ = http.req("POST", route, request)
+            self.assertEqual(status, 200, revised)
+            self.assertEqual(revised["status"], "STORYBOARD_REVIEW")
+            plan = revised["audio_plan"]
+            cue, = plan["cues"]
+            self.assertEqual((cue["start_frame"], cue["end_frame"], cue["gain_db"]), (12, 24, -6))
+            self.assertEqual(cue["asset_sha256"], audio._hash(wav))
+            with audio.prepare(revised, root, 24) as rendered:
+                with wave.open(str(rendered["path"]), "rb") as stream:
+                    self.assertEqual(stream.getnframes(), 288000)
+                    self.assertFalse(any(stream.readframes(23000)))
+                    stream.setpos(25000)
+                    self.assertTrue(any(stream.readframes(5000)))
+            ai.assert_not_called()
+            speech.assert_not_called()
+            generate.assert_not_called()
