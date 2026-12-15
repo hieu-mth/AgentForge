@@ -19,9 +19,9 @@ export function StudioStage({job,labels,onWrite,onStoryboard,onVideo}) {
         <p className="studio-stage-hint">{job?.video_sha?'Xem lại bản dựng trước khi duyệt.':
           job?.board?'Mở các cảnh để xem góc máy và chỉnh storyboard.':
           'Viết ý tưởng, chọn nhân vật và duyệt từng cảnh trước khi tạo video.'}</p>
-        {job?.video_sha?<Button type="primary" icon={<PlayCircleOutlined/>} onClick={()=>onVideo(job)}>Mở bản dựng</Button>:
-          job?.board?<Button type="primary" icon={<FileTextOutlined/>} onClick={()=>onStoryboard(job)}>Mở storyboard</Button>:
-          <Button type="primary" icon={<ArrowRightOutlined/>} iconPlacement="end" onClick={onWrite}>
+        {job?.video_sha?<Button type="primary" aria-label="Mở bản dựng" icon={<PlayCircleOutlined aria-hidden="true"/>} onClick={()=>onVideo(job)}>Mở bản dựng</Button>:
+          job?.board?<Button type="primary" aria-label="Mở storyboard" icon={<FileTextOutlined aria-hidden="true"/>} onClick={()=>onStoryboard(job)}>Mở storyboard</Button>:
+          <Button type="primary" icon={<ArrowRightOutlined aria-hidden="true"/>} iconPlacement="end" onClick={onWrite}>
             {job?'Về ô kịch bản':'Viết kịch bản'}
           </Button>}
       </div>
