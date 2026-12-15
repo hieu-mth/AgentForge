@@ -1535,7 +1535,18 @@ class DraftTests(unittest.TestCase):
             result = draft._read(self.ident)
             self.assertEqual(result["status"], "REVIEW")
             self.assertEqual(calls[-3:], ["image", "motion", "render"])
-            self.assertEqual(client.req("GET", f"/api/film/drafts/{self.ident}/captions")[0], 200)
+            path = f"/api/film/drafts/{self.ident}/captions"
+            status, srt, headers = client.req("GET", path)
+            self.assertEqual(status, 200)
+            self.assertIn("00:00:00,000 --> 00:00:02,000", srt)
+            self.assertIn("attachment", headers["Content-Disposition"])
+            vtt_base = f"/api/film/drafts/{self.ident}/caption-preview-"
+            vtt_path = vtt_base + result["subtitle_sha"]
+            self.assertEqual(client.req("GET", vtt_path, cookie=False)[0], 401)
+            self.assertEqual(client.req("GET", vtt_base + "f"*64)[0], 404)
+            status, vtt, headers = client.req("GET", vtt_path)
+            self.assertEqual((status, headers["Content-Type"]), (200, "text/vtt; charset=utf-8"))
+            self.assertEqual(vtt, "WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nMiu nhìn ra cửa sổ.\n\n")
             current_video = draft.video_path(result)
             self.assertTrue(current_video.with_name("draft-v01.mp4").is_file())
             with current_video.open("rb") as stream:
@@ -1576,6 +1587,12 @@ class DraftTests(unittest.TestCase):
             current_video.with_suffix(".receipt.json").write_text("{}")
             with current_video.open("rb") as stream, self.assertRaisesRegex(ValueError, "receipt hash"):
                 draft.verify_video(result, stream)
+
+    def test_preview_captions_treat_user_markup_and_newlines_as_text(self):
+        scenes = [{"frames": 15}, {"frames": 9, "caption": "Bắp <b> & >\n\n00:00:01.000 --> 00:00:02.000"}]
+        vtt = draft.draft_timeline.caption_preview(scenes).decode("utf-8")
+        self.assertEqual(vtt, "WEBVTT\n\n00:00:00.625 --> 00:00:01.000\n"
+                         "Bắp &lt;b&gt; &amp; &gt;  00:00:01.000 --&gt; 00:00:02.000\n\n")
 
     def test_motion_timeline_is_exact_without_extending_ltx_output(self):
         for seconds, minimum, maximum in ((4, 2, 2), (6, 3, 3), (15, 8, 9)):
