@@ -1816,6 +1816,13 @@ def _storyboard_action(job, action, data):
     if restore and [scene["frames"] for scene in scenes] != [scene["frames"] for scene in original["scenes"]]:
         raise ValueError("Timeline cũ không khớp. Không thay đổi phiên bản hoặc clip nguồn.")
     draft_continuity.invalidate_dependencies(scenes, original["scenes"], checkpoints)
+    if action in {"storyboard-audio", "storyboard-audio-direct"} and job["storyboard_history"][-1]["status"] == "REVIEW":
+        # Audio repair must not silently turn a complete edit into a new image
+        # or video generation. Keep the prior render available if a pin drifts.
+        for scene, old, previous in zip(scenes, checkpoints, original["scenes"], strict=True):
+            if (scene["frames"] != previous["frames"]
+                    or any(scene.get(field) != value for field, value in old.items())):
+                raise ValueError("Không thể chỉ sửa âm thanh vì ảnh, clip hoặc timeline đã thay đổi.")
     if restore and any(scene.get("motion_sha") != old["motion_sha"] for scene, old in zip(scenes, checkpoints)):
         raise ValueError("Checkpoint clip nguồn không khớp. Không tạo lại media khi khôi phục.")
     _refresh_cloud_budget(job)

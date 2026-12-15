@@ -1540,6 +1540,39 @@ class DraftTests(unittest.TestCase):
             self.assertTrue(current_video.with_name("draft-v01.mp4").is_file())
             with current_video.open("rb") as stream:
                 draft.verify_video(result, stream)
+            audio_action = approval.replace("storyboard-approve", "storyboard-audio")
+            audio_fields = {"sha256": result["storyboard_sha"], "engine": "windows", "voice_name": ""}
+            stamp = draft._stamp_storyboard
+
+            def simulate_drift(job):
+                stamp(job)
+                job["board"]["scenes"][0]["frames"] += 1
+
+            with patch.object(draft, "_stamp_storyboard", side_effect=simulate_drift):
+                status, err, _ = client.req("POST", audio_action, audio_fields)
+                self.assertEqual(status, 400, err)
+                self.assertIn("Không thể chỉ sửa âm thanh", err["message"])
+                self.assertEqual(draft._read(self.ident), result)
+
+            snapshot = [(s["asset"], s["motion_job"], s["motion_sha"], s["frames"])
+                        for s in result["board"]["scenes"]]
+            status, audio_revision, _ = client.req("POST", audio_action, audio_fields)
+            self.assertEqual((status, audio_revision["status"]), (200, "STORYBOARD_REVIEW"))
+            self.assertEqual(audio_revision["storyboard_version"], 3)
+            self.assertIsNone(audio_revision["video_sha"])
+            self.assertEqual(client.req("POST", approval, {"sha256": audio_revision["storyboard_sha"]})[0], 200)
+            calls_before = len(calls)
+            audio_input = self.root / "fixture.wav"
+            with patch.object(draft.draft_audio, "prepare", return_value=nullcontext({
+                    "path": audio_input, "evidence": {"mode": "FIXTURE"}})):
+                draft._work(draft._read(self.ident), nullcontext())
+            remixed = draft._read(self.ident)
+            self.assertEqual(remixed["status"], "REVIEW", remixed.get("error"))
+            self.assertEqual(calls[calls_before:], ["render"])
+            self.assertEqual(snapshot, [(s["asset"], s["motion_job"], s["motion_sha"], s["frames"])
+                                        for s in remixed["board"]["scenes"]])
+            self.assertTrue(remixed["draft_output_audio"]["track_present"])
+            self.assertTrue(current_video.is_file())
             current_video.with_suffix(".receipt.json").write_text("{}")
             with current_video.open("rb") as stream, self.assertRaisesRegex(ValueError, "receipt hash"):
                 draft.verify_video(result, stream)
