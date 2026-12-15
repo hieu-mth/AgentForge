@@ -842,6 +842,7 @@ try {
   cancelledDraft={...draftFixture,id:'c'.repeat(32),status:'CANCELLED',worker_active:false,board:null,
     brief:{...draftFixture.brief,idea:'Bản nháp đã hủy'}};
   draftFixture={...draftFixture,status:'REVIEW',worker_active:false,error:null,failed_scene:null,
+    board:{...draftFixture.board,scenes:draftFixture.board.scenes.map(shot=>({...shot,frames:48}))},
     brief:{...draftFixture.brief,ratio:'16:9'},created_at:'2026-06-20T03:00:00Z',video_sha:'fixture-video',receipt_sha:'fixture-receipt',
     draft_output_audio:{video_sha:'fixture-video',track_present:false},subtitle_sha:'fixture-srt'};
   await settings.locator('.studio-drafts-list').getByRole('button',{name:'Làm mới',exact:false}).click();
@@ -880,6 +881,25 @@ try {
   await draftPreview.getByRole('button',{name:'Chỉnh âm thanh',exact:true}).click();
   await draftPreview.getByText('Chỉnh tiếng từ bản dựng hiện tại',{exact:true}).waitFor();
   await draftPreview.getByRole('button',{name:'AI lập kế hoạch âm thanh',exact:true}).waitFor();
+  let localCuePosts=0;
+  await settings.route('**/api/film/drafts/*/storyboard-audio-local',route=>{
+    const data=route.request().postDataJSON();
+    if(data.asset!=='snack.wav'||data.index!==0||data.start_frame!==0||data.sha256!==draftFixture.storyboard_sha)
+      throw new Error('Local WAV editor must post only the confirmed file, shot and frame to the reviewed storyboard');
+    localCuePosts++;
+    return route.fulfill({json:draftFixture});
+  });
+  await draftPreview.getByText('Thêm hiệu ứng WAV không dùng AI',{exact:true}).click();
+  await draftPreview.getByRole('textbox',{name:'Tên tệp WAV',exact:true}).fill('snack.wav');
+  const waveformSave=draftPreview.getByRole('button',{name:'Thêm hiệu ứng WAV',exact:true});
+  if(await waveformSave.isEnabled()){
+    await Promise.all([settings.waitForResponse(response=>response.url().endsWith('/storyboard-audio-local')),
+      waveformSave.click()]);
+  }else{
+    throw new Error('A valid WAV and shot with frames should enable attaching a local cue');
+  }
+  if(localCuePosts!==1)throw new Error('Expected one explicit local cue request');
+
   if(await draftPreview.locator('video[aria-label="Xem bản nháp MP4"]').count())
     throw new Error('Remix shortcut should replace the preview with the audio form, not stack dialogs');
   await draftPreview.locator('.ant-modal-close').click();

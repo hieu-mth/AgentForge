@@ -23,6 +23,7 @@ def handle(server, path, request, session=None):
             "storyboard-restore-edit": {"sha256"},
             "storyboard-duration": {"sha256", "seconds"},
             "storyboard-audio": {"sha256", "engine", "voice_name"},
+            "storyboard-audio-local": {"sha256", "index", "asset", "start_frame"},
             "storyboard-audio-direct": {"sha256", "engine", "voice_name", "voices"},
             "storyboard-continuity": {"sha256"},
             "storyboard-blocking": {"sha256", "shot_ids", "cells"},

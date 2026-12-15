@@ -20,11 +20,14 @@ function ShotImage({src,alt,width}){
   return <Image loading="lazy" alt={alt} width={width} src={url} onError={()=>setFailed(true)}/>;
 }
 
-export function StoryboardReview({job,initialShot=null,initialView='scenes',modelRoutes,busy,error,onClose,onApprove,onEdit,onRewrite,onAdd,onMove,onRemove,onPreview,onDuration,onRegenerate,onVisualReview,onVisualReviewBatch,onQualityRepair,onRestoreEdit,onAudio,onContinuity,onAudioDirect,onBlocking}){
+export function StoryboardReview({job,initialShot=null,initialView='scenes',modelRoutes,busy,error,onClose,onApprove,onEdit,onRewrite,onAdd,onMove,onRemove,onPreview,onDuration,onRegenerate,onVisualReview,onVisualReviewBatch,onQualityRepair,onRestoreEdit,onAudio,onLocalEffect,onContinuity,onAudioDirect,onBlocking}){
   const [shot,setShot]=useState(initialShot);
   const [seconds,setSeconds]=useState(null);
   const [view,setView]=useState(initialView);
   const [blocking,setBlocking]=useState(null);
+  const [localShot,setLocalShot]=useState(null);
+  const [localAsset,setLocalAsset]=useState('');
+  const [localStart,setLocalStart]=useState(0);
   const [engine,setEngine]=useState(job.audio_plan?.engine??'none');
   const [voice,setVoice]=useState(job.audio_plan?.voice_name??'');
   const [voices,setVoices]=useState(job.audio_plan?.voices??{});
@@ -129,6 +132,21 @@ export function StoryboardReview({job,initialShot=null,initialView='scenes',mode
           {cue.voice?' · '+cue.voice:''}{cue.generate_route?' · sinh cloud':''}</p>)}
         {job.audio_plan.unresolved.map((item,i)=><Alert key={i} type="warning" showIcon message={item.detail}/>)}
       </div>}
+      {onLocalEffect&&<details className="storyboard-context">
+        <summary>Thêm hiệu ứng WAV không dùng AI</summary>
+        <p>Đặt WAV PCM có quyền sử dụng trong <code>workspace/audio-library</code>. Nhập tên tệp, chọn shot và frame bắt đầu (0 là đầu shot). Hiệu ứng dừng ở cuối shot. Lưu chỉ tạo kế hoạch; chưa dựng hay gửi tệp đi.</p>
+        <Space wrap>
+          <Select aria-label="Shot nhận WAV" value={localShot??index} onChange={value=>{setLocalShot(value);setLocalStart(0);}}
+            options={scenes.map((_,i)=>({label:'Shot '+(i+1),value:i}))}/>
+          <Input aria-label="Tên tệp WAV" value={localAsset} maxLength={84} placeholder="tieng-goi-snack.wav"
+            onChange={event=>setLocalAsset(event.target.value)}/>
+          <NumberField aria-label="Frame bắt đầu WAV" min={0} max={Math.max(0,(scenes[localShot??index]?.frames??1)-1)}
+            precision={0} value={localStart} onChange={setLocalStart} suffix="frame"/>
+          <Button disabled={busy||!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}\.wav$/i.test(localAsset.trim())||
+              !Number.isInteger(localStart)||localStart<0||localStart>=(scenes[localShot??index]?.frames??0)}
+            onClick={()=>onLocalEffect(localShot??index,localAsset.trim(),localStart)}>Thêm hiệu ứng WAV</Button>
+        </Space>
+      </details>}
       {onAudio&&<div className="storyboard-context">
         {job.status==='REVIEW'&&<Alert showIcon type="info"
           message="Chỉnh tiếng từ bản dựng hiện tại"
