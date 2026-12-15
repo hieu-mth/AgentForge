@@ -974,6 +974,28 @@ class DraftTests(unittest.TestCase):
         self.assertEqual(scene["actions"], ["Mèo nằm bên cửa sổ.", "Bướm bay qua trước mặt mèo."])
         self.assertEqual(scene["constraints"], ["Ánh nắng buổi sáng chiếu nhẹ vào căn phòng."])
 
+    def test_editorial_black_cut_does_not_become_a_real_action(self):
+        source = ("Cảnh 3 (12–18 giây): Bắp nhìn vào màn hình đen, rồi quay đầu. "
+                  "Đèn trong phòng tắt. Điện thoại hiện chữ MỞ. Sau đó cắt sang màn đen.\n"
+                  "Fade to black.\nMèo: Cut to black.")
+        parsed = script_analysis.scene_beats(source, last=True)
+        self.assertEqual(parsed["actions"], [
+            "Bắp nhìn vào màn hình đen", "quay đầu.", "Đèn trong phòng tắt.",
+            "Điện thoại hiện chữ MỞ.", "Mèo: Cut to black.",
+        ])
+        self.assertIn("cắt sang màn đen", source)
+
+    def test_storyboard_writing_keeps_editorial_effects_out_of_visual_prompts(self):
+        source = "Bắp nghe tiếng gói snack. Cắt sang đen."
+        with (patch.object(draft, "_activity"),
+              patch.object(draft, "_measured", return_value=nullcontext()),
+              patch.object(draft, "_ask") as ask):
+            draft._script_scene({"brief": self.brief}, {}, None, source, "", 0)
+        instruction, context = ask.call_args.args[1:3]
+        self.assertEqual(context["source"], source)
+        for cue in ("subtitles", "cut to black", "phone displays", "real changes in lighting"):
+            self.assertIn(cue, instruction)
+
     def test_creative_production_review_edit_and_dispatch_use_persisted_segment_plan(self):
         profile = self.motion_profile()
         bindings = {"general.text": {}, "film.storyboard": {}, "image.generate": {}, "film.motion": profile}

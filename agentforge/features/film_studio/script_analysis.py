@@ -68,6 +68,13 @@ _SCRIPT_CLAUSE = re.compile(
     rf"{_SCENE_CONSTRAINT.pattern}))", re.I)
 
 
+# Recognize only standalone editorial cuts, not black props, light changes or dialogue.
+_EDITORIAL_BLACK = re.compile(
+    r"(?:(?:sau đó|rồi|tiếp đó|then)\s+)?"
+    r"(?:cut to black|fade to black|(?:cắt(?:\s+(?:sang|về))?|chuyển sang|mờ dần về)"
+    r"\s+(?:màn hình|màn) đen)[.!…]*", re.I)
+
+
 def scene_beats(source, *, last):
     heading, _, body = source.strip().partition("\n")
     timing = SCENE_TIME.search(heading)
@@ -90,7 +97,10 @@ def scene_beats(source, *, last):
             elif _GLOBAL_CONSTRAINT.match(part):
                 (global_constraints if last else constraints).append(part)
             else:
-                actions.extend(beat.strip(" ,;") for beat in _SEQUENCE.split(part) if beat.strip(" ,;"))
+                for beat in _SEQUENCE.split(part):
+                    beat = beat.strip(" ,;")
+                    if beat and not _EDITORIAL_BLACK.fullmatch(beat):
+                        actions.append(beat)
     return {"actions": actions, "camera": camera, "constraints": constraints,
             "global_constraints": global_constraints}
 
