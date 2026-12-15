@@ -36,12 +36,16 @@ def dispatch(self, route):
         if parts[5] == "receipt":
             return self._reply(200, draft_pipeline.verified_receipt(job), mime="application/json",
                                headers=(("Content-Disposition", 'attachment; filename="draft.receipt.json"'),))
-        if parts[5] == "captions" and job.get("subtitle_sha"):
+        subtitle_sha = job.get("subtitle_sha")
+        if subtitle_sha and parts[5] in {"captions", "caption-preview-" + subtitle_sha}:
             from agentforge.features.film_studio import draft_timeline
             draft_pipeline.verified_receipt(job)
-            captions = draft_timeline.captions(job["board"]["scenes"], draft_timeline.job_fps(job))
+            scenes, fps = job["board"]["scenes"], draft_timeline.job_fps(job)
+            captions = draft_timeline.captions(scenes, fps)
             if draft_pipeline._sha(captions) != job["subtitle_sha"]:
                 raise ValueError("Draft subtitle hash mismatch")
+            if parts[5] != "captions":
+                return self._reply(200, draft_timeline.caption_preview(scenes, fps), mime="text/vtt; charset=utf-8")
             return self._reply(200, captions, mime="application/x-subrip",
                                headers=(("Content-Disposition", 'attachment; filename="captions.srt"'),))
         if parts[5].startswith("scene-") and parts[5][6:].isascii() and parts[5][6:].isdecimal():

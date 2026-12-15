@@ -3,9 +3,10 @@ import {useState} from 'react';
 import {Alert,Button,Segmented,Space} from 'antd';
 import {DownloadOutlined} from '@ant-design/icons';
 
-export function StudioPreview({url,filename,label,reviewActions,initiallyOpen=false,portraitPreview=false}){
+export function StudioPreview({url,filename,label,reviewActions,initiallyOpen=false,portraitPreview=false,captionsUrl}){
   const [preview,setPreview]=useState(initiallyOpen?'open':'idle');
   const [playable,setPlayable]=useState(false);
+  const [captionError,setCaptionError]=useState(false);
   const [framing,setFraming]=useState('original');
   const [position,setPosition]=useState('center');
   const portrait=portraitPreview&&framing==='portrait';
@@ -13,7 +14,7 @@ export function StudioPreview({url,filename,label,reviewActions,initiallyOpen=fa
   return <>
     <div className="studio-preview-actions">
       <Space wrap>
-        {preview!=='open'&&<Button type={reviewActions?'default':'primary'} onClick={()=>{setPlayable(false);setPreview('open');}}>
+        {preview!=='open'&&<Button type={reviewActions?'default':'primary'} onClick={()=>{setPlayable(false);setCaptionError(false);setPreview('open');}}>
           {preview==='error'?'Thử xem lại':label}
         </Button>}
         {typeof reviewActions==='function'?reviewActions(playable):reviewActions}
@@ -35,7 +36,15 @@ export function StudioPreview({url,filename,label,reviewActions,initiallyOpen=fa
     {preview==='open'&&<video className={'studio-preview'+(portrait?' studio-preview-portrait':'')}
       style={portrait?{objectPosition:position+' center'}:undefined} controls playsInline preload={reviewActions?"auto":"metadata"}
       aria-label={label} src={url} onLoadedData={()=>setPlayable(true)}
-      onError={()=>{setPlayable(false);setPreview('error');}}/>}
+      onError={()=>{setPlayable(false);setPreview('error');}}>
+      {captionsUrl&&<track kind="subtitles" srcLang="vi" label="Phụ đề bản dựng" src={captionsUrl}
+        default onError={()=>setCaptionError(true)}/>}
+    </video>}
+    {preview==='open'&&captionsUrl&&<p className="env-muted">
+      Phụ đề chỉ hiển thị khi xem và tải SRT riêng; không chèn vào MP4.
+    </p>}
+    {preview==='open'&&captionError&&<Alert type="warning" showIcon message="Không tải được phụ đề xem trước"
+      description="Kiểm tra tệp SRT trước khi duyệt nội dung."/>}
     {failed&&<Alert type="error" showIcon message="Không phát được MP4"
       description="Hãy kiểm tra lại tính toàn vẹn của clip và phiên đăng nhập."/>}
   </>;

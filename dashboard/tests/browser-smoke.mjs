@@ -863,6 +863,8 @@ try {
   await settings.unroute('**/api/film/drafts/*/preview*');
   // Synthetic red 32x18 VP8 fixture, not a user video. Browser must decode real media.
   const landscapeFixture=Buffer.from('GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQJChYECGFOAZwEAAAAAAAIvEU2bdLpNu4tTq4QVSalmU6yBoU27i1OrhBZUrmtTrIHWTbuMU6uEElTDZ1OsggEjTbuMU6uEHFO7a1OsggIZ7AEAAAAAAABZAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVSalmsCrXsYMPQkBNgIxMYXZmNjEuNy4xMDNXQYxMYXZmNjEuNy4xMDNEiYhAX0AAAAAAABZUrmvIrgEAAAAAAAA/14EBc8WIwyfe02zXx76cgQAitZyDdW5kiIEAhoVWX1ZQOIOBASPjg4QCe8hq4JCwgSC6gRKagQJVsIRVuYEBElTDZ/tzc59jwIBnyJlFo4dFTkNPREVSRIeMTGF2ZjYxLjcuMTAzc3PWY8CLY8WIwyfe02zXx75nyKFFo4dFTkNPREVSRIeUTGF2YzYxLjE5LjEwMSBsaWJ2cHhnyKFFo4hEVVJBVElPTkSHkzAwOjAwOjAwLjEyNTAwMDAwMAAfQ7Z18eeBAKO+gQAAgBADAJ0BKiAAEgAARwiFhYiFhIgCAgJ1qgP4A/oCCFkMvQD+/W7z/+OZNzDE/45t//FhPA4oyP/xUQCjlYEAKgCxAQABEBAAGAAYWC/0AAhwAKOVgQBTALEBAAEQEAAYABhYL/QACHAAHFO7a5G7j7OBALeK94EB8YIBo/CBAw==','base64');
+  await settings.route('**/api/film/drafts/*/caption-preview-fixture-srt',route=>
+    route.fulfill({contentType:'text/vtt',body:'WEBVTT\n\n00:00:00.000 --> 00:00:00.100\nBắp nghe tiếng snack\n'}));
   let cropPreviewLoads=0;
   await settings.route('**/api/film/drafts/*/preview*',route=>{
     cropPreviewLoads++;
@@ -885,6 +887,9 @@ try {
   await settings.getByRole('button',{name:'Xem video',exact:true}).click();
   await settings.waitForFunction(()=>document.querySelector('video[aria-label="Xem bản nháp MP4"]')?.readyState>=2);
 
+  await settings.waitForFunction(()=>document.querySelector('video[aria-label="Xem bản nháp MP4"]')
+    ?.textTracks[0]?.cues?.[0]?.text==='Bắp nghe tiếng snack');
+  await draftPreview.getByText('Phụ đề chỉ hiển thị khi xem và tải SRT riêng; không chèn vào MP4.',{exact:true}).waitFor();
   const original=await draftVideo.evaluate(video=>video.currentSrc);
   const beforeCropLoads=cropPreviewLoads;
   await draftPreview.getByText('Mô phỏng cắt 9:16',{exact:true}).click();

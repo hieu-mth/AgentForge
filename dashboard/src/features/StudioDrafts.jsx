@@ -464,8 +464,9 @@ export function StudioDrafts({mutate,onCharacters}) {
     </Modal>}
     {preview&&<Modal open title={draftTitle(preview)} footer={null}
       onCancel={()=>setPreviewId(null)}>
-      <StudioPreview key={preview.video_sha} url={API+'/'+preview.id+'/preview?v='+preview.video_sha}
+      <StudioPreview key={preview.video_sha+':'+(preview.subtitle_sha??'')} url={API+'/'+preview.id+'/preview?v='+preview.video_sha}
         filename="draft.mp4" label="Xem bản nháp MP4" initiallyOpen
+        captionsUrl={preview.subtitle_sha?API+'/'+preview.id+'/caption-preview-'+preview.subtitle_sha:undefined}
         portraitPreview={preview.brief.ratio==='16:9'} reviewActions={preview.status==='REVIEW'?playable=><>
         <Button type="primary" disabled={pending||!playable} onClick={()=>modal.confirm({
           title:'Xác nhận đã xem bản dựng?',

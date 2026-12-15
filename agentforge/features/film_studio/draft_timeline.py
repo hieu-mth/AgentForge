@@ -208,15 +208,29 @@ def digest(job):
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
-def captions(scenes, fps=STILL_FPS):
+def _caption_cues(scenes, fps):
     from agentforge.features.film_studio.production import _srt_clock
 
     start = 0
-    entries = []
     for scene in scenes:
         end = start + scene["frames"]
         if scene.get("caption"):
-            entries.append(f"{len(entries)+1}\n{_srt_clock(start/fps)} --> {_srt_clock(end/fps)}\n"
-                           + scene["caption"] + "\n")
+            yield _srt_clock(start/fps), _srt_clock(end/fps), scene["caption"]
         start = end
+
+
+def captions(scenes, fps=STILL_FPS):
+    entries = [f"{index}\n{start} --> {end}\n{text}\n"
+               for index, (start, end, text) in enumerate(_caption_cues(scenes, fps), 1)]
     return ("\n".join(entries) + "\n").encode("utf-8") if entries else b""
+
+
+def caption_preview(scenes, fps=STILL_FPS):
+    from html import escape
+
+    # VTT is derived only after checking the signed SRT bytes. Cue text is
+    # authored text, not VTT markup or additional cue delimiters.
+    entries = [start.replace(",", ".") + " --> " + end.replace(",", ".") + "\n"
+               + escape(" ".join(text.splitlines()), quote=False)
+               for start, end, text in _caption_cues(scenes, fps)]
+    return ("WEBVTT\n\n" + "\n\n".join(entries) + "\n\n").encode("utf-8")
