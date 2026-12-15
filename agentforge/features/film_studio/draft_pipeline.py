@@ -13,7 +13,7 @@ from uuid import uuid4
 
 from agentforge import ops_control
 from agentforge.ai import model_hub
-from agentforge.features.film_studio import character_references, characters, creative_plan, script_analysis
+from agentforge.features.film_studio import blocking_map, character_references, characters, creative_plan, script_analysis
 from agentforge.features.film_studio import draft_audio, draft_continuity, draft_lifecycle, draft_resources, draft_store, draft_timeline, studio_runtime
 from agentforge.features.media import render, visual_jobs
 from agentforge.features.film_studio.draft_resources import NeedsReconciliation, ResourceWait
@@ -874,6 +874,11 @@ def _image(job, index, scene, revision, profile):
         prompt = ". ".join((scene.get("continuity", job["board"]["continuity"]), identity,
                             *((start_state,) if start_state else ()),
                             scene.get("scene_notes", ""), scene["image_prompt"]))
+        if scene.get("blocking_map"):
+            # Keep layout, authored keyframe and cast ahead of optional context under the local adapter limit.
+            prompt = (blocking_map.prompt(scene) + ". ".join((scene["image_prompt"], identity,
+                      start_state, scene.get("continuity", job["board"]["continuity"]),
+                      scene.get("scene_notes", ""))))[:2000]
         if pin:
             prompt += ". Preserve the identity and natural proportions of the reference character; adapt pose, expression, lighting and setting to this shot."
             if len(scene["character_ids"]) > 1:
@@ -1020,7 +1025,8 @@ def _render(job):
                        "shots": [{key: scene.get(key) for key in ("shot_id", "frames", "job_id", "asset",
                                   "motion_job", "motion_sha")} | ({"motion_source": scene["motion_source"]}
                                       if scene.get("motion_source") else {}) |
-                                 ({"reference_image": scene["reference_image"]} if "reference_image" in scene else {})
+                                 ({"reference_image": scene["reference_image"]} if "reference_image" in scene else {}) |
+                                 ({"blocking_map": scene["blocking_map"]} if "blocking_map" in scene else {})
                                  for scene in job["board"]["scenes"]]}
             if job.get("character_reference"):
                 receipt["character_reference"] = job["character_reference"]
@@ -1574,7 +1580,7 @@ def _storyboard_action(job, action, data):
     checkpoints = [{key: scene.get(key) for key in (
         "shot_id", "image_key", "job_id", "asset", "motion_job", "motion_sha")} | (
         {"motion_source": scene["motion_source"]} if scene.get("motion_source") else {}) for scene in scenes]
-    if action not in {"storyboard-duration", "storyboard-audio", "storyboard-continuity", "storyboard-audio-direct", "storyboard-quality-repair", "storyboard-restore-edit"}:
+    if action not in {"storyboard-duration", "storyboard-audio", "storyboard-continuity", "storyboard-audio-direct", "storyboard-quality-repair", "storyboard-restore-edit", "storyboard-blocking"}:
         index = _number(data["index"], 0, len(scenes) if action == "storyboard-add" else len(scenes)-1)
     if restore:
         # The old snapshot/receipt retain the retired edit metadata. Only the
@@ -1583,6 +1589,19 @@ def _storyboard_action(job, action, data):
             raise ValueError("Chưa đủ clip đã xác minh để khôi phục cách dựng mặc định.")
         for scene in scenes:
             scene.pop("edit_window", None)
+    elif action == "storyboard-blocking":
+        cells = blocking_map.normalize(data["cells"])
+        targets = blocking_map.target_shots(scenes, data["shot_ids"])
+        changed = [scene for scene in targets if cells != scene.get("blocking_map", {})]
+        if not changed:
+            return job
+        for scene in changed:
+            if cells:
+                scene["blocking_map"] = cells
+            else:
+                scene.pop("blocking_map", None)
+            scene.update(image_key=uuid4().hex, asset=None, job_id=None, attempts=0)
+            draft_continuity.clear_motion(scene)
     elif action == "storyboard-quality-repair":
         from agentforge.features.film_studio import draft_quality
         targets = draft_quality.repair_targets(job, data)

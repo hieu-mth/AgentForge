@@ -1,4 +1,6 @@
 """AI-authored shot boundaries and dependency-safe checkpoint invalidation."""
+from agentforge.features.film_studio import blocking_map
+
 TRANSITIONS = ("CUT", "CAMERA_CHANGE", "CONTINUE")
 STATE_LIMIT = 120
 
@@ -50,12 +52,14 @@ def propose(job, infer):
                                    "end_state": {"type": "string", "minLength": 1, "maxLength": STATE_LIMIT}}}}}}
         def context(scene):
             return {key: scene[key] for key in ("shot_id", "description", "motion_prompt", "image_prompt",
-                                                "character_ids", "creative_camera", "continuity", "seconds") if key in scene}
+                                                "character_ids", "creative_camera", "continuity", "seconds",
+                                                "blocking_map") if key in scene}
         result = infer(
             "Direct the visual boundaries for these existing shots in order. Preserve authored action, cast and camera. "
             "CUT is a new scene or intentional discontinuity; CAMERA_CHANGE is a new angle retaining character/prop state; "
             "CONTINUE means same framing and continuous action, so the previous clip's last displayed frame will be used "
             "as the next shot's exact image input. Never choose CONTINUE across an intentional angle or scene change. "
+            "Respect any fixed layout anchors in top-down set coordinates, not screen coordinates. "
             "First film shot must be CUT. Describe concrete initial and final pose, props and location in short English "
             "states of at most 120 characters. Do not repeat the preceding action or invent a new event.",
             {"continuity": job["board"]["continuity"], "first_batch": index == 0,
@@ -108,7 +112,7 @@ def invalidate_dependencies(scenes, old_scenes, old_checkpoints):
             clear_motion(scene)
 
 
-def prompt(scene, *, image_input=True):
+def prompt(scene, *, image_input=True, limit=1100):
     text = scene.get("motion_prompt", scene["description"])
     notes = scene.get("scene_notes", "")
     plan = scene.get("continuity_plan")
@@ -116,6 +120,15 @@ def prompt(scene, *, image_input=True):
     if not image_input:
         prefix = "Generate this video shot with natural movement. "
         notes = (scene.get("image_prompt", "") + " " + notes).strip()
+    layout = blocking_map.prompt(scene)
+    if layout:
+        # Give the authored action first position, but reserve room for every fixed anchor.
+        action = (prefix + text)[:max(0, limit-len(layout)-1)]
+        motion = action.rstrip() + " " + layout
+        boundary = (" Start state: " + plan["start_state"] + ". End state: " + plan["end_state"] + ". ") if plan else ""
+        if plan and plan["transition"] == "CONTINUE":
+            boundary = "Continue from the supplied frame; do not replay the previous action. " + boundary
+        return (motion + boundary + notes)[:limit]
     if not plan:
         return (prefix + text + " " + notes)[:1100] if not image_input else prefix + text + " " + notes
     boundary = (" Start state: " + plan["start_state"] + ". End state: " + plan["end_state"] + ". ")

@@ -572,6 +572,7 @@ try {
   await settings.getByRole('button',{name:'Tạo storyboard',exact:true}).click();
   await settings.getByRole('tab',{name:/^Ý tưởng mới/}).waitFor();
   const scene={seconds:2,description:'Miu quay đầu',character_ids:[],audio:'',asset:'fixture-image'};
+  const blockingShot='1'.repeat(32);
   draftFixture={...draftFixture,status:'STORYBOARD_REVIEW',stage:'STORYBOARD',worker_active:false,
     storyboard_version:1,storyboard_sha:'a'.repeat(64),
     editor_constraints:{layout_editable:true,duration_editable:true,min_scenes:3,max_scenes:6,duration:{min:4,max:60}},
@@ -579,7 +580,7 @@ try {
     duration_plan:{estimated_duration_seconds:6,recommended_shot_count:3,duration_reasoning:'Ba hành động chính.'},
     cast:{[storyboardCast.id]:storyboardCast},
     character_reference:{mode:'angle',character_id:storyboardCast.id,revision:3,images:[leftReference]},
-    board:{title:'Ý tưởng mới',scenes:[{...scene,character_ids:[storyboardCast.id],reference_image:leftReference,
+    board:{title:'Ý tưởng mới',scenes:[{...scene,shot_id:blockingShot,character_ids:[storyboardCast.id],reference_image:leftReference,
       image_prompt:'Left profile of Miu',motion_prompt:'Miu turns its head'},scene,scene]}};
   await settings.route('**/api/film/drafts/*/storyboard-edit',route=>{
     const change=route.request().postDataJSON();
@@ -587,6 +588,15 @@ try {
       throw new Error('Shot editor did not submit the selected view and exact storyboard SHA');
     draftFixture={...draftFixture,storyboard_version:2,storyboard_sha:'2'.repeat(64),
       board:{...draftFixture.board,scenes:[{...draftFixture.board.scenes[0],reference_override:'left'},scene,scene]}};
+    return route.fulfill({json:draftFixture});
+  });
+  await settings.route('**/api/film/drafts/*/storyboard-blocking',route=>{
+    const change=route.request().postDataJSON();
+    if(change.sha256!==draftFixture.storyboard_sha||change.shot_ids.join(',')!==blockingShot||
+      change.cells['middle-center']!=='Chân ghế'||change.cells['near-right']!=='Điện thoại xanh')
+      throw new Error('Set map did not lock exact storyboard, shot and coordinates');
+    draftFixture={...draftFixture,storyboard_version:3,storyboard_sha:'3'.repeat(64),
+      board:{...draftFixture.board,scenes:[{...draftFixture.board.scenes[0],blocking_map:change.cells},scene,scene]}};
     return route.fulfill({json:draftFixture});
   });
   await settings.route('**/api/film/drafts/*/storyboard-approve',route=>{
@@ -636,6 +646,21 @@ try {
   await angleEditor.getByRole('button',{name:'Lưu cảnh',exact:true}).click();
   await angleEditor.waitFor({state:'hidden'});
   await storyboardDialog.getByText('Đã chọn thủ công',{exact:true}).waitFor();
+  const desktopSize=settings.viewportSize();
+  await settings.setViewportSize({width:390,height:844});
+  await storyboardDialog.getByRole('button',{name:'Sửa sơ đồ bối cảnh',exact:true}).click();
+  const setMap=settings.getByRole('dialog',{name:'Sơ đồ bối cảnh',exact:true});
+  await setMap.getByRole('textbox',{name:'Giữa · Giữa',exact:true}).fill('Chân ghế');
+  await setMap.getByRole('textbox',{name:'Gần · Phải',exact:true}).fill('Điện thoại xanh');
+  if(await setMap.evaluate(node=>node.scrollWidth>node.clientWidth+1))
+    throw new Error('Set map overflows mobile');
+  await setMap.getByRole('button',{name:'Lưu cho shot đã chọn',exact:true}).click();
+  await setMap.waitFor({state:'hidden'});
+  const mapSummary=storyboardDialog.getByText('Sơ đồ bối cảnh đã khóa',{exact:true});
+  await mapSummary.click();
+  await storyboardDialog.getByText('Chân ghế',{exact:true}).waitFor();
+  await mapSummary.click();
+  if(desktopSize)await settings.setViewportSize(desktopSize);
   await storyboardDialog.getByText('Nội dung & phiên bản',{exact:true}).click({trial:true});
   const storyboardHeight=()=>storyboardDialog.locator('.ant-modal-container').evaluate(panel=>panel.offsetHeight);
   const sceneHeight=await storyboardHeight();

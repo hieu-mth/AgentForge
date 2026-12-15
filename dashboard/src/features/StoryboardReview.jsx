@@ -3,15 +3,17 @@ import {Alert,Button,Checkbox,Image,Input,Modal,Segmented,Select,Space,Tag} from
 import {NumberField} from '../components/NumberField.jsx';
 import {ScriptContent} from './ScriptContent.jsx';
 import {draftTitle} from './scriptPresentation.js';
+import {StudioBlockingPreview,StudioBlockingEditor} from './StudioBlockingMap.jsx';
 import {referenceRoleLabels} from './studioReferences.js';
 import {groupDraftScenes} from './studioScenes.js';
 import {productionMethodLabels,cloudSecondsRemainingEstimate} from './studioDuration.js';
 import './storyboard-review.css';
 
-export function StoryboardReview({job,initialShot=null,modelRoutes,busy,error,onClose,onApprove,onEdit,onRewrite,onAdd,onMove,onRemove,onPreview,onDuration,onRegenerate,onVisualReview,onVisualReviewBatch,onQualityRepair,onRestoreEdit,onAudio,onContinuity,onAudioDirect}){
+export function StoryboardReview({job,initialShot=null,modelRoutes,busy,error,onClose,onApprove,onEdit,onRewrite,onAdd,onMove,onRemove,onPreview,onDuration,onRegenerate,onVisualReview,onVisualReviewBatch,onQualityRepair,onRestoreEdit,onAudio,onContinuity,onAudioDirect,onBlocking}){
   const [shot,setShot]=useState(initialShot);
   const [seconds,setSeconds]=useState(null);
   const [view,setView]=useState('scenes');
+  const [blocking,setBlocking]=useState(null);
   const [engine,setEngine]=useState(job.audio_plan?.engine??'none');
   const [voice,setVoice]=useState(job.audio_plan?.voice_name??'');
   const [voices,setVoices]=useState(job.audio_plan?.voices??{});
@@ -46,7 +48,10 @@ export function StoryboardReview({job,initialShot=null,modelRoutes,busy,error,on
         {reviewing&&<Button type="primary" disabled={busy||retiredEdit} onClick={onApprove}>Duyệt và bắt đầu sản xuất</Button>}
       </Space>
     </div>}>
-    {error&&<Alert type="error" showIcon message={error}/>}
+    {!blocking&&error&&<Alert type="error" showIcon message={error}/>}
+    {blocking&&<StudioBlockingEditor scene={blocking} busy={busy} error={error} onClose={()=>setBlocking(null)}
+      options={scenes.flatMap((item,i)=>item.shot_id?[{value:item.shot_id,label:'Shot '+(i+1)+' · '+item.description.slice(0,48)}]:[])}
+      onSave={(ids,cells)=>onBlocking(ids,cells,()=>setBlocking(null))}/>}
     {retiredEdit&&<Alert type="warning" showIcon message="Phiên bản dùng AI hậu kỳ thử nghiệm đã ngừng"
       description="Video cũ và lịch sử vẫn được giữ. Khôi phục cách dựng mặc định trước khi sản xuất lại."
       action={onRestoreEdit&&<Button disabled={busy} onClick={onRestoreEdit}>Khôi phục cách dựng mặc định</Button>}/>}
@@ -172,6 +177,8 @@ export function StoryboardReview({job,initialShot=null,modelRoutes,busy,error,on
           <p>Bắt đầu: {scene.continuity_plan.start_state}</p><p>Kết thúc: {scene.continuity_plan.end_state}</p>
           {scene.continuity_plan.transition==='CONTINUE'&&<p className="env-muted">{scene.asset?'Ảnh bên dưới là ảnh dự kiến; ':''}Clip dùng frame cuối đã xác minh của cảnh trước.</p>}
         </div>}
+        {scene.blocking_map&&<StudioBlockingPreview cells={scene.blocking_map}/>}
+        {onBlocking&&scene.shot_id&&<Button disabled={busy} onClick={()=>setBlocking(scene)}>Sửa sơ đồ bối cảnh</Button>}
         {scene.asset&&<div className="storyboard-image">
           <p className="env-muted">{chained?'Ảnh dự kiến (không phải frame nguồn tiếp nối)':'Ảnh keyframe đã tạo'}</p>
           <Image loading="lazy" alt={'Ảnh cảnh '+(index+1)}

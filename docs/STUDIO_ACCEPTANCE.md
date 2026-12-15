@@ -104,3 +104,17 @@ chuyển động chân và vị trí điện thoại. Biên nhận Studio ghi va
 ảnh tham chiếu hoặc chưa có quyền gửi ảnh, dừng ở storyboard; không đổi model
 hay tuyến sản xuất ngầm. Một ảnh riêng chỉ tốt hơn ảnh tổng hợp nếu clip thật
 cho thấy điều đó.
+
+
+### Khóa sơ đồ bối cảnh trước khi đổi góc
+
+Trong storyboard, vào **Sửa sơ đồ bối cảnh** từ một shot và đặt các mốc nhìn từ
+trên xuống: chân ghế ở Giữa · Giữa, điện thoại xanh ở Gần · Phải. Chọn cùng sơ đồ
+cho các shot dùng chung bối cảnh. Giữ hệ quy chiếu nhìn từ trên xuống, kể cả khi
+trái/phải trên màn hình đổi vì góc máy. Nếu đạo cụ chủ ý đổi vị trí, điều chỉnh
+sơ đồ trạng thái đầu của shot sau thay vì áp sơ đồ cũ cho nó.
+
+Sơ đồ được khóa cùng storyboard, có trong biên nhận và được đưa vào chỉ dẫn
+tạo ảnh/chuyển động. Đây là chỉ dẫn bằng chữ theo sơ đồ, không phải ảnh đầu vào
+hay ràng buộc hình học. Khi xem clip, vẫn phải kiểm tra vị trí và hướng đi ở
+hai phía của điểm cắt.
