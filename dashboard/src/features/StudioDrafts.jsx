@@ -439,9 +439,10 @@ export function StudioDrafts({mutate,onCharacters}) {
         message="Sửa riêng shot này"
         description="Chỉ sửa prompt chuyển động nếu ảnh nguồn đã phù hợp. Thay prompt ảnh hoặc ghi chú hình ảnh sẽ yêu cầu tạo lại ảnh. Clip độc lập đã xác minh được giữ; clip tiếp nối phụ thuộc có thể cần tạo lại. Cần duyệt phiên bản mới trước khi sản xuất."/>}
       <Form layout="vertical" initialValues={{...editor.scene,description:editor.scene.shot_description??editor.scene.description,
-        ...(editor.scene.reference_image?{reference_override:editor.scene.reference_override??null}:{})}} onFinish={values=>
+        ...(editor.scene.reference_image?{reference_override:editor.scene.reference_override??'auto'}:{})}} onFinish={values=>
         run('/'+editor.job.id+'/storyboard-'+(editor.rewrite?'rewrite':editor.adding?'add':'edit'),
-          {...values,index:editor.index,sha256:editor.job.storyboard_sha},()=>setEditor(null))}>
+          {...values,...(values.reference_override==='auto'?{reference_override:null}:{}),
+            index:editor.index,sha256:editor.job.storyboard_sha},()=>setEditor(null))}>
         {editor.rewrite?<Form.Item label="Yêu cầu viết lại" name="feedback" rules={[{required:true,whitespace:true}]}>
           <Input.TextArea maxLength={350}/>
         </Form.Item>:<>
@@ -454,7 +455,7 @@ export function StudioDrafts({mutate,onCharacters}) {
         {!editor.adding&&editor.job.character_reference?.mode==='angle'&&editor.scene.reference_image&&
           <Form.Item name="reference_override" label="Ảnh tham chiếu cho shot">
             <Select aria-label="Ảnh tham chiếu cho shot" virtual={false} options={[
-              {value:null,label:'Tự chọn theo góc máy'},
+              {value:'auto',label:'Tự chọn theo góc máy'},
               ...editor.job.character_reference.images.map(item=>({value:item.role,label:referenceRoleLabels[item.role]})),
             ]}/>
           </Form.Item>}

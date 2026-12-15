@@ -579,7 +579,16 @@ try {
     duration_plan:{estimated_duration_seconds:6,recommended_shot_count:3,duration_reasoning:'Ba hành động chính.'},
     cast:{[storyboardCast.id]:storyboardCast},
     character_reference:{mode:'angle',character_id:storyboardCast.id,revision:3,images:[leftReference]},
-    board:{title:'Ý tưởng mới',scenes:[{...scene,character_ids:[storyboardCast.id],reference_image:leftReference},scene,scene]}};
+    board:{title:'Ý tưởng mới',scenes:[{...scene,character_ids:[storyboardCast.id],reference_image:leftReference,
+      image_prompt:'Left profile of Miu',motion_prompt:'Miu turns its head'},scene,scene]}};
+  await settings.route('**/api/film/drafts/*/storyboard-edit',route=>{
+    const change=route.request().postDataJSON();
+    if(change.index!==0||change.reference_override!=='left'||change.sha256!==draftFixture.storyboard_sha)
+      throw new Error('Shot editor did not submit the selected view and exact storyboard SHA');
+    draftFixture={...draftFixture,storyboard_version:2,storyboard_sha:'2'.repeat(64),
+      board:{...draftFixture.board,scenes:[{...draftFixture.board.scenes[0],reference_override:'left'},scene,scene]}};
+    return route.fulfill({json:draftFixture});
+  });
   await settings.route('**/api/film/drafts/*/storyboard-approve',route=>{
     const {sha256}=route.request().postDataJSON();
     if(sha256!==draftFixture.storyboard_sha)throw new Error('Approval did not use exact storyboard SHA');
@@ -620,10 +629,13 @@ try {
     throw new Error('Storyboard preview did not use the pinned reference revision and role');
   await storyboardDialog.getByRole('button',{name:'Sửa cảnh',exact:true}).click();
   const angleEditor=settings.getByRole('dialog',{name:'Sửa cảnh 1',exact:true});
-  await angleEditor.getByRole('combobox',{name:'Ảnh tham chiếu cho shot',exact:true}).click();
-  await angleEditor.getByRole('option',{name:'Nghiêng trái',exact:true}).click();
-  await settings.keyboard.press('Escape');
+  const shotReferenceSelect=angleEditor.getByRole('combobox',{name:'Ảnh tham chiếu cho shot',exact:true});
+  await shotReferenceSelect.click();
+  const shotOptions=await shotReferenceSelect.getAttribute('aria-controls');
+  await settings.locator('[id="'+shotOptions+'"]').getByRole('option',{name:'Nghiêng trái',exact:true}).click();
+  await angleEditor.getByRole('button',{name:'Lưu cảnh',exact:true}).click();
   await angleEditor.waitFor({state:'hidden'});
+  await storyboardDialog.getByText('Đã chọn thủ công',{exact:true}).waitFor();
   await storyboardDialog.getByText('Nội dung & phiên bản',{exact:true}).click({trial:true});
   const storyboardHeight=()=>storyboardDialog.locator('.ant-modal-container').evaluate(panel=>panel.offsetHeight);
   const sceneHeight=await storyboardHeight();
