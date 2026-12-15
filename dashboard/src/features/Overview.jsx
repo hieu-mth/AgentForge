@@ -1,7 +1,7 @@
 import {useState} from 'react';
 import {Button,Card,Empty,Modal,Table} from 'antd';
 import {CheckSquareOutlined,ClockCircleOutlined,PlayCircleOutlined,VideoCameraOutlined} from '@ant-design/icons';
-import {SectionTitle,SettingsHeading,SettingsStatus,Stat} from '../components/settings.jsx';
+import {SectionTitle,SettingsStatus,Stat} from '../components/settings.jsx';
 import {useResource,ResourceStatus} from '../use_resource.jsx';
 import {StudioPreview} from './StudioPreview.jsx';
 import {draftTitle} from './scriptPresentation.js';
@@ -43,9 +43,18 @@ export function Overview({onNavigate}){
   </Button>;
 
   return <div className="environment-page overview-page">
-    <SettingsHeading title="Tổng quan Video Studio" eyebrow="SẢN XUẤT VIDEO"
-      description="Theo dõi video đã dựng từ bản nháp và các tập phim trong workspace."
-      actions={empty?null:studioButton}/>
+    <header className="studio-cover">
+      <div className="studio-cover-copy">
+        <p className="studio-kicker">AgentForge <span/> Film workspace</p>
+        <h1>Tổng quan Video Studio</h1>
+        <p>Theo dõi bản dựng, xem video chờ duyệt và tiếp tục tập phim đang làm.</p>
+        {studioButton}
+      </div>
+      <div className="studio-cover-art" aria-hidden="true">
+        <div className="studio-cover-frame"><VideoCameraOutlined/></div>
+        <div className="studio-cover-strip"><i/><i/><i/><i/></div>
+      </div>
+    </header>
     <ResourceStatus resource={draftsResource} label="video từ bản nháp"/>
     <ResourceStatus resource={resource} label="tập phim"/>
     {(videos||episodes)&&
@@ -67,7 +76,7 @@ export function Overview({onNavigate}){
       <p className="env-muted">Tối đa 30 bản nháp gần nhất. Có số liệu lượt cloud: {usage.cloudCallSamples}/{usage.count}; giây cloud: {usage.cloudSecondSamples}/{usage.count}; attempt đã kết thúc: {usage.attemptSamples}/{usage.count}. Dấu — là chưa có dữ liệu, không phải 0. Lượt/giây đặt chỗ gồm cả lỗi; không phải hóa đơn. Thời gian không phải tổng thời gian sản xuất.</p>
     </Card>}
     {empty&&<Card className="env-panel">
-      <Empty description="Chưa có video đã dựng hoặc tập phim trong workspace">{studioButton}</Empty>
+      <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Chưa có video đã dựng hoặc tập phim trong workspace"/>
     </Card>}
     {videos?.length>0&&<Card className="env-panel" title="Video từ bản nháp">
       <Table className="overview-table env-table" size="middle" rowKey="id" dataSource={videos}

@@ -68,7 +68,7 @@ export function StudioBriefForm({hub,pending,waiting,onCharacters,onSubmit}){
     }
   }
   return (
-    <Card className="env-panel" title="Tạo video mới"
+    <Card className="env-panel studio-composer" title="Tạo video mới"
       extra={<Button onClick={onCharacters}>Thư viện nhân vật</Button>}>
     <Form aria-label="Tạo video mới" form={form} layout="vertical" onFinish={values=>onSubmit({...values,...(referenceEnabled?{characterReferenceRevision:referencePack.revision,characterReferenceMode:mode,characterReferenceId:selected.id}:{})},resetBrief)} initialValues={initialBrief}
       onValuesChange={(changed,next)=>{

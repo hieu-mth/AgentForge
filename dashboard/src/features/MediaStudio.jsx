@@ -54,9 +54,14 @@ export function MediaStudio({onNavigate,mutate}){
 
   return <div className="environment-page studio-page">
     <SettingsHeading title="Sản xuất video" eyebrow="STUDIO VIDEO"
-      description="Theo dõi tập phim local, kiểm tra các bản dựng và tiếp tục sản xuất."
+      description="Bắt đầu từ kịch bản, duyệt storyboard rồi theo dõi từng bản dựng."
       actions={<Button icon={<FolderOpenOutlined/>} onClick={()=>onNavigate('projects')}>Xem dự án video</Button>}/>
 
+    <ol className="studio-workflow" aria-label="Các bước sản xuất">
+      <li><span>01</span><div><strong>Kịch bản</strong><small>Ý tưởng và nhân vật</small></div></li>
+      <li><span>02</span><div><strong>Storyboard</strong><small>Góc máy và cảnh quay</small></div></li>
+      <li><span>03</span><div><strong>Bản dựng</strong><small>Xem và duyệt video</small></div></li>
+    </ol>
     <StudioDrafts mutate={mutate} onCharacters={()=>onNavigate('characters')}/>
 
     {(projects?.length>0||episodesResource.error)&&<Card className="env-panel studio-projects"
