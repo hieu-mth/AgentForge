@@ -16,6 +16,19 @@ _FILTER = (f"scale={WIDTH}:{HEIGHT}:force_original_aspect_ratio=decrease:force_d
            f"pad={WIDTH}:{HEIGHT}:(ow-iw)/2:(oh-ih)/2,setsar=1")
 
 
+_CROP_POSITIONS = {"crop-left": "0", "crop-center": "(iw-ow)/2", "crop-right": "iw-ow"}
+
+
+def _framing_filter(framing):
+    if framing == "pad":
+        return _FILTER
+    x = _CROP_POSITIONS.get(framing)
+    if x is None:
+        raise ValueError("Unknown portrait framing")
+    return (f"scale={WIDTH}:{HEIGHT}:force_original_aspect_ratio=increase:force_divisible_by=2,"
+            f"crop={WIDTH}:{HEIGHT}:{x}:(ih-oh)/2,setsar=1")
+
+
 def _sha(path):
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
@@ -33,10 +46,11 @@ def _probe(tool, path):
     return video, any(item["codec_type"] == "audio" for item in streams)
 
 
-def export(release_id, release_sha, output, *, confirmed=False,
+def export(release_id, release_sha, output, *, confirmed=False, framing="pad", reviewed_source_sha=None,
            db_path=publishing.DB, film_root=production.FILMS):
     if confirmed is not True:
         raise PermissionError("Explicit local FFmpeg confirmation is required")
+    video_filter = _framing_filter(framing)
     handoff = publishing.handoff(release_id, db_path=db_path, film_root=film_root)
     if release_sha != handoff["release_sha256"]:
         raise PermissionError("Release SHA does not match the approved release")
@@ -49,6 +63,8 @@ def export(release_id, release_sha, output, *, confirmed=False,
     if not target.parent.is_dir():
         raise ValueError("Output directory must already exist")
     source_sha = handoff["video_sha256"]
+    if framing != "pad" and reviewed_source_sha != source_sha:
+        raise PermissionError("Crop needs the reviewed source video SHA")
     if _sha(source) != source_sha:
         raise PermissionError("Source MP4 changed")
     ffprobe = render.find_media_tool("ffprobe")
@@ -63,7 +79,7 @@ def export(release_id, release_sha, output, *, confirmed=False,
         temporary = Path(folder) / "short.mp4"
         render._run_process(
             [ffmpeg, "-nostdin", "-n", "-v", "error", "-xerror", "-i", str(source),
-             "-map", "0:V:0", "-map", "0:a:0?", "-vf", _FILTER, "-fps_mode", "passthrough",
+             "-map", "0:V:0", "-map", "0:a:0?", "-vf", video_filter, "-fps_mode", "passthrough",
              "-map_metadata", "-1", "-map_chapters", "-1", "-c:v", "libx264", "-preset", "fast",
              "-crf", "19", "-threads", "2", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k",
              "-movflags", "+faststart", str(temporary)], cwd=temporary.parent, timeout=180)
@@ -82,6 +98,7 @@ def export(release_id, release_sha, output, *, confirmed=False,
         # Same-volume hard link publishes the verified bytes atomically, without overwriting.
         os.link(temporary, ensure_local_root(target))
     return {"status": "READY_FOR_OWNER_REVIEW", "release_id": release_id,
+            "release_sha256": release_sha, "framing": framing,
             "source_sha256": source_sha, "video_sha256": digest, "video_file": str(target),
             "width": WIDTH, "height": HEIGHT, "frames": int(after["nb_read_frames"]),
             "audio": exported_audio, "automatic_publication": False}
@@ -92,10 +109,13 @@ def main():
     parser.add_argument("--release-id", required=True)
     parser.add_argument("--release-sha", required=True)
     parser.add_argument("--output", required=True)
+    parser.add_argument("--framing", choices=("pad", *_CROP_POSITIONS), default="pad")
+    parser.add_argument("--reviewed-source-sha", help="Required for cropping; copy Film video SHA after reviewing the crop")
     parser.add_argument("--confirm-local-ffmpeg", action="store_true")
     args = parser.parse_args()
     try:
-        result = export(args.release_id, args.release_sha, args.output, confirmed=args.confirm_local_ffmpeg)
+        result = export(args.release_id, args.release_sha, args.output, confirmed=args.confirm_local_ffmpeg,
+                        framing=args.framing, reviewed_source_sha=args.reviewed_source_sha)
     except (KeyError, OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as error:
         parser.exit(1, f"Short export refused: {error}\n")
     print(json.dumps(result, ensure_ascii=True, indent=2))

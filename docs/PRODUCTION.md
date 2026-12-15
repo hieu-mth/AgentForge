@@ -210,6 +210,9 @@ runtime của AgentForge). Thư mục đích phải tồn tại và hỗ trợ h
 .\.venv\Scripts\python.exe -m agentforge.features.film_studio.short_export --release-id RELEASE_ID --release-sha RELEASE_SHA --output .\workspace\bap-short.mp4 --confirm-local-ffmpeg
 ```
 
+Mặc định giữ hết hình ngang và thêm viền đen (`--framing pad`). Để lấp đầy khung dọc, vào **Kênh xuất bản → Inspect SHA → Xem MP4 của bản phát hành → Mô phỏng cắt 9:16** và xem hết clip với vị trí mong muốn. Sau đó thêm `--framing crop-left`, `crop-center` hoặc `crop-right` và `--reviewed-source-sha FILM_VIDEO_SHA` (khác Release SHA). Khung cắt là cố định cho cả clip; nếu chủ thể bị cắt ở bất kỳ đoạn nào, dùng bản có viền. JSON kết quả ghi lại chế độ khung và SHA của nguồn lẫn video mới; vẫn cần xem lại MP4 trước khi đăng.
+
+
 Bản sao 1080×1920 H.264 dùng viền đen để giữ trọn bố cục, không cắt chủ thể,
 không ghi đè master hay file đích. Lệnh xác minh SHA nguồn, số frame và khả năng
 giải mã video/âm thanh. Phụ đề rời không được đốt vào hình. Hãy xem lại bản dọc
