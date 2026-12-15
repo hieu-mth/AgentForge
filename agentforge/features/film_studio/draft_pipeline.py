@@ -33,6 +33,10 @@ IMG_RETRIES = 3
 _QUEUE_STATES = {"QUEUED", "RUNNING", "WAITING_RESOURCES", "WAITING_CLOUD_RESOURCES"}
 
 
+class StoryboardConflict(ValueError):
+    """A storyboard mutation referenced an out-of-date approval digest."""
+
+
 class DraftCancelled(Exception):
     pass
 
@@ -1555,10 +1559,12 @@ def _approve_storyboard(job):
 
 
 def _storyboard_action(job, action, data):
+    if not isinstance(data.get("sha256"), str) or not re.fullmatch(r"[a-f0-9]{64}", data["sha256"]):
+        raise ValueError("Mã xác minh storyboard không hợp lệ.")
     if ("storyboard_version" not in job or not job.get("board")
             or data["sha256"] != draft_timeline.digest(job)
             or data["sha256"] != job.get("storyboard_sha")):
-        raise ValueError("Storyboard đã thay đổi. Tải lại trước khi tiếp tục.")
+        raise StoryboardConflict("Storyboard đã thay đổi. Tải lại trước khi tiếp tục.")
     if action == "storyboard-approve":
         return _approve_storyboard(job)
     restore = action == "storyboard-restore-edit"

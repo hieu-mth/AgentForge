@@ -632,6 +632,10 @@ try {
       image_prompt:'Left profile of Miu',motion_prompt:'Miu turns its head'},scene,scene]}};
   await settings.route('**/api/film/drafts/*/storyboard-edit',route=>{
     const change=route.request().postDataJSON();
+    if(change.caption==='Bắp nghe tiếng snack'){
+      draftFixture={...draftFixture,storyboard_version:3,storyboard_sha:'4'.repeat(64)};
+      return route.fulfill({status:409,json:{error:'storyboard_revision_conflict',message:'Storyboard đã thay đổi.'}});
+    }
     if(change.index!==0||change.reference_override!=='left'||change.action_check!==actionCheck||change.sha256!==draftFixture.storyboard_sha)
       throw new Error('Shot editor did not submit the selected view and exact storyboard SHA');
     draftFixture={...draftFixture,storyboard_version:2,storyboard_sha:'2'.repeat(64),
@@ -704,6 +708,20 @@ try {
   await angleEditor.waitFor({state:'hidden'});
   await storyboardDialog.getByText('Đã chọn thủ công',{exact:true}).waitFor();
   await storyboardDialog.getByText(actionCheck,{exact:true}).waitFor();
+  await storyboardDialog.getByRole('button',{name:'Sửa cảnh',exact:true}).click();
+  const conflictCaption=angleEditor.getByRole('textbox',{name:'Phụ đề của cảnh',exact:true});
+  await conflictCaption.fill('Bắp nghe tiếng snack');
+  await angleEditor.getByRole('button',{name:'Lưu cảnh',exact:true}).click();
+  const recoveryLink=angleEditor.getByRole('link',{name:'Tải phần chưa lưu',exact:true});
+  await recoveryLink.waitFor();
+  const recovery=decodeURIComponent((await recoveryLink.getAttribute('href')).split(',')[1]);
+  if(recovery!=='Phụ đề:\nBắp nghe tiếng snack'||!(await recoveryLink.getAttribute('download')).endsWith('.txt')||
+      await conflictCaption.inputValue()!=='Bắp nghe tiếng snack'||await angleEditor.getByRole('button',{name:'Lưu cảnh'}).isEnabled())
+    throw new Error('A stale storyboard must preserve modified text, make it exportable and block resubmission');
+  await angleEditor.locator('.ant-modal-close').click();
+  await settings.getByRole('dialog',{name:'Bỏ thay đổi chưa lưu?',exact:true})
+    .getByRole('button',{name:'Bỏ thay đổi',exact:true}).click();
+  await angleEditor.waitFor({state:'hidden'});
   const desktopSize=settings.viewportSize();
   await settings.setViewportSize({width:390,height:844});
   await storyboardDialog.getByRole('button',{name:'Sửa sơ đồ bối cảnh',exact:true}).click();

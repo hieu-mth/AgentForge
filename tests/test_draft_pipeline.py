@@ -1240,6 +1240,26 @@ class DraftTests(unittest.TestCase):
             self.assertEqual(status, 400)
             self.assertIn("20,000", error["message"])
 
+    def test_http_storyboard_digest_conflict_does_not_modify_saved_draft(self):
+        client = owner_http_fixture.OwnerHttpFixture()
+        client.setUp()
+        self.addCleanup(client.doCleanups)
+        client.server.allow_external_actions = True
+        client.login()
+        cast = {"cat": {"name": "Miu", "appearance": "Orange"}}
+        job = {"id": self.ident, "status": "STORYBOARD_REVIEW", "storyboard_version": 2,
+               "brief": self.brief, "cast": cast,
+               "board": draft._story(self.board(), 2, 6, cast)}
+        draft._stamp_storyboard(job)
+        draft._save(job)
+        before = draft._read(self.ident)
+        status, error, _ = client.req("POST", f"/api/film/drafts/{self.ident}/storyboard-edit",
+                                      {"sha256": "f" * 64, "index": 0, "description": "Conflicting change",
+                                       "image_prompt": "Cat at a door", "motion_prompt": "Cat turns"})
+        self.assertEqual(status, 409, error)
+        self.assertEqual(error["error"], "storyboard_revision_conflict")
+        self.assertEqual(draft._read(self.ident), before)
+
     def test_http_rejects_retired_submission_and_scene_edit_contracts(self):
         client = owner_http_fixture.OwnerHttpFixture()
         client.setUp()
@@ -1508,7 +1528,8 @@ class DraftTests(unittest.TestCase):
             self.assertEqual(revised["status"], "STORYBOARD_REVIEW")
             self.assertNotIn("approved_storyboard_sha", revised)
             self.assertEqual(revised["board"]["scenes"][1]["motion_sha"], before)
-            self.assertEqual(client.req("POST", approval, {"sha256": job["storyboard_sha"]})[0], 400)
+            status, error, _ = client.req("POST", approval, {"sha256": job["storyboard_sha"]})
+            self.assertEqual((status, error["error"]), (409, "storyboard_revision_conflict"))
             self.assertEqual(client.req("POST", approval, {"sha256": revised["storyboard_sha"]})[0], 200)
             draft._work(draft._read(self.ident), nullcontext())
             result = draft._read(self.ident)
