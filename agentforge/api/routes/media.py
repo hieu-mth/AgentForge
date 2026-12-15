@@ -25,6 +25,7 @@ def handle(server, path, request, session=None):
             "storyboard-audio": {"sha256", "engine", "voice_name"},
             "storyboard-audio-direct": {"sha256", "engine", "voice_name", "voices"},
             "storyboard-continuity": {"sha256"},
+            "storyboard-blocking": {"sha256", "shot_ids", "cells"},
         }
         if len(parts) != 6 or parts[5] not in {"approve", "reject", "resume", "cancel", "delete", "visual-review", "visual-review-batch", "cloud-reconcile", "cloud-rejected", *storyboard}:
             raise ValueError("Unknown draft action")

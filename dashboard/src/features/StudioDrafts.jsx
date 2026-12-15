@@ -335,6 +335,8 @@ export function StudioDrafts({mutate,onCharacters}) {
         okText:'Tạo phiên bản mới',cancelText:'Để sau',
         onOk:()=>storyboard(reviewing,'regenerate',{index,scope}),
       }):null}
+      onBlocking={canEdit?(shot_ids,cells,done)=>
+        run('/'+reviewing.id+'/storyboard-blocking',{sha256:reviewing.storyboard_sha,shot_ids,cells},done):null}
       onContinuity={canEdit&&reviewing.brief.mode==='motion'?()=>modal.confirm({
         title:'AI lập lại liên tục chuyển động?',content:'AI sẽ chọn kiểu nối từng cảnh. Các cảnh thay đổi và cảnh phụ thuộc cần tạo lại; giữ phiên bản cũ. Model cloud có thể tính phí theo ngân sách production.',
         okText:'Lập kế hoạch',cancelText:'Hủy',onOk:()=>storyboard(reviewing,'continuity'),

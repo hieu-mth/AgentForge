@@ -544,7 +544,9 @@ def run_shot(scene, index, prepared, profile, save, cancelled, *, dispatch_guard
                   "\nAudio direction: " + scene.get("audio", "") +
                   ". Keep the original actions; do not invent dialogue.")[:5000]
         limit = getattr(transport, "MAX_PROMPT_CHARS", None)
-        if limit is not None:
+        if limit is not None and scene.get("blocking_map"):
+            prompt = draft_continuity.prompt(scene, image_input=image is not None, limit=limit)
+        elif limit is not None:
             # Preserve the action instead of losing it behind a long image prompt.
             action = draft_continuity.prompt(scene, image_input=image is not None)
             if image is None:
