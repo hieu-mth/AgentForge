@@ -641,9 +641,7 @@ try {
   await storyboardDialog.getByRole('button',{name:'Sửa cảnh',exact:true}).click();
   const angleEditor=settings.getByRole('dialog',{name:'Sửa cảnh 1',exact:true});
   const shotReferenceSelect=angleEditor.getByRole('combobox',{name:'Ảnh tham chiếu cho shot',exact:true});
-  await shotReferenceSelect.click();
-  const shotOptions=await shotReferenceSelect.getAttribute('aria-controls');
-  await settings.locator('[id="'+shotOptions+'"]').getByRole('option',{name:'Nghiêng trái',exact:true}).click();
+  await shotReferenceSelect.selectOption({label:'Nghiêng trái'});
   await angleEditor.getByRole('textbox',{name:'Dấu hiệu kiểm cảnh',exact:true}).fill(actionCheck);
   await angleEditor.getByRole('button',{name:'Lưu cảnh',exact:true}).click();
   await angleEditor.waitFor({state:'hidden'});

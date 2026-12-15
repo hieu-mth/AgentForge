@@ -456,10 +456,11 @@ export function StudioDrafts({mutate,onCharacters}) {
         </Form.Item>
         {!editor.adding&&editor.job.character_reference?.mode==='angle'&&editor.scene.reference_image&&
           <Form.Item name="reference_override" label="Ảnh tham chiếu cho shot">
-            <Select aria-label="Ảnh tham chiếu cho shot" getPopupContainer={trigger=>trigger.parentElement} virtual={false} options={[
-              {value:'auto',label:'Tự chọn theo góc máy'},
-              ...editor.job.character_reference.images.map(item=>({value:item.role,label:referenceRoleLabels[item.role]})),
-            ]}/>
+            <select aria-label="Ảnh tham chiếu cho shot" className="storyboard-reference-select">
+              <option value="auto">Tự chọn theo góc máy</option>
+              {editor.job.character_reference.images.map(item=>
+                <option key={item.role} value={item.role}>{referenceRoleLabels[item.role]}</option>)}
+            </select>
           </Form.Item>}
         <Form.Item name="motion_prompt" label="Prompt chuyển động" rules={[{required:true,whitespace:true}]}
           hidden={editor.job.brief.mode!=='motion'} initialValue={editor.adding?videoModes.still:undefined}>
