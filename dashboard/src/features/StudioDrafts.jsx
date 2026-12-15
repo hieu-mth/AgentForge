@@ -434,13 +434,14 @@ export function StudioDrafts({mutate,onCharacters}) {
     </Modal>}
     {scenePreview&&<Modal open title={'Chuyển động cảnh '+(scenePreview.index+1)} footer={null}
       onCancel={()=>setScenePreview(null)}>
-      <StudioPreview key={scenePreview.sha} initiallyOpen label="Xem clip chuyển động" filename="motion.mp4"
+      <StudioPreview key={scenePreview.sha} initiallyOpen portraitPreview label="Xem clip chuyển động" filename="motion.mp4"
         url={API+'/'+scenePreview.id+'/motion-'+scenePreview.index+'?v='+scenePreview.sha}/>
     </Modal>}
     {preview&&<Modal open title={draftTitle(preview)} footer={null}
       onCancel={()=>setPreviewId(null)}>
       <StudioPreview key={preview.video_sha} url={API+'/'+preview.id+'/preview?v='+preview.video_sha}
-        filename="draft.mp4" label="Xem bản nháp MP4" initiallyOpen reviewActions={preview.status==='REVIEW'?playable=><>
+        filename="draft.mp4" label="Xem bản nháp MP4" initiallyOpen
+        portraitPreview={preview.brief.ratio==='16:9'} reviewActions={preview.status==='REVIEW'?playable=><>
         <Button type="primary" disabled={pending||!playable} onClick={()=>modal.confirm({
           title:'Xác nhận đã xem bản dựng?',
           content:audioTrack===false?'MP4 không có track âm thanh. Chỉ duyệt nếu bạn chủ ý để clip im lặng và đã kiểm tra các cảnh, điểm cắt và đoạn kết.':

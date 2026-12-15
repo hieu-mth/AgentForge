@@ -340,6 +340,10 @@ code{font-family:ui-monospace,"Cascadia Code",Consolas,monospace;font-size:.88em
 .studio-preview-actions>.ant-space{min-width:0}
 .studio-preview-actions>a{flex:none;margin-inline-start:auto}
 .studio-preview{display:block;width:100%;max-height:55vh;border-radius:10px;background:#121520}
+.studio-framing-tools{margin:4px 0 10px}
+.studio-framing-tools p{margin:8px 0 0}
+.studio-preview.studio-preview-portrait{width:min(100%,29vh,270px);height:auto;aspect-ratio:9/16;
+  max-height:none;margin-inline:auto;object-fit:cover}
 .studio-drawer-content p + .ant-btn,.studio-shot-list{margin-top:12px}
 .studio-shot-list li{padding:10px 12px;border:1px solid var(--env-border);border-radius:10px}
 .studio-shot-list li > div{margin-top:4px}
