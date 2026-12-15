@@ -494,14 +494,18 @@ export function StudioDrafts({mutate,onCharacters}) {
           <Input.TextArea maxLength={600}/>
         </Form.Item>
         <>
-          <Form.Item name="scene_notes" label="Bối cảnh, trang phục, đạo cụ và góc máy">
+          <Form.Item name="scene_notes" label="Bối cảnh, trang phục, đạo cụ và góc máy"
+            extra="Chỉ mô tả những gì máy quay thấy. Không nhập phụ đề, chữ chèn hay cắt sang đen vào prompt.">
             <Input.TextArea maxLength={240}/>
           </Form.Item>
           {!editor.adding&&<Form.Item name="action_check" label="Dấu hiệu kiểm cảnh"
             extra="Một điều người xem kiểm được trong clip. Không đổi prompt hay yêu cầu tạo lại ảnh/clip độc lập.">
             <Input.TextArea maxLength={180} placeholder="Ví dụ: Điện thoại chỉ bắt đầu trượt sau khi chân Bắp chạm vào."/>
           </Form.Item>}
-          <Form.Item name="caption" label="Phụ đề của cảnh"><Input maxLength={220}/></Form.Item>
+          <Form.Item name="caption" label="Phụ đề của cảnh"
+            extra="Xuất thành tệp SRT riêng, không vẽ chữ vào hình hay chèn sẵn vào MP4.">
+            <Input maxLength={220}/>
+          </Form.Item>
         </>
         </>}
         <Button type="primary" htmlType="submit" loading={pending}>Lưu cảnh</Button>
