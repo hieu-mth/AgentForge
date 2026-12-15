@@ -814,7 +814,12 @@ try {
   await settings.getByRole('dialog',{name:'Bỏ thay đổi chưa lưu?',exact:true})
     .getByRole('button',{name:'Bỏ thay đổi',exact:true}).click();
   await shotEditor.waitFor({state:'hidden'});
-  await settings.keyboard.press('Escape');
+  await failedStoryboard.getByRole('button',{name:'Sửa cảnh',exact:true}).click();
+  if(await shotEditor.getByLabel('Prompt chuyển động',{exact:true}).inputValue()!=='Cat sits calmly')
+    throw new Error('Explicitly discarded text must not overwrite the saved prompt');
+  await shotEditor.locator('.ant-modal-close').click();
+  await shotEditor.waitFor({state:'hidden'});
+  await failedStoryboard.locator('.ant-modal-close').click();
   await failedStoryboard.waitFor({state:'hidden'});
   cancelledDraft={...draftFixture,id:'c'.repeat(32),status:'CANCELLED',worker_active:false,board:null,
     brief:{...draftFixture.brief,idea:'Bản nháp đã hủy'}};
