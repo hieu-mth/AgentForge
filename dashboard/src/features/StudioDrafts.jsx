@@ -96,10 +96,12 @@ export function StudioDrafts({mutate,onCharacters}) {
   const [starting,setStarting]=useState(false);
   const [error,setError]=useState(null);
   const [editor,setEditor]=useState(null);
-  const [editorDirty,setEditorDirty]=useState(false);
+  const [editorChanges,setEditorChanges]=useState({});
+  const [editorConflict,setEditorConflict]=useState(false);
   function editShot(next){
     setError(null);
-    setEditorDirty(false);
+    setEditorChanges({});
+    setEditorConflict(false);
     setEditor(next);
   }
   const [missing,setMissing]=useState([]);
@@ -165,6 +167,8 @@ export function StudioDrafts({mutate,onCharacters}) {
       await reload();
     } catch(failure) {
       setError(draftError(failure));
+      if(failure.code==='storyboard_revision_conflict'&&
+          /\/storyboard-(?:rewrite|add|edit)$/.test(path))setEditorConflict(true);
       if(failure.code==='draft_not_found'&&path!=='/start') {
         setMissing(ids=>[...ids,path.split('/')[1]]);
         // Keep open input readable so deleted drafts do not also discard the user's text.
@@ -266,6 +270,13 @@ export function StudioDrafts({mutate,onCharacters}) {
   }
 
   const editorMissing=editor&&missing.includes(editor.job.id);
+  const editorCannotSave=Boolean(editorMissing||editorConflict);
+  const recoverableFields={description:'Nội dung cảnh',image_prompt:'Prompt ảnh',motion_prompt:'Prompt chuyển động',
+    scene_notes:'Ghi chú hình ảnh',caption:'Phụ đề',action_check:'Dấu hiệu kiểm cảnh',
+    feedback:'Yêu cầu viết lại',reference_override:'Góc ảnh tham chiếu'};
+  const editorDirty=Object.keys(editorChanges).length>0;
+  const recoveryText=Object.entries(recoverableFields).filter(([key])=>Object.hasOwn(editorChanges,key))
+    .map(([key,label])=>label+':\n'+(editorChanges[key]||'[đã xóa]')).join('\n\n');
   const initialEditorValues=editor?{
     ...editor.scene,description:editor.scene.shot_description??editor.scene.description,
     ...(editor.adding?{motion_prompt:videoModes.still}:{}),
@@ -479,15 +490,19 @@ export function StudioDrafts({mutate,onCharacters}) {
       maskClosable={false} closable={!pending} keyboard={!pending}
       onCancel={()=>closeStudioEditor(modal,{dirty:editorDirty,busy:busy.current,onClose:()=>setEditor(null)})}>
       {error&&<Alert showIcon type="error" message={error}
-        description={editorMissing?'Bạn vẫn có thể sao chép nội dung vừa nhập trước khi đóng.':undefined}/>}
+        description={editorConflict
+          ?'Bản trên máy chủ đã thay đổi. Lưu lại nội dung bên dưới rồi mở lại cảnh từ storyboard mới; hệ thống không ghi đè.'
+          :editorMissing?'Bạn vẫn có thể lấy nội dung vừa nhập trước khi đóng.':undefined}
+        action={editorCannotSave&&recoveryText?<Button size="small" download={'canh-'+(editor.index+1)+'-chua-luu.txt'}
+          href={'data:text/plain;charset=utf-8,'+encodeURIComponent(recoveryText)}>Tải phần chưa lưu</Button>:null}/>}
       {!editor.adding&&editor.job.status==='FAILED'&&<Alert type="info" showIcon
         message="Sửa riêng shot này"
         description="Chỉ sửa prompt chuyển động nếu ảnh nguồn đã phù hợp. Thay prompt ảnh hoặc ghi chú hình ảnh sẽ yêu cầu tạo lại ảnh. Clip độc lập đã xác minh được giữ; clip tiếp nối phụ thuộc có thể cần tạo lại. Cần duyệt phiên bản mới trước khi sản xuất."/>}
       <Form layout="vertical" initialValues={initialEditorValues}
         disabled={pending}
-        onValuesChange={(_,values)=>setEditorDirty(Object.keys(values).some(key=>
-          (values[key]??'')!==(initialEditorValues[key]??'')))}
-        onFinish={values=>!editorMissing&&
+        onValuesChange={(_,values)=>setEditorChanges(Object.fromEntries(Object.entries(values).filter(([key,value])=>
+          (value??'')!==(initialEditorValues[key]??''))))}
+        onFinish={values=>!editorCannotSave&&
         run('/'+editor.job.id+'/storyboard-'+(editor.rewrite?'rewrite':editor.adding?'add':'edit'),
           {...values,...(values.reference_override==='auto'?{reference_override:null}:{}),
             index:editor.index,sha256:editor.job.storyboard_sha},()=>setEditor(null))}>
@@ -527,7 +542,7 @@ export function StudioDrafts({mutate,onCharacters}) {
           </Form.Item>
         </>
         </>}
-        <Button type="primary" htmlType="submit" loading={pending} disabled={Boolean(editorMissing)}>Lưu cảnh</Button>
+        <Button type="primary" htmlType="submit" loading={pending} disabled={editorCannotSave}>Lưu cảnh</Button>
       </Form>
     </Modal>}
   </>;

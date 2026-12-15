@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 from agentforge.api import auth
 from agentforge.api.static import _react_asset
 from agentforge.api.routes import read
-from agentforge.features.film_studio.draft_pipeline import DraftNotFound, DraftStoreUnavailable
+from agentforge.features.film_studio.draft_pipeline import DraftNotFound, DraftStoreUnavailable, StoryboardConflict
 from agentforge.api.routes.mutations import _owner_action
 
 MAX_BODY = 65536
@@ -161,6 +161,8 @@ class _Handler(BaseHTTPRequestHandler):
             return self._blocked(404, "draft_not_found")
         except DraftStoreUnavailable as exc:
             return self._reply(503, {"error": "draft_storage_unavailable", "message": str(exc)})
+        except StoryboardConflict as exc:
+            return self._reply(409, {"error": "storyboard_revision_conflict", "message": str(exc)})
         except (ValueError, KeyError, TypeError, PermissionError, FileExistsError) as exc:
             # Do not echo arbitrary input or secrets into an error response.
             msg = str(exc)[:180]
