@@ -22,7 +22,7 @@ function savedBrief(){
   }
 }
 
-export function StudioBriefForm({hub,pending,waiting,onCharacters,onSubmit}){
+export function StudioBriefForm({hub,pending,waiting,onCharacters,onSubmit,scriptRef}){
   const [form]=Form.useForm();
   const [initialBrief]=useState(savedBrief);
   const [saveFailed,setSaveFailed]=useState(false);
@@ -69,7 +69,9 @@ export function StudioBriefForm({hub,pending,waiting,onCharacters,onSubmit}){
   }
   return (
     <Card className="env-panel studio-composer" title="Tạo video mới"
-      extra={<Button onClick={onCharacters}>Thư viện nhân vật</Button>}>
+      extra={<Button onClick={onCharacters} aria-label="Thư viện nhân vật">
+        <span className="studio-cast-label-full">Thư viện nhân vật</span><span className="studio-cast-label-short" aria-hidden="true">Nhân vật</span>
+      </Button>}>
     <Form aria-label="Tạo video mới" form={form} layout="vertical" onFinish={values=>onSubmit({...values,...(referenceEnabled?{characterReferenceRevision:referencePack.revision,characterReferenceMode:mode,characterReferenceId:selected.id}:{})},resetBrief)} initialValues={initialBrief}
       onValuesChange={(changed,next)=>{
         if('casting' in changed||'characterIds' in changed){
@@ -91,7 +93,7 @@ export function StudioBriefForm({hub,pending,waiting,onCharacters,onSubmit}){
         extra={<span className="draft-editor-count">
           {characterCount.toLocaleString('vi-VN')} / {limit?.toLocaleString('vi-VN')??'—'} ký tự
         </span>}>
-        <Input.TextArea autoSize={{minRows:6,maxRows:20}} spellCheck={false}
+        <Input.TextArea ref={scriptRef} autoSize={{minRows:5,maxRows:20}} spellCheck={false}
           placeholder="Mô tả ý tưởng hoặc nhập kịch bản bạn muốn AI thực hiện..."/>
       </Form.Item>
       {hub.error&&<Alert type="warning" showIcon message="Chưa đọc được giới hạn sản xuất" action={<Button onClick={hub.reload}>Thử lại</Button>}/>}

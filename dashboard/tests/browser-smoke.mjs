@@ -366,9 +366,16 @@ try {
   await page2.getByRole('list',{name:'Các bước sản xuất'}).waitFor();
   const workbench=page2.locator('.studio-workbench');
   await workbench.locator('.studio-composer').waitFor();
+  const stage=page2.getByRole('region',{name:'Bàn dựng',exact:true});
+  await stage.getByRole('button',{name:'Viết kịch bản'}).focus();
+  await page2.keyboard.press('Enter');
+  if(!await page2.getByLabel('Nội dung video',{exact:true}).evaluate(el=>el===document.activeElement))
+    throw new Error('Stage keyboard action did not focus the script');
+  await page2.evaluate(()=>window.scrollTo(0,0));
   const sideBySide=()=>workbench.evaluate(node=>{
-    const [composer,queue]=node.children;
-    return composer.getBoundingClientRect().right<=queue.getBoundingClientRect().left;
+    const stage=node.querySelector('.studio-stage');
+    const queue=node.querySelector('.studio-drafts-list');
+    return stage.getBoundingClientRect().right<=queue.getBoundingClientRect().left;
   });
   if(!await sideBySide())throw new Error('Studio workbench should show editor and queue side by side at 1440px');
   if(process.env.AGENTFORGE_UI_SCREENSHOT_DIR)
@@ -388,11 +395,16 @@ try {
   }
   if(process.env.AGENTFORGE_UI_SCREENSHOT_DIR){
     await page2.getByRole('button',{name:'Sáng'}).click();
-    await page2.waitForFunction(()=>document.documentElement.dataset.theme==='light');
-    await page2.screenshot({path:join(process.env.AGENTFORGE_UI_SCREENSHOT_DIR,'studio-dien-thoai.png')});
+    await page2.waitForFunction(()=>document.documentElement.dataset.theme==='light'&&
+      getComputedStyle(document.querySelector('.studio-composer textarea')).backgroundColor==='rgb(241, 236, 250)');
+    await page2.screenshot({path:join(process.env.AGENTFORGE_UI_SCREENSHOT_DIR,'studio-dien-thoai.png'),animations:'disabled'});
     await page2.getByRole('button',{name:'Tối'}).click();
     await page2.waitForFunction(()=>document.documentElement.dataset.theme==='dark');
   }
+  await page2.setViewportSize({width:320,height:850});
+  const compactHeader=workbench.locator('.studio-composer .ant-card-head-title');
+  if(await compactHeader.evaluate(el=>el.scrollWidth>el.clientWidth+1))
+    throw new Error('Composer heading is clipped at 320px');
   await page2.setViewportSize({width:1440,height:900});
   overviewDrafts=[{id:'d'.repeat(32),board:{title:'Video đã duyệt'},status:'APPROVED',video_sha:'fixture'}];
   await page2.goto(origin+'/dashboard/#/overview',{waitUntil:'networkidle'});
@@ -667,7 +679,11 @@ try {
       throw new Error(`Draft icons differ in alignment or visible height: ${JSON.stringify(bounds)}`);
   }
   await checkDraftIconsAligned(settings.getByRole('tab',{name:/^Ý tưởng mới/}),['Xem storyboard','Xóa bản nháp']);
-  await settings.getByRole('button',{name:'Xem storyboard',exact:true}).click();
+  const activeStage=settings.getByRole('region',{name:'Bàn dựng',exact:true});
+  const storyboardPhase=activeStage.getByRole('list',{name:'Các bước sản xuất'});
+  if(!(await storyboardPhase.locator('[aria-current="step"]').textContent()).includes('Storyboard'))
+    throw new Error('Stage did not reflect the current draft storyboard');
+  await activeStage.getByRole('button',{name:'Mở storyboard',exact:true}).click();
   const storyboardDialog=settings.getByRole('dialog',{name:'Ý tưởng mới'});
   await storyboardDialog.getByText('Ảnh tham chiếu cho shot · Nghiêng trái',{exact:true}).waitFor();
   const anglePreview=storyboardDialog.getByRole('img',{name:'Ảnh tham chiếu: Nghiêng trái',exact:true});
@@ -720,8 +736,19 @@ try {
     return input.getBoundingClientRect().right<=suffix.left&&suffix.right<=actions.left&&actions.width>20;
   }))throw new Error('Storyboard number, unit and controls overlap on hover');
   await storyboardDialog.getByText('Các cảnh',{exact:true}).click();
+  let shotImageAttempts=0;
+  await settings.route('**/api/film/drafts/*/scene-1?*',route=>{
+    if(++shotImageAttempts===1)return route.fulfill({status:404});
+    return route.fulfill({contentType:'image/svg+xml',body:
+      '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="0 0 640 360"><rect width="640" height="360" rx="12" fill="#31234c"/><circle cx="480" cy="65" r="55" fill="#ffc594"/><path d="M0 277L185 128L345 257L482 139L640 268V360H0Z" fill="#7854a0"/><path d="M0 315L255 200L415 307L640 204V360H0Z" fill="#4c386f"/><text x="24" y="328" fill="#f5e6ff" font-family="sans-serif" font-size="20">FRAME MẪU</text></svg>'});
+  });
   await storyboardDialog.getByRole('button',{name:/Cảnh 02/}).click();
   await storyboardDialog.getByRole('heading',{name:'Cảnh 2',exact:true}).waitFor();
+  await storyboardDialog.getByText('Ảnh cảnh 2: chưa tải được.',{exact:true}).waitFor();
+  await storyboardDialog.getByRole('button',{name:'Tải lại ảnh',exact:true}).click();
+  const sceneImage=storyboardDialog.getByRole('img',{name:'Ảnh cảnh 2',exact:true});
+  await sceneImage.evaluate(img=>img.decode());
+  if(shotImageAttempts!==2)throw new Error('Storyboard must retry the failed keyframe once, only on request');
   const reviewViewport=settings.viewportSize();
   if(process.env.AGENTFORGE_STORYBOARD_SCREENSHOT){
     await settings.setViewportSize({width:1440,height:1000});

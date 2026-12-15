@@ -103,3 +103,9 @@
 .storyboard-scene-title span {font-variant-numeric:tabular-nums}
 .storyboard-footer {background:var(--env-raised)}
 .storyboard-blocking-cell {border-color:var(--line)}
+
+.storyboard-frame-error {
+  display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;
+  min-height:48px;padding:9px 12px;border:1px dashed var(--line);border-radius:8px;
+  background:var(--env-raised);color:var(--muted);
+}

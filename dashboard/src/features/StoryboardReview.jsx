@@ -9,6 +9,17 @@ import {groupDraftScenes} from './studioScenes.js';
 import {productionMethodLabels,cloudSecondsRemainingEstimate} from './studioDuration.js';
 import './storyboard-review.css';
 
+function ShotImage({src,alt,width}){
+  const [attempt,setAttempt]=useState(0);
+  const [failed,setFailed]=useState(false);
+  if(failed)return <div className="storyboard-frame-error" role="status">
+    <span>{alt}: chưa tải được.</span>
+    <Button size="small" onClick={()=>{setAttempt(n=>n+1);setFailed(false);}}>Tải lại ảnh</Button>
+  </div>;
+  const url=attempt?src+(src.includes('?')?'&':'?')+'retry='+attempt:src;
+  return <Image loading="lazy" alt={alt} width={width} src={url} onError={()=>setFailed(true)}/>;
+}
+
 export function StoryboardReview({job,initialShot=null,modelRoutes,busy,error,onClose,onApprove,onEdit,onRewrite,onAdd,onMove,onRemove,onPreview,onDuration,onRegenerate,onVisualReview,onVisualReviewBatch,onQualityRepair,onRestoreEdit,onAudio,onContinuity,onAudioDirect,onBlocking}){
   const [shot,setShot]=useState(initialShot);
   const [seconds,setSeconds]=useState(null);
@@ -168,7 +179,7 @@ export function StoryboardReview({job,initialShot=null,modelRoutes,busy,error,on
         {shotReference&&<div className="storyboard-context">
           <strong>Ảnh tham chiếu cho shot · {referenceRoleLabels[shotReference.role]}</strong>
           <p className="env-muted">{scene.reference_override?'Đã chọn thủ công':shotReference.role==='primary'?'Tự chọn chân dung nếu chưa rõ góc hoặc thiếu ảnh đúng góc':'Tự chọn theo góc máy'}</p>
-          <Image loading="lazy" width={80} alt={'Ảnh tham chiếu: '+referenceRoleLabels[shotReference.role]}
+          <ShotImage key={shotReference.sha256} width={80} alt={'Ảnh tham chiếu: '+referenceRoleLabels[shotReference.role]}
             src={`/api/characters/${reference.character_id}/references/${reference.revision}/${shotReference.role}`}/>
         </div>}
         {scene.shot_reason&&!authoredScenes&&<p className="env-muted">{scene.shot_reason}</p>}
@@ -186,7 +197,7 @@ export function StoryboardReview({job,initialShot=null,modelRoutes,busy,error,on
         {onBlocking&&scene.shot_id&&<Button disabled={busy} onClick={()=>setBlocking(scene)}>Sửa sơ đồ bối cảnh</Button>}
         {scene.asset&&<div className="storyboard-image">
           <p className="env-muted">{chained?'Ảnh dự kiến (không phải frame nguồn tiếp nối)':'Ảnh keyframe đã tạo'}</p>
-          <Image loading="lazy" alt={'Ảnh cảnh '+(index+1)}
+          <ShotImage key={scene.asset} alt={'Ảnh cảnh '+(index+1)}
             src={'/api/film/drafts/'+job.id+'/scene-'+index+'?v='+scene.asset}/></div>}
         {chained&&previous?.motion_sha&&<Button onClick={()=>onPreview(index-1,previous.motion_sha)}>Xem clip nguồn tiếp nối (shot trước)</Button>}
         {activeGroup?.original&&<div className="storyboard-original-scene"><ScriptContent text={activeGroup.original}/></div>}

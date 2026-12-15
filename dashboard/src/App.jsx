@@ -208,9 +208,10 @@ export default function App(){
           </div>
         </div>
         <Space className="af-header-actions" size={10}>
-          <Button icon={<ReloadOutlined/>} onClick={()=>confirmDiscard(()=>refresh())}>Kiểm tra đăng nhập</Button>
+          <Button icon={<ReloadOutlined/>} aria-label="Kiểm tra đăng nhập" title="Kiểm tra đăng nhập" onClick={()=>confirmDiscard(()=>refresh())}><span className="af-utility-label">Kiểm tra đăng nhập</span></Button>
           <Button icon={mode==='dark'?<SunOutlined/>:<MoonOutlined/>}
-            onClick={toggle}>{mode==='dark'?'Sáng':'Tối'}</Button>
+            aria-label={mode==='dark'?'Sáng':'Tối'} title={mode==='dark'?'Bật nền sáng':'Bật nền tối'}
+            onClick={toggle}><span className="af-utility-label">{mode==='dark'?'Sáng':'Tối'}</span></Button>
         </Space>
       </Header>
       <Content className="af-content">

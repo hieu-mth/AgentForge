@@ -1,0 +1,58 @@
+/* The stage shows actual draft state. The vignette is decoration, never a clip thumbnail. */
+.studio-stage {
+  color:#fbf5ff;min-width:0;overflow:hidden;border-radius:14px;border:1px solid #563e82;
+  background:#211735;box-shadow:0 12px 34px #0a061520;
+}
+.studio-stage-head {
+  display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:49px;
+  padding:9px 16px;background:#211735;color:#dfd2fa;border-bottom:1px solid #553e77;
+}
+.studio-stage-head > div {display:flex;gap:8px;align-items:center;font-weight:680}
+.studio-stage-mode {
+  color:#e9dcfc;background:#3c295b;border:1px solid #5f4989;
+  border-radius:999px;padding:4px 9px;text-align:center;font-size:11px;
+}
+.studio-stage-body {
+  isolation:isolate;position:relative;display:grid;grid-template-columns:minmax(0,1.4fr) minmax(140px,.8fr);
+  min-height:202px;overflow:hidden;
+  background:radial-gradient(ellipse at 87% 8%,#9b69db 0%,transparent 53%),
+    linear-gradient(129deg,#2d1d4e 13%,#4b2981 64%,#34204d);
+}
+.studio-stage-copy {position:relative;z-index:1;padding:20px 18px 22px clamp(18px,3vw,30px)}
+.studio-stage-kicker {
+  color:#e1cafe;font-size:10px;font-weight:730;letter-spacing:.12em;text-transform:uppercase;margin:0 0 8px;
+}
+.studio-stage-copy h2 {
+  margin:0;color:#fff7ff;font-size:clamp(22px,2.45vw,36px);letter-spacing:-.032em;line-height:1.13;
+  overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;
+}
+.studio-stage-hint {color:#eee0fa;line-height:1.45;margin:9px 0 15px;font-size:13px}
+.studio-stage-copy .ant-btn-primary {color:#24143b;background:#efe2ff;border-color:transparent;box-shadow:none}
+.studio-stage-copy .ant-btn-primary:hover {color:#24143b;background:#fff4ff}
+.studio-stage-art {position:relative;display:grid;place-content:center;pointer-events:none;padding-right:14px}
+.studio-stage-orbit {position:absolute;inset:10% -7% 8% 14%;border:1px solid #dfb9ff70;border-radius:50%;transform:rotate(-24deg)}
+.studio-stage-frame {
+  position:relative;display:grid;place-items:center;width:clamp(108px,13vw,215px);aspect-ratio:1.78;
+  color:#f2dfff;font-size:28px;border:1px solid #ebceff99;border-radius:9px;
+  background:linear-gradient(155deg,#bd8ef2,#6143a5 70%,#49327c);transform:rotate(-9deg);
+  box-shadow:7px 8px 0 #28173d,14px 15px 0 #22143280;
+}
+.studio-stage-frame::before {content:"";position:absolute;inset:7px;border:1px dashed #efdbffa0;border-radius:5px}
+.studio-stage-bars {position:absolute;bottom:14px;right:13px;display:flex;gap:4px}
+.studio-stage-bars i {height:5px;width:24px;border-radius:5px;background:#e9ceff70}
+.studio-stage-bars i:last-child {background:#f4daff}
+.studio-stage-phases {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin:0;padding:0;list-style:none;background:#211735}
+.studio-stage-phases li {
+  color:#d8c8ee;border-top:2px solid #3e2d58;
+  padding:11px 8px;display:flex;align-items:center;justify-content:center;gap:8px;font-size:12px;font-weight:620;min-width:0;
+}
+.studio-stage-phases li[aria-current=step] {
+  color:#fff7ff;border-top-color:#bd93f9;background:#382350;
+}
+.studio-stage-phases span {color:#d0a9f4;font:660 11px ui-monospace,Consolas,monospace}
+@media(max-width:600px){
+  .studio-stage-body {grid-template-columns:minmax(0,1fr);min-height:172px}
+  .studio-stage-art {display:none}
+  .studio-stage-copy {padding:17px 16px}
+  .studio-stage-phases li {gap:5px;font-size:11px;padding-inline:5px}
+}

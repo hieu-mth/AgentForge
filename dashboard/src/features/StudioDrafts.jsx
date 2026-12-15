@@ -2,6 +2,7 @@ import {AppTooltip} from '../components/AppTooltip.jsx';
 import {useEffect,useRef,useState} from 'react';
 import {Alert,App as AntApp,Button,Card,Collapse,Empty,Form,Input,Modal,Select,Space,Tabs,Tag} from 'antd';
 import {StudioBriefForm} from './StudioBriefForm.jsx';
+import {StudioStage} from './StudioStage.jsx';
 import {CaretRightFilled,CloseOutlined,DeleteOutlined,FileTextOutlined,PlayCircleOutlined,ReloadOutlined} from '@ant-design/icons';
 import {useResource,ResourceStatus} from '../use_resource.jsx';
 import {api,requestError} from '../api.js';
@@ -88,6 +89,7 @@ export function StudioDrafts({mutate,onCharacters}) {
   const busy=useRef(false);
   const request=useRef(null);
   const filmsRef=useRef(null);
+  const scriptRef=useRef(null);
   const [pending,setPending]=useState(false);
   const [scenePreview,setScenePreview]=useState(null);
   const [starting,setStarting]=useState(false);
@@ -256,7 +258,10 @@ export function StudioDrafts({mutate,onCharacters}) {
 
   return <>
     <div className="studio-workbench">
-    <StudioBriefForm hub={hub} pending={pending} waiting={waiting} onCharacters={onCharacters} onSubmit={submit}/>
+    <StudioStage job={featured??visibleDrafts[0]} labels={labels}
+      onWrite={()=>scriptRef.current?.focus()}
+      onStoryboard={openStoryboard} onVideo={job=>setPreviewId(job.id)}/>
+    <StudioBriefForm hub={hub} pending={pending} waiting={waiting} onCharacters={onCharacters} onSubmit={submit} scriptRef={scriptRef}/>
     <Card ref={filmsRef} className="env-panel studio-drafts-list" title="Video của bạn"
       extra={!listError&&<Button icon={<ReloadOutlined/>} onClick={()=>{reload();refreshCapacity();}}
         loading={resource.loading}>Làm mới</Button>}>
