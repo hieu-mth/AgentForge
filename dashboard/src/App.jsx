@@ -1,6 +1,6 @@
 import {Component,lazy,Suspense,useCallback,useEffect,useRef,useState} from 'react';
 import {Alert,App as AntApp,Button,Drawer,Form,Input,Layout,Menu,Space,Spin,Tabs,Typography} from 'antd';
-import {AppstoreOutlined,ArrowRightOutlined,CodeOutlined,DashboardOutlined,LockOutlined,MenuOutlined,MoonOutlined,
+import {ArrowRightOutlined,CodeOutlined,DashboardOutlined,LockOutlined,MenuOutlined,MoonOutlined,
   PlayCircleOutlined,ReloadOutlined,SendOutlined,SettingOutlined,
   SunOutlined,UserOutlined,VideoCameraOutlined} from '@ant-design/icons';
 import {api,onAuthExpired,requestError} from './api.js';
@@ -180,19 +180,19 @@ export default function App(){
   }
   const sidebar=<>
     <div className="af-brand">
-      <span className="af-brand-mark" aria-hidden="true"><AppstoreOutlined/></span>
-      <div><strong>AgentForge</strong><small>LOCAL-FIRST AI STUDIO</small></div>
+      <span className="af-brand-mark" aria-hidden="true">Af<span>.</span></span>
+      <div><strong>AgentForge</strong><small>FILM WORKSPACE</small></div>
     </div>
-    <div className="af-sidebar-label">WORKSPACE</div>
+    <div className="af-sidebar-label">KHÔNG GIAN LÀM VIỆC</div>
     <Menu theme="dark" mode="inline" selectedKeys={[group]} items={MENU_ITEMS}
       onClick={({key})=>navigate(defaultSection(key))}/>
     <div className="af-sidebar-bottom">
       <span className="af-sidebar-bottom-indicator"/>
-      <div><strong>Không gian local</strong><small>127.0.0.1 · Quyền Owner</small></div>
+      <div><strong>Phiên Owner</strong><small>AgentForge local</small></div>
     </div>
   </>;
   return <Layout className="app-shell" style={{minHeight:'100vh'}}>
-    <Sider className="af-sidebar" breakpoint="lg" collapsedWidth="0" width={244}
+    <Sider className="af-sidebar" breakpoint="lg" collapsedWidth="0" width={224}
       trigger={null}>{sidebar}</Sider>
     <Drawer className="af-mobile-drawer" placement="left" width={256} title="Điều hướng"
       open={mobileNavOpen} onClose={()=>setMobileNavOpen(false)}>
@@ -204,7 +204,7 @@ export default function App(){
           <Button className="af-mobile-nav-toggle" aria-label="Mở điều hướng"
             icon={<MenuOutlined/>} onClick={()=>setMobileNavOpen(true)}/>
           <div className="af-header-title">
-            <span>AGENTFORGE / WORKSPACE</span><strong>{labelFor(section)}</strong>
+            <span>Không gian sản xuất</span><strong>{labelFor(section)}</strong>
           </div>
         </div>
         <Space className="af-header-actions" size={10}>

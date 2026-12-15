@@ -68,7 +68,7 @@ export function StudioBriefForm({hub,pending,waiting,onCharacters,onSubmit}){
     }
   }
   return (
-    <Card className="env-panel" title="Tạo video mới"
+    <Card className="env-panel studio-composer" title="Tạo video mới"
       extra={<Button onClick={onCharacters}>Thư viện nhân vật</Button>}>
     <Form aria-label="Tạo video mới" form={form} layout="vertical" onFinish={values=>onSubmit({...values,...(referenceEnabled?{characterReferenceRevision:referencePack.revision,characterReferenceMode:mode,characterReferenceId:selected.id}:{})},resetBrief)} initialValues={initialBrief}
       onValuesChange={(changed,next)=>{
@@ -91,12 +91,12 @@ export function StudioBriefForm({hub,pending,waiting,onCharacters,onSubmit}){
         extra={<span className="draft-editor-count">
           {characterCount.toLocaleString('vi-VN')} / {limit?.toLocaleString('vi-VN')??'—'} ký tự
         </span>}>
-        <Input.TextArea autoSize={{minRows:7,maxRows:20}} spellCheck={false}
+        <Input.TextArea autoSize={{minRows:6,maxRows:20}} spellCheck={false}
           placeholder="Mô tả ý tưởng hoặc nhập kịch bản bạn muốn AI thực hiện..."/>
       </Form.Item>
       {hub.error&&<Alert type="warning" showIcon message="Chưa đọc được giới hạn sản xuất" action={<Button onClick={hub.reload}>Thử lại</Button>}/>}
       {saveFailed&&<Alert type="warning" showIcon message="Trình duyệt không lưu được nội dung để khôi phục khi tải lại."/>}
-      <Space wrap align="start" size="middle">
+      <Space className="studio-composer-options" wrap align="start" size="middle">
         <Form.Item name="casting" label="Nhân vật">
           <Select aria-label="Nhân vật" style={{width:240}} options={[
             {value:'auto',label:'AI tự chọn nhân vật'},

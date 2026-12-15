@@ -29,7 +29,7 @@ export function Stat({icon,label,value,sub,progress}){
     <div className="env-stat-value">{value}</div>
     <div className="env-stat-sub">{sub}</div>
     {progress!==null&&progress!==undefined&&
-      <Progress percent={progress} showInfo={false} size="small" strokeColor="#7776ee"
+      <Progress percent={progress} showInfo={false} size="small" strokeColor="var(--primary)"
         trailColor="var(--env-track)" aria-label={'Đã sử dụng '+progress+'%'} />}
   </div>;
 }

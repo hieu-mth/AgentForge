@@ -255,6 +255,7 @@ export function StudioDrafts({mutate,onCharacters}) {
   }
 
   return <>
+    <div className="studio-workbench">
     <StudioBriefForm hub={hub} pending={pending} waiting={waiting} onCharacters={onCharacters} onSubmit={submit}/>
     <Card ref={filmsRef} className="env-panel studio-drafts-list" title="Video của bạn"
       extra={!listError&&<Button icon={<ReloadOutlined/>} onClick={()=>{reload();refreshCapacity();}}
@@ -323,6 +324,7 @@ export function StudioDrafts({mutate,onCharacters}) {
         </>,
       }))}/>}
     </Card>
+    </div>
     {reviewing&&<StoryboardReview key={reviewing.id+':'+storyboardSelection.shot} initialShot={storyboardSelection.shot} job={reviewing} modelRoutes={hub.data?.routes} busy={pending||running} error={editor?null:error}
       onClose={()=>setStoryboardSelection(null)}
       onApprove={()=>run('/'+reviewing.id+'/storyboard-approve',{sha256:reviewing.storyboard_sha},()=>setStoryboardSelection(null))}

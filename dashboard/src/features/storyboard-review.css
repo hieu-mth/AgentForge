@@ -93,3 +93,13 @@
   color: inherit;
   font: inherit;
 }
+
+.storyboard-review .ant-modal-container {background:var(--env-raised)}
+.storyboard-scenes button:not(.ant-btn) {border-radius:6px}
+.storyboard-scenes button[aria-pressed=true] {box-shadow:inset 2px 0 var(--primary)}
+.storyboard-detail,.storyboard-source {border-radius:8px}
+.storyboard-scene-title {padding-bottom:10px;border-bottom:1px solid var(--line)}
+.storyboard-scene-title h3 {letter-spacing:-.022em}
+.storyboard-scene-title span {font-variant-numeric:tabular-nums}
+.storyboard-footer {background:var(--env-raised)}
+.storyboard-blocking-cell {border-color:var(--line)}

@@ -345,7 +345,7 @@ try {
     tables=>tables.some(table=>table.scrollWidth>table.clientWidth+2));
   if(tableOverflow)throw new Error('Environment tables overflow on mobile');
   await page2.getByRole('button',{name:'Mở điều hướng'}).click();
-  await page2.getByText('LOCAL-FIRST AI STUDIO').last().waitFor();
+  await page2.getByText('FILM WORKSPACE').last().waitFor();
   await page2.keyboard.press('Escape');
   await page2.getByRole('button',{name:'Sáng'}).click();
   await page2.waitForFunction(()=>document.documentElement.dataset.theme==='light');
@@ -357,8 +357,43 @@ try {
   await page2.getByText('Tổng quan Video Studio',{exact:true}).waitFor();
   const overview=page2.locator('.overview-page');
   await overview.getByText('Chưa có video đã dựng hoặc tập phim trong workspace',{exact:true}).waitFor();
+  if(await overview.getByRole('heading',{level:1,name:'Tổng quan Video Studio'}).count()!==1)
+    throw new Error('Overview needs one primary workspace heading');
+  if(process.env.AGENTFORGE_UI_SCREENSHOT_DIR)
+    await page2.screenshot({path:join(process.env.AGENTFORGE_UI_SCREENSHOT_DIR,'tong-quan.png')});
   await overview.getByRole('button',{name:'Mở Video Studio'}).click();
   await page2.waitForURL('**/#/media-studio');
+  await page2.getByRole('list',{name:'Các bước sản xuất'}).waitFor();
+  const workbench=page2.locator('.studio-workbench');
+  await workbench.locator('.studio-composer').waitFor();
+  const sideBySide=()=>workbench.evaluate(node=>{
+    const [composer,queue]=node.children;
+    return composer.getBoundingClientRect().right<=queue.getBoundingClientRect().left;
+  });
+  if(!await sideBySide())throw new Error('Studio workbench should show editor and queue side by side at 1440px');
+  if(process.env.AGENTFORGE_UI_SCREENSHOT_DIR)
+    await page2.screenshot({path:join(process.env.AGENTFORGE_UI_SCREENSHOT_DIR,'studio-toi.png')});
+  await page2.setViewportSize({width:390,height:850});
+  if(await sideBySide())throw new Error('Studio workbench should stack on mobile');
+  const studioBounds=await page2.locator('.studio-page').evaluate(el=>{
+    if(el.scrollWidth<=el.clientWidth+1)return null;
+    const right=el.getBoundingClientRect().right;
+    return [...el.querySelectorAll('*')].map(node=>[node.tagName,String(node.className),Math.round(node.getBoundingClientRect().right-right)])
+      .filter(row=>row[2]>2).slice(0,14);
+  });
+  if(studioBounds){
+    if(process.env.AGENTFORGE_UI_SCREENSHOT_DIR)
+      await page2.screenshot({path:join(process.env.AGENTFORGE_UI_SCREENSHOT_DIR,'studio-overflow.png')});
+    throw new Error('Studio workbench overflows on mobile: '+JSON.stringify(studioBounds));
+  }
+  if(process.env.AGENTFORGE_UI_SCREENSHOT_DIR){
+    await page2.getByRole('button',{name:'Sáng'}).click();
+    await page2.waitForFunction(()=>document.documentElement.dataset.theme==='light');
+    await page2.screenshot({path:join(process.env.AGENTFORGE_UI_SCREENSHOT_DIR,'studio-dien-thoai.png')});
+    await page2.getByRole('button',{name:'Tối'}).click();
+    await page2.waitForFunction(()=>document.documentElement.dataset.theme==='dark');
+  }
+  await page2.setViewportSize({width:1440,height:900});
   overviewDrafts=[{id:'d'.repeat(32),board:{title:'Video đã duyệt'},status:'APPROVED',video_sha:'fixture'}];
   await page2.goto(origin+'/dashboard/#/overview',{waitUntil:'networkidle'});
   await overview.getByText('Video đã duyệt',{exact:true}).waitFor();
