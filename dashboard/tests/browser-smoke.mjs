@@ -1612,18 +1612,53 @@ try {
   const releaseFixture={release_id:releaseId,release_sha256:releaseSha,title:'Release fixture',
     status:'READY_FOR_MANUAL_HANDOFF',film_slug:'fixture',episode_id:'one',video_sha256:'c'.repeat(64)};
   const releasePath='/api/publishing/'+releaseId+'/'+releaseSha+'/preview';
-  let releaseLoads=0, releaseMutations=0;
-  await releasePage.route('**/api/**',route=>{
+  let releaseLoads=0, releaseMutations=0, resolveFirstReleaseSource;
+  const firstSourceGate=new Promise(resolve=>{resolveFirstReleaseSource=resolve;});
+  const sources=['first','second'].map((name,index)=>({id:String(index+1).repeat(32),status:'APPROVED',
+    receipt_sha:'d'.repeat(64),board:{title:'Bản '+name},film_slug:name,episode_id:'one',
+    episode_sha256:'e'.repeat(64),receipt_sha256:'d'.repeat(64),video_sha256:'f'.repeat(64),title:'Tên '+name}));
+  const sourcePath=source=>'/api/publishing/draft/'+source.id;
+  await releasePage.route('**/api/**',async route=>{
     const req=route.request(), path=new URL(req.url()).pathname;
     if(req.method()!=='GET'){releaseMutations++;return route.fulfill({status:403,json:{}});}
     if(path===releasePath){releaseLoads++;return route.fulfill({contentType:'video/webm',body:landscapeFixture});}
+    const source=sources.find(item=>path===sourcePath(item));
+    if(source){
+      if(source===sources[0])await firstSourceGate;
+      return route.fulfill({json:source});
+    }
     return route.fulfill({json:path==='/api/session'?{csrf:'fixture'}:
       path==='/api/publishing'?{releases:[releaseFixture]}:
       path==='/api/publishing/'+releaseId?releaseFixture:
       path==='/api/film/productions'?{episodes:[]}:
-      path==='/api/film/drafts'?{drafts:[]}:{}});
+      path==='/api/film/drafts'?{drafts:sources}:{}});
   });
   await releasePage.goto(origin+'/dashboard/#/channels');
+  const chooseSource=async source=>{
+    await releasePage.getByRole('combobox',{name:'Chọn video đã hoàn thành'}).click();
+    await releasePage.locator('.ant-select-dropdown:visible').getByText(source.board.title+' · Studio đã duyệt',{exact:true}).click();
+  };
+  await chooseSource(sources[0]);
+  await chooseSource(sources[1]);
+  await releasePage.getByText('Nguồn hợp lệ: second / one',{exact:true}).waitFor();
+  const delayedSource=releasePage.waitForEvent('requestfinished',{predicate:req=>new URL(req.url()).pathname===sourcePath(sources[0])});
+  resolveFirstReleaseSource();
+  await delayedSource;
+  await releasePage.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  if(await releasePage.getByText('Nguồn hợp lệ: first / one',{exact:true}).count()
+      ||await releasePage.getByRole('textbox',{name:'YouTube title'}).inputValue()!=='Tên second')
+    throw new Error('A delayed source response replaced a newer release selection');
+  const watched=releasePage.getByRole('checkbox',{name:'Tôi đã xem MP4 và phụ đề trên máy'});
+  const rights=releasePage.getByRole('checkbox',{name:'Tôi xác nhận có quyền dùng toàn bộ hình, nhạc và giọng đọc'});
+  await watched.check();
+  await rights.check();
+  await chooseSource(sources[0]);
+  await releasePage.getByText('Nguồn hợp lệ: first / one',{exact:true}).waitFor();
+  if(await watched.isChecked()||await rights.isChecked())
+    throw new Error('Release approval survived a source change');
+  await releasePage.getByRole('button',{name:'Chuẩn bị handoff local (Private)',exact:true}).click();
+  await releasePage.getByText('Xác nhận đã xem và có quyền dùng video này trước.',{exact:true}).waitFor();
+  console.log('Latest release source wins, and per-video confirmations are reset: PASS');
   await releasePage.getByRole('button',{name:'Inspect SHA',exact:true}).click();
   await releasePage.getByRole('button',{name:'Xem MP4 của bản phát hành',exact:true}).click();
   const releaseVideo=releasePage.locator('video[aria-label="Xem MP4 của bản phát hành"]');

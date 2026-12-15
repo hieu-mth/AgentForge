@@ -29,6 +29,7 @@ export function Publishing({mutate,data}) {
 
   const beginRead=useReadSequence();
   const beginReleaseRead=useReadSequence();
+  const beginSourceRead=useReadSequence();
   const beginHandoffRead=useReadSequence();
   const reload=useCallback(async()=>{
     const current=beginRead();
@@ -43,30 +44,36 @@ export function Publishing({mutate,data}) {
 
 
   const inspectEpisode=async value=>{
+    const current=beginSourceRead();
     setSelected(null);
+    prepareForm.setFieldsValue({title:"",owner_watched:false,rights_attested:false,
+      synthetic_media:true,made_for_kids:false});
     if(!value)return;
     try{
       if(value.startsWith('draft:')){
         const id=value.slice(6);
         const source=await api('/api/publishing/draft/'+id);
-        setSelected({draft_id:id,film_slug:source.film_slug,episode_id:source.episode_id,
+        if(!current())return;
+        setSelected({value,draft_id:id,film_slug:source.film_slug,episode_id:source.episode_id,
           proposal:{episode_sha256:source.episode_sha256},
           render:{receipt_sha256:source.receipt_sha256,video_sha256:source.video_sha256}});
-        prepareForm.setFieldValue('title',source.title.slice(0,100));
+        if(!prepareForm.getFieldValue('title'))prepareForm.setFieldValue('title',source.title.slice(0,100));
         return;
       }
       const [film,episode]=value.split(':');
       const detail=await api('/api/film/productions/'+film+'/'+episode);
+      if(!current())return;
       if(!detail.render){
         message.warning('Phim chưa có render-receipt SHA hợp lệ. Hoàn tất bản dựng và xác minh SHA trước.');
       } else{
-        setSelected({...detail,film_slug:film,episode_id:episode});
+        setSelected({...detail,value,film_slug:film,episode_id:episode});
       }
-    }catch(err){message.error(err.message||'Phim chưa đạt QA kỹ thuật');}
+    }catch(err){if(current())message.error(err.message||'Phim chưa đạt QA kỹ thuật');}
   };
 
   const prepare=values=>{
-    if(!selected?.render)return message.warning('Chọn phim đã render và inspect SHA trước');
+    if(!selected?.render||selected.value!==values.episode)return message.warning('Chọn phim đã render và inspect SHA trước');
+    if(!values.owner_watched||!values.rights_attested)return message.warning('Xác nhận đã xem và có quyền dùng video này trước.');
     modal.confirm({
       title:'Chuẩn bị hồ sơ upload private?',
       content:<Space direction="vertical">
