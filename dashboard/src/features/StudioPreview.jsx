@@ -1,11 +1,15 @@
 import {AppTooltip} from '../components/AppTooltip.jsx';
 import {useState} from 'react';
-import {Alert,Button,Space} from 'antd';
+import {Alert,Button,Segmented,Space} from 'antd';
 import {DownloadOutlined} from '@ant-design/icons';
 
-export function StudioPreview({url,filename,label,reviewActions,initiallyOpen=false}){
+export function StudioPreview({url,filename,label,reviewActions,initiallyOpen=false,portraitPreview=false}){
   const [preview,setPreview]=useState(initiallyOpen?'open':'idle');
   const [playable,setPlayable]=useState(false);
+  const [framing,setFraming]=useState('original');
+  const [position,setPosition]=useState('center');
+  const portrait=portraitPreview&&framing==='portrait';
+  const failed=preview==='error';
   return <>
     <div className="studio-preview-actions">
       <Space wrap>
@@ -19,10 +23,20 @@ export function StudioPreview({url,filename,label,reviewActions,initiallyOpen=fa
           href={url} download={filename}/>
       </AppTooltip>
     </div>
-    {preview==='open'&&<video className="studio-preview" controls playsInline preload={reviewActions?"auto":"metadata"}
+    {portraitPreview&&preview==='open'&&<div className="studio-framing-tools">
+      <Space wrap>
+        <Segmented aria-label="Khung xem trước" value={framing} onChange={setFraming}
+          options={[{label:'Khung gốc',value:'original'},{label:'Mô phỏng cắt 9:16',value:'portrait'}]}/>
+        {portrait&&<Segmented aria-label="Vị trí khung cắt" value={position} onChange={setPosition}
+          options={[{label:'Trái',value:'left'},{label:'Giữa',value:'center'},{label:'Phải',value:'right'}]}/>}
+      </Space>
+      {portrait&&<p className="env-muted">Chỉ xem thử vùng cắt. Không đổi, không lưu hoặc xuất lại MP4.</p>}
+    </div>}
+    {preview==='open'&&<video className={'studio-preview'+(portrait?' studio-preview-portrait':'')}
+      style={portrait?{objectPosition:position+' center'}:undefined} controls playsInline preload={reviewActions?"auto":"metadata"}
       aria-label={label} src={url} onLoadedData={()=>setPlayable(true)}
       onError={()=>{setPlayable(false);setPreview('error');}}/>}
-    {preview==='error'&&<Alert type="error" showIcon message="Không phát được MP4"
+    {failed&&<Alert type="error" showIcon message="Không phát được MP4"
       description="Hãy kiểm tra lại tính toàn vẹn của clip và phiên đăng nhập."/>}
   </>;
 }

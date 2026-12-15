@@ -801,7 +801,7 @@ try {
   cancelledDraft={...draftFixture,id:'c'.repeat(32),status:'CANCELLED',worker_active:false,board:null,
     brief:{...draftFixture.brief,idea:'Bản nháp đã hủy'}};
   draftFixture={...draftFixture,status:'REVIEW',worker_active:false,error:null,failed_scene:null,
-    created_at:'2026-06-20T03:00:00Z',video_sha:'fixture-video',receipt_sha:'fixture-receipt',
+    brief:{...draftFixture.brief,ratio:'16:9'},created_at:'2026-06-20T03:00:00Z',video_sha:'fixture-video',receipt_sha:'fixture-receipt',
     draft_output_audio:{video_sha:'fixture-video',track_present:false},subtitle_sha:'fixture-srt'};
   await settings.locator('.studio-drafts-list').getByRole('button',{name:'Làm mới',exact:false}).click();
   await settings.locator('.production-header').getByText('Bản dựng · chờ duyệt nội dung',{exact:true}).waitFor();
@@ -819,6 +819,39 @@ try {
     throw new Error('A draft must not be approvable when its MP4 cannot play');
   await settings.keyboard.press('Escape');
   await draftPreview.waitFor({state:'hidden'});
+  await settings.unroute('**/api/film/drafts/*/preview*');
+  // Synthetic red 32x18 VP8 fixture, not a user video. Browser must decode real media.
+  const landscapeFixture=Buffer.from('GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQJChYECGFOAZwEAAAAAAAIvEU2bdLpNu4tTq4QVSalmU6yBoU27i1OrhBZUrmtTrIHWTbuMU6uEElTDZ1OsggEjTbuMU6uEHFO7a1OsggIZ7AEAAAAAAABZAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVSalmsCrXsYMPQkBNgIxMYXZmNjEuNy4xMDNXQYxMYXZmNjEuNy4xMDNEiYhAX0AAAAAAABZUrmvIrgEAAAAAAAA/14EBc8WIwyfe02zXx76cgQAitZyDdW5kiIEAhoVWX1ZQOIOBASPjg4QCe8hq4JCwgSC6gRKagQJVsIRVuYEBElTDZ/tzc59jwIBnyJlFo4dFTkNPREVSRIeMTGF2ZjYxLjcuMTAzc3PWY8CLY8WIwyfe02zXx75nyKFFo4dFTkNPREVSRIeUTGF2YzYxLjE5LjEwMSBsaWJ2cHhnyKFFo4hEVVJBVElPTkSHkzAwOjAwOjAwLjEyNTAwMDAwMAAfQ7Z18eeBAKO+gQAAgBADAJ0BKiAAEgAARwiFhYiFhIgCAgJ1qgP4A/oCCFkMvQD+/W7z/+OZNzDE/45t//FhPA4oyP/xUQCjlYEAKgCxAQABEBAAGAAYWC/0AAhwAKOVgQBTALEBAAEQEAAYABhYL/QACHAAHFO7a5G7j7OBALeK94EB8YIBo/CBAw==','base64');
+  let cropPreviewLoads=0;
+  await settings.route('**/api/film/drafts/*/preview*',route=>{
+    cropPreviewLoads++;
+    return route.fulfill({contentType:'video/webm',body:landscapeFixture});
+  });
+  const portraitViewport=settings.viewportSize();
+  await settings.setViewportSize({width:320,height:650});
+  await settings.getByRole('button',{name:'Xem video',exact:true}).click();
+  const draftVideo=draftPreview.locator('video');
+  await settings.waitForFunction(()=>document.querySelector('video[aria-label="Xem bản nháp MP4"]')?.readyState>=2);
+  if(!await draftPreview.getByRole('button',{name:'Duyệt bản nháp'}).isEnabled())
+    throw new Error('Playable draft does not enable editorial review');
+  const original=await draftVideo.evaluate(video=>video.currentSrc);
+  const beforeCropLoads=cropPreviewLoads;
+  await draftPreview.getByText('Mô phỏng cắt 9:16',{exact:true}).click();
+  await draftPreview.getByText('Phải',{exact:true}).click();
+  await draftPreview.getByText('Chỉ xem thử vùng cắt. Không đổi, không lưu hoặc xuất lại MP4.',{exact:true}).waitFor();
+  const crop=await draftVideo.evaluate(video=>{
+    const r=video.getBoundingClientRect(), s=getComputedStyle(video);
+    return {width:r.width,height:r.height,aligned:s.objectPosition==='100% 50%',cover:s.objectFit==='cover',
+      visible:r.left>=0&&r.right<=window.innerWidth+1};
+  });
+  if(Math.abs(crop.width/crop.height-9/16)>0.02||!crop.aligned||!crop.cover||!crop.visible)
+    throw new Error('Mobile portrait crop is not correctly framed: '+JSON.stringify(crop));
+  await draftPreview.getByText('Khung gốc',{exact:true}).click();
+  if(await draftVideo.evaluate(video=>video.currentSrc)!==original||cropPreviewLoads!==beforeCropLoads)
+    throw new Error('Portrait preview must not reload or replace the source clip');
+  await settings.keyboard.press('Escape');
+  await draftPreview.waitFor({state:'hidden'});
+  if(portraitViewport)await settings.setViewportSize(portraitViewport);
   const authoredParts=['**Cảnh 1 — Phát hiện bướm (0–3 giây)**\nMiu nhìn con bướm.\n',
     '**Cảnh 2 — Theo dấu bướm (3–6 giây)**\nMiu bước qua vườn.'];
   const authoredShots=authoredParts.flatMap((part,i)=>[1,2].map(shot=>({...scene,seconds:1.5,
