@@ -401,6 +401,10 @@ try {
     await page2.getByRole('button',{name:'Tối'}).click();
     await page2.waitForFunction(()=>document.documentElement.dataset.theme==='dark');
   }
+  await page2.setViewportSize({width:320,height:850});
+  const compactHeader=workbench.locator('.studio-composer .ant-card-head-title');
+  if(await compactHeader.evaluate(el=>el.scrollWidth>el.clientWidth+1))
+    throw new Error('Composer heading is clipped at 320px');
   await page2.setViewportSize({width:1440,height:900});
   overviewDrafts=[{id:'d'.repeat(32),board:{title:'Video đã duyệt'},status:'APPROVED',video_sha:'fixture'}];
   await page2.goto(origin+'/dashboard/#/overview',{waitUntil:'networkidle'});

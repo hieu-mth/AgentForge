@@ -567,3 +567,10 @@ code{font-family:ui-monospace,"Cascadia Code",Consolas,monospace;font-size:.88em
   .af-header-actions .ant-btn {width:36px;padding-inline:0}
   .af-header-actions .af-utility-label {display:none}
 }
+
+.studio-cast-label-short {display:none}
+@media(max-width:380px){
+  .studio-cast-label-short {display:inline}
+  .studio-cast-label-full {display:none}
+  .studio-composer .ant-card-head-wrapper {column-gap:8px}
+}

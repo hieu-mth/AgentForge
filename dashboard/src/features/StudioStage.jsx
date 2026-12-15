@@ -15,7 +15,7 @@ export function StudioStage({job,labels,onWrite,onStoryboard,onVideo}) {
     <div className="studio-stage-body">
       <div className="studio-stage-copy">
         <p className="studio-stage-kicker">{job?'Video đang chọn':'BẮT ĐẦU'}</p>
-        <h2>{job?draftTitle(job):'Câu chuyện bắt đầu từ đây'}</h2>
+        <h2>{job?draftTitle(job):'Bắt đầu câu chuyện'}</h2>
         <p className="studio-stage-hint">{job?.video_sha?'Xem lại bản dựng trước khi duyệt.':
           job?.board?'Mở các cảnh để xem góc máy và chỉnh storyboard.':
           'Viết ý tưởng, chọn nhân vật và duyệt từng cảnh trước khi tạo video.'}</p>
