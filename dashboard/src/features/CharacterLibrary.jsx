@@ -88,7 +88,7 @@ export function CharacterLibrary({mutate,onNavigate}) {
   return <Space direction="vertical" size="large" style={{width:'100%'}}>
     <Alert type="info" showIcon message="Thư viện nhân vật và tài sản phim"
       description="Lưu diện mạo, ảnh tham chiếu và quan hệ giữa người, động vật, đạo cụ, bối cảnh. Mô tả hỗ trợ storyboard; ảnh chỉ được dùng khi bật tùy chọn và chọn model hỗ trợ."/>
-    <Card title={'Hồ sơ phim · '+active.length} extra={<Space wrap>
+    <Card title={(archived?'Hồ sơ lưu trữ':'Hồ sơ phim')+' · '+items.length} extra={<Space wrap>
       <Select aria-label="Lọc loại hồ sơ" style={{width:155}} value={filter} onChange={setFilter}
         options={[{value:'all',label:'Tất cả loại'},...KIND_OPTIONS]}/>
       <Button onClick={()=>setArchived(!archived)}>{archived?'Đang xem lưu trữ · về thư viện':'Đã lưu trữ ('+(all.length-active.length)+')'}</Button>
@@ -151,6 +151,8 @@ function CharacterEditor({character,subjects,resource,mutate,onClose,onSaved}){
     .map(item=>({value:item.id,label:item.name+(item.archived?' (lưu trữ)':'')}));
   const [files,setFiles]=useState({});
   const [removed,setRemoved]=useState([]);
+  const [formChanged,setFormChanged]=useState(false);
+  const [discard,setDiscard]=useState(false);
   const [processing,setProcessing]=useState(false);
   const [saving,setSaving]=useState(false);
   const [error,setError]=useState(null);
@@ -163,6 +165,11 @@ function CharacterEditor({character,subjects,resource,mutate,onClose,onSaved}){
   const has=role=>Boolean(files[role]||existing(role));
   const changed=Object.keys(files).length>0||removed.length>0;
   const busy=processing||saving||analyzing;
+  function requestClose(){
+    if(busy)return;
+    if(formChanged||changed)setDiscard(true);
+    else onClose();
+  }
   async function choose(role,file){
     if(!file)return;
     setProcessing(true);setError(null);
@@ -226,9 +233,17 @@ function CharacterEditor({character,subjects,resource,mutate,onClose,onSaved}){
           </Card></Col>;
         })}</Row>
   );
-  return <Modal open centered width={720} styles={{body:{maxHeight:'calc(100dvh - 160px)',overflowY:'auto',paddingInlineEnd:8}}} title={character.id?'Chỉnh sửa nhân vật':'Tạo nhân vật'} footer={<Space><Button disabled={busy} onClick={onClose}>Hủy</Button><Button type="primary" form="character-editor" htmlType="submit" loading={saving} disabled={processing||analyzing}>Lưu nhân vật</Button></Space>}
-    onCancel={()=>{if(!busy)onClose();}} closable={!busy} maskClosable={!busy}>
-    <Form id="character-editor" scrollToFirstError form={form} layout="vertical" onFinish={save}
+  return <Modal open centered width={720} styles={{body:{maxHeight:'calc(100dvh - 160px)',overflowY:'auto',paddingInlineEnd:8}}} title={character.id?'Chỉnh sửa nhân vật':'Tạo nhân vật'} footer={discard?
+      <Space direction="vertical" align="end">
+        <Typography.Text role="alert">Bạn có thay đổi chưa lưu.</Typography.Text>
+        <Space wrap>
+          <Button onClick={()=>setDiscard(false)}>Tiếp tục chỉnh</Button>
+          <Button danger onClick={onClose}>Bỏ thay đổi</Button>
+        </Space>
+      </Space>:
+      <Space><Button disabled={busy} onClick={requestClose}>Hủy</Button><Button type="primary" form="character-editor" htmlType="submit" loading={saving} disabled={processing||analyzing}>Lưu nhân vật</Button></Space>}
+    onCancel={requestClose} closable={!busy} maskClosable={false}>
+    <Form id="character-editor" scrollToFirstError form={form} layout="vertical" onFinish={save} onValuesChange={()=>{setFormChanged(true);setDiscard(false);}}
       initialValues={{...Object.fromEntries(FIELDS.map(([key])=>[key,character[key]||''])),
         kind:character.kind||'unspecified',relationships:character.relationships||[]}}>
       <Space direction="vertical" size="middle" style={{width:'100%'}}>
@@ -264,7 +279,7 @@ function CharacterEditor({character,subjects,resource,mutate,onClose,onSaved}){
           description={<Space direction="vertical">
             <Text>{suggestion.appearance}</Text>
             {suggestion.uncertainties&&<Text type="secondary">{suggestion.uncertainties}</Text>}
-            <Button onClick={()=>form.setFieldValue('appearance',suggestion.appearance)}>Dùng mô tả này</Button>
+            <Button onClick={()=>{form.setFieldValue('appearance',suggestion.appearance);setFormChanged(true);setDiscard(false);}}>Dùng mô tả này</Button>
           </Space>}/>}
 
         {FIELDS.slice(2,4).map(field)}
