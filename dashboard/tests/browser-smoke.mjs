@@ -700,8 +700,10 @@ try {
   await settings.route('**/api/film/drafts/*/storyboard-approve',route=>{
     const {sha256}=route.request().postDataJSON();
     if(sha256!==draftFixture.storyboard_sha)throw new Error('Approval did not use exact storyboard SHA');
+    const first=draftFixture.board.scenes[0];
     draftFixture={...draftFixture,status:'IMAGE_REVIEW',stage:'IMAGES',worker_active:false,
-      image_review_sha:'b'.repeat(64),image_review_shots:[0,1,2]};
+      image_review_sha:'b'.repeat(64),image_review_shots:[0,1,2],board:{...draftFixture.board,
+        scenes:[{...first,image_origin:{model:'fixture-image-v1',provider:'agnes',sha256:first.asset}},...draftFixture.board.scenes.slice(1)]}};
     return route.fulfill({json:draftFixture});
   });
   let imageApprovalPosts=0, localStillPosts=0;
@@ -901,6 +903,8 @@ try {
   await activeStage.getByRole('button',{name:'Xem ảnh nguồn',exact:true}).click();
   await storyboardDialog.getByText('Kiểm tra ảnh nguồn trước khi tạo chuyển động',{exact:true}).waitFor();
   await storyboardDialog.getByRole('button',{name:'Tạo lại ảnh',exact:true}).waitFor();
+  await storyboardDialog.getByText('Chi tiết AI',{exact:true}).click();
+  await storyboardDialog.getByText('fixture-image-v1',{exact:true}).waitFor();
   const uploadViewport=settings.viewportSize();
   await settings.setViewportSize({width:320,height:568});
   await storyboardDialog.getByRole('button',{name:'Dùng ảnh từ máy',exact:true}).click();
@@ -914,6 +918,9 @@ try {
   await photoDialog.waitFor({state:'hidden'});
   if(uploadViewport)await settings.setViewportSize(uploadViewport);
   await storyboardDialog.getByText('Ảnh do bạn chọn',{exact:true}).waitFor();
+  await storyboardDialog.getByText('Ảnh từ máy, không dùng model',{exact:true}).waitFor();
+  if(await storyboardDialog.getByText('fixture-image-v1',{exact:true}).count())
+    throw new Error('A replaced still must not inherit prior model provenance');
   if(localStillPosts!==1||imageApprovalPosts)throw new Error('Local photo save must not create motion');
   const imageApproval=storyboardDialog.getByRole('button',{name:'Duyệt ảnh và tạo chuyển động',exact:true});
   await imageApproval.click();

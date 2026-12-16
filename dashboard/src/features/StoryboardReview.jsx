@@ -5,7 +5,7 @@ import {ScriptContent} from './ScriptContent.jsx';
 import {draftTitle} from './scriptPresentation.js';
 import {StudioBlockingPreview,StudioBlockingEditor} from './StudioBlockingMap.jsx';
 import {referenceRoleLabels} from './studioReferences.js';
-import {groupDraftScenes} from './studioScenes.js';
+import {groupDraftScenes,shotModel} from './studioScenes.js';
 import {productionMethodLabels,cloudSecondsRemainingEstimate} from './studioDuration.js';
 import './storyboard-review.css';
 
@@ -255,6 +255,12 @@ export function StoryboardReview({job,initialShot=null,initialView='scenes',mode
           <ScriptContent text={Array.from(job.brief.idea).slice(...scene.script_range).join('')}/>
         </details>}
         <details open={failedShot||undefined}><summary>Chi tiết AI</summary>
+          {(scene.asset||scene.motion_sha)&&<dl className="storyboard-origins">
+            {scene.asset&&<><dt>Model tạo ảnh</dt><dd>{scene.owner_image_sha===scene.asset?'Ảnh từ máy, không dùng model':
+              shotModel(scene.image_origin,scene.asset)??'Không có ghi nhận cho ảnh này'}</dd></>}
+            {scene.motion_sha&&<><dt>Model chuyển động</dt>
+              <dd>{shotModel(scene.motion_origin,scene.motion_sha)??'Không có ghi nhận cho clip này'}</dd></>}
+          </dl>}
           <p><strong>{job.production_plan?.method==='cloud'?'Mô tả hình ảnh':'Prompt ảnh'}</strong><br/>{scene.image_prompt}</p>
           {scene.motion_prompt&&<p><strong>Prompt chuyển động</strong><br/>{scene.motion_prompt}</p>}
           {scene.audio&&<p><strong>Âm thanh dự kiến</strong><br/>{scene.audio}</p>}

@@ -14,6 +14,7 @@ from tests import owner_http_fixture
 ID = "a" * 32
 WORKFLOW = "fixture-workflow"
 FIXTURE = b"fixture image bytes"
+IMPORT_IMAGE = draft._image
 
 
 class ImageReviewTests(unittest.TestCase):
@@ -30,6 +31,10 @@ class ImageReviewTests(unittest.TestCase):
         self.enterContext(patch.object(draft.draft_continuity, "validate"))
         self.motion = MagicMock()
         self.motion.bind.side_effect = lambda profile: profile
+        def fixture_motion(scene, index, prepared, profile, save, cancelled, **kwargs):
+            scene["motion_sha"] = str(index + 1) * 64
+            save()
+        self.motion.run_shot.side_effect = fixture_motion
         self.motion.prepare.return_value = (None, None, None, WORKFLOW)
         self.enterContext(patch.object(draft, "_resolve_job_motion", return_value=(self.motion, {"workflow_sha": WORKFLOW, "encoder_path_sha": None, "output": {"fps": 24, "max_frames": 120, "resolution": [1280, 720]}})))
         self.studio_bindings = self.enterContext(patch.object(draft, "_studio_bindings", return_value=(1, {
@@ -88,7 +93,10 @@ class ImageReviewTests(unittest.TestCase):
         draft._work(queued, nullcontext())
         self.motion.prepare.assert_called_once()
         self.assertEqual(self.motion.run_shot.call_count, 2)
-        self.assertEqual(draft._read(ID)["status"], "REVIEW")
+        verified = draft._read(ID)
+        self.assertEqual(verified["status"], "REVIEW")
+        self.assertEqual(verified["board"]["scenes"][0]["motion_origin"], {
+            "provider": "bigmodel", "model": "fixture-motion", "sha256": "1"*64})
         self.assertEqual(path.read_bytes(), before)
 
     def test_preflight_opt_out_and_text_to_video_keep_prior_behavior(self):
@@ -201,3 +209,34 @@ class ImageReviewTests(unittest.TestCase):
         self.assertEqual(reason["error"], "PermissionError")
         self.assertIn("external-tools mode", reason["message"])
         self.motion.prepare.assert_not_called()
+
+    def test_model_origin_copies_only_public_model_identifiers_and_exact_asset_sha(self):
+        profile = {"provider": "agnes", "model": "vendor/model:fixture", "base_url": "https://secret.example",
+                   "api_key_protected": "private"}
+        self.assertEqual(draft._media_origin(profile, "3"*64), {
+            "provider": "agnes", "model": "vendor/model:fixture", "sha256": "3"*64})
+        self.assertIsNone(draft._media_origin(profile, "unverified"))
+        self.assertIsNone(draft._media_origin({**profile, "model": "bad model"}, "3"*64))
+
+    def test_image_provenance_is_recorded_only_for_new_verified_dispatch(self):
+        job = self.make_job()
+        job["cast"] = {}
+        scene = job["board"]["scenes"][0]
+        path = draft._scene_path(job, 0)
+        path.parent.mkdir(parents=True)
+        digest = draft._sha(FIXTURE)
+        adapter = MagicMock()
+        adapter.generate.return_value = {"status": "ASSET_READY"}
+        profile = {"provider": "comfyui", "model": "fixture.safetensors"}
+        with (patch.object(draft.studio_runtime, "image_adapter", return_value=adapter),
+              patch.object(draft.visual_jobs, "open_image_for_job",
+                           side_effect=lambda _: nullcontext((io.BytesIO(FIXTURE), digest)))):
+            IMPORT_IMAGE(job, 0, scene, 1, profile)
+        adapter.generate.assert_called_once()
+        self.assertEqual(scene["image_origin"], {
+            "provider": "comfyui", "model": "fixture.safetensors", "sha256": digest})
+        self.assertEqual(path.read_bytes(), FIXTURE)
+        scene.pop("image_origin")
+        with patch.object(draft.studio_runtime, "image_adapter", side_effect=AssertionError("No refresh")):
+            IMPORT_IMAGE(job, 0, scene, 1, {**profile, "model": "new.safetensors"})
+        self.assertNotIn("image_origin", scene)

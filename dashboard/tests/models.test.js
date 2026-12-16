@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { configurableProfiles, outputSummary, profileCapability, profilePayload, optionValues, readinessLabels } from '../src/model_hub_ui.js';
+import {shotModel} from '../src/features/studioScenes.js';
 import { groupFor, hashFor, parseSection } from '../src/navigation.js';
 
 test('profile form never sends unrelated fields or token values',()=>{
@@ -79,4 +80,12 @@ test('production options follow backend capability snapshot rather than version 
   assert.equal(cloudSecondsRemainingEstimate({cloud_seconds_remaining:14}),14);
   assert.equal(cloudSecondsRemainingEstimate({}),null);
   assert.equal(cloudSecondsRemainingEstimate({cloud_seconds_remaining:0}),0);
+});
+
+test('shot model evidence is bound to the exact still or clip and never falls back to assignment',()=>{
+  const record={provider:'bigmodel', model:'cogvideox-flash', sha256:'a'.repeat(64)};
+  assert.equal(shotModel(record,record.sha256),'cogvideox-flash');
+  assert.equal(shotModel(record,'b'.repeat(64)),null);
+  assert.equal(shotModel(undefined,record.sha256),null);
+  assert.equal(shotModel(record,null),null);
 });
