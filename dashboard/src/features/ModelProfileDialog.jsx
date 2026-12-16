@@ -41,7 +41,8 @@ export function ModelProfileDialog({adapters,profile,profiles,revision,onCancel,
   const [useEnv,setUseEnv]=useState(Boolean(profile?.api_key_env));
   const oauth=adapter.profile_schema?.credential_mode==='oauth'||Object.hasOwn(adapter.defaults,'account_ref');
   const variants=optionVariants(adapter);
-  const variant=variants.find(item=>item.id===optionVariant);
+  // A single variant has no registered selector. Derive it from the new adapter.
+  const variant=variants.length===1?variants[0]:variants.find(item=>item.id===optionVariant);
   const directCloud=connection==='cloud'&&!useEnv&&!oauth;
   const fields=useEnv&&adapter.environment_defaults?adapter.environment_defaults:adapter.defaults;
   const [review,setReview]=useState(null);
@@ -116,11 +117,15 @@ export function ModelProfileDialog({adapters,profile,profiles,revision,onCancel,
     }finally{setSaving(false);}
   }
 
+  function serialize(values){
+    return profilePayload({...values,option_variant:variant?.id??values.option_variant},{...adapter,defaults:fields});
+  }
+
   async function preview(values){
     setSaving(true);
     setSaveError(null);
     try {
-      const candidate=profilePayload(values,{...adapter,defaults:fields});
+      const candidate=serialize(values);
       const result=await onPreview(candidate,revision);
       setContracts(result.capability_contracts);
       setReview(candidate);
@@ -132,7 +137,7 @@ export function ModelProfileDialog({adapters,profile,profiles,revision,onCancel,
   async function reloadRevision(){
     setSaving(true);
     try{
-      const draft=review??profilePayload(form.getFieldsValue(),{...adapter,defaults:fields});
+      const draft=review??serialize(form.getFieldsValue());
       const current=await onReload(draft.id);
       setComparison({...current,draft});
       setSaveError(null);
