@@ -179,7 +179,7 @@ shot: kiểm tra storyboard trước khi duyệt.
    sửa hoặc tạo lại đúng cảnh đó. Có thể dùng ảnh ngang từ máy; kiểm tra ảnh
    đã chuẩn hóa trước lần duyệt mới.
 2. Chỉ thử một cảnh Bắp quay đầu với cùng ảnh và chỉ dẫn: một lần quay rõ,
-   máy quay đứng yên. Xem ở **1×** trước để kiểm tra mặt, tai, chân và đạo cụ.
+   máy quay đứng yên. Trong **Chi tiết AI**, xem model được ghi theo đúng ảnh/clip của cảnh; bản cũ có thể chưa có ghi nhận. Xem ở **1×** trước để kiểm tra mặt, tai, chân và đạo cụ.
    **Tốc độ xem** giúp thử nhịp nhanh hơn, nhưng không đổi file xuất.
 3. Kiểm tra tiếng “soạt” đến trước lúc Bắp quay đầu, không bị nhạc che.
    Nếu MP4 không có track âm thanh, gắn WAV/âm thanh hậu kỳ trước khi đánh

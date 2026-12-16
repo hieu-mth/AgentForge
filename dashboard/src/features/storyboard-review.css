@@ -114,3 +114,7 @@
   min-height:48px;padding:9px 12px;border:1px dashed var(--line);border-radius:8px;
   background:var(--env-raised);color:var(--muted);
 }
+
+.storyboard-origins {margin:10px 0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 12px}
+.storyboard-origins dt {font-weight:600}
+.storyboard-origins dd {margin:0;min-width:0;overflow-wrap:anywhere;color:var(--muted)}

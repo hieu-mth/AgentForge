@@ -13,3 +13,8 @@ export function groupDraftScenes(job) {
   }
   return [...groups.values()];
 }
+
+// Historical assets without a matching record must not inherit today's assignment.
+export function shotModel(origin,sha){
+  return sha&&origin?.sha256===sha&&typeof origin.model==='string'&&origin.model?origin.model:null;
+}

@@ -858,6 +858,16 @@ def _validate_character_reference(job, image_profile):
             item for item in pin["images"] if item["role"] in roles]})
 
 
+def _media_origin(profile, digest):
+    """Only user-facing identifiers, bound to the verified output, never endpoint or key."""
+    provider, model = profile.get("provider"), profile.get("model")
+    if (not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest)
+            or not isinstance(provider, str) or provider not in model_hub.ADAPTERS
+            or not isinstance(model, str) or not model_hub.MODEL_RE.fullmatch(model)):
+        return None
+    return {"provider": provider, "model": model, "sha256": digest}
+
+
 def _image(job, index, scene, revision, profile):
     path = _scene_path(job, index)
     if scene["asset"]:
@@ -871,7 +881,8 @@ def _image(job, index, scene, revision, profile):
             pass
     if prior and prior["status"] in {"SUBMITTING", "SUBMITTED", "SUBMIT_UNCERTAIN", "COLLECTING"}:
         raise NeedsReconciliation("The prior image job needs reconciliation before retry")
-    if not prior or prior["status"] != "ASSET_READY":
+    freshly_generated = not prior or prior["status"] != "ASSET_READY"
+    if freshly_generated:
         if (("storyboard_version" in job or job["brief"].get("mode") == "motion") and scene["job_id"]
                 and not (prior and prior["status"] == "REJECTED")):
             raise ValueError("Cần kiểm tra tác vụ tạo ảnh cũ trước khi duyệt phiên bản sửa.")
@@ -944,6 +955,8 @@ def _image(job, index, scene, revision, profile):
     finally:
         temporary.unlink(missing_ok=True)
     scene["asset"] = digest
+    if freshly_generated and (origin := _media_origin(profile, digest)):
+        scene["image_origin"] = origin
     _save(job)
 
 
@@ -1336,9 +1349,14 @@ def _work(job, slot, retry_motion_job=None):
                              if retry_motion_job is not None and scene.get("motion_job") == retry_motion_job else {})
                     if scene.get("continuity_plan", {}).get("transition") == "CONTINUE":
                         retry["previous_motion"] = job["board"]["scenes"][index-1]
+                    before_motion = scene.get("motion_sha")
                     motion.run_shot(scene, index, prepared, motion_profile,
                                     lambda: _save(job), lambda: _cancellation(job["id"]),
                                     dispatch_guard=lambda: _dispatch_guard(job), **retry)
+                    if (scene.get("motion_sha") != before_motion
+                            and (origin := _media_origin(motion_profile, scene.get("motion_sha")))):
+                        scene["motion_origin"] = origin
+                        _save(job)
                 except NeedsReconciliation:
                     raise
                 except Exception:
