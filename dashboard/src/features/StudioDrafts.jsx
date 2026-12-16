@@ -9,6 +9,7 @@ import {api,requestError} from '../api.js';
 import {formatMemory,formatVram} from '../environment_format.js';
 import {StudioPreview} from './StudioPreview.jsx';
 import {StudioPortrait} from './StudioPortrait.jsx';
+import {StudioStillUpload} from './StudioStillUpload.jsx';
 import {closeStudioEditor} from './studioDiscard.js';
 import {referenceRoleLabels} from './studioReferences.js';
 import {StoryboardReview} from './StoryboardReview.jsx';
@@ -100,6 +101,7 @@ export function StudioDrafts({mutate,onCharacters}) {
   const [starting,setStarting]=useState(false);
   const [error,setError]=useState(null);
   const [editor,setEditor]=useState(null);
+  const [stillUpload,setStillUpload]=useState(null);
   const [editorChanges,setEditorChanges]=useState({});
   const [editorConflict,setEditorConflict]=useState(false);
   function editShot(next){
@@ -177,11 +179,12 @@ export function StudioDrafts({mutate,onCharacters}) {
         setMissing(ids=>[...ids,path.split('/')[1]]);
         // Keep open input readable so deleted drafts do not also discard the user's text.
         setStoryboardSelection(null);
+        setStillUpload(null);
         setSelectedId(null);
       }
       if(path==='/start'&&failure.status>=400&&failure.status<500)request.current=null;
       if(failure.code==='draft_not_found'||!failure.status||
-          ((path.includes('/storyboard-')||path.endsWith('/images-approve'))&&[400,409].includes(failure.status)))await reload();
+          ((path.includes('/storyboard-')||/\/images-(?:approve|replace)$/.test(path))&&[400,409].includes(failure.status)))await reload();
     } finally {
       busy.current=false;
       setPending(false);
@@ -367,7 +370,7 @@ export function StudioDrafts({mutate,onCharacters}) {
       }))}/>}
     </Card>
     </div>
-    {reviewing&&<StoryboardReview key={reviewing.id+':'+storyboardSelection.shot} initialShot={storyboardSelection.shot} initialView={storyboardSelection.view} job={reviewing} modelRoutes={hub.data?.routes} busy={pending||running} error={editor?null:error}
+    {reviewing&&<StoryboardReview key={reviewing.id+':'+storyboardSelection.shot} initialShot={storyboardSelection.shot} initialView={storyboardSelection.view} job={reviewing} modelRoutes={hub.data?.routes} busy={pending||running} error={editor||stillUpload?null:error}
       onClose={()=>setStoryboardSelection(null)}
       onApprove={({missingAudio,unresolved})=>{
         const approve=()=>run('/'+reviewing.id+'/storyboard-approve',{sha256:reviewing.storyboard_sha},()=>setStoryboardSelection(null));
@@ -379,6 +382,10 @@ export function StudioDrafts({mutate,onCharacters}) {
           okText:'Vẫn sản xuất',cancelText:'Quay lại',onOk:approve,
         });
       }}
+      onReplaceImage={reviewing.status==='IMAGE_REVIEW'?index=>{
+        setError(null);
+        setStillUpload({id:reviewing.id,index,sha:reviewing.image_review_sha});
+      }:null}
       onApproveImages={reviewing.status==='IMAGE_REVIEW'?()=>modal.confirm({
         title:'Duyệt bộ ảnh nguồn này?',
         content:'Chỉ tiếp tục nếu đã kiểm tra đúng nhân vật, đạo cụ và bối cảnh của các cảnh dùng ảnh nguồn. Bước tiếp theo có thể gọi model video theo ngân sách đã duyệt.',
@@ -508,6 +515,11 @@ export function StudioDrafts({mutate,onCharacters}) {
         {preview.subtitle_sha&&<a href={API+'/'+preview.id+'/captions'}>Tải phụ đề SRT riêng</a>}
       </Space>}
     </Modal>}
+    {stillUpload&&<StudioStillUpload index={stillUpload.index} error={error} busy={pending}
+      onClose={()=>{setStillUpload(null);setError(null);}}
+      onSave={encoded=>run('/'+stillUpload.id+'/images-replace',{
+        sha256:stillUpload.sha,index:stillUpload.index,data_base64:encoded,
+      },()=>setStillUpload(null))}/>}
     {editor&&<Modal open className="notice-flow-dialog" title={(editor.rewrite?'AI viết lại cảnh ':editor.adding?'Thêm cảnh ':'Sửa cảnh ')+(editor.index+1)} footer={null}
       maskClosable={false} closable={!pending} keyboard={!pending}
       onCancel={()=>closeStudioEditor(modal,{dirty:editorDirty,busy:busy.current,onClose:()=>setEditor(null)})}>

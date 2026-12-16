@@ -3,6 +3,7 @@ import argparse
 import hmac
 import json
 import logging
+import re
 import secrets
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -11,6 +12,7 @@ from urllib.parse import urlsplit
 from agentforge.api import auth
 from agentforge.api.static import _react_asset
 from agentforge.api.routes import read
+from agentforge.features.film_studio.draft_uploaded_frame import MAX_POST_BODY as KEYFRAME_POST_BODY
 from agentforge.features.film_studio.draft_pipeline import DraftNotFound, DraftStoreUnavailable, StoryboardConflict
 from agentforge.api.routes.mutations import _owner_action
 
@@ -141,7 +143,9 @@ class _Handler(BaseHTTPRequestHandler):
                       "/api/characters/references/save": 10 * 1024 * 1024,
                       "/api/characters/save": 10 * 1024 * 1024,
                       "/api/characters/analyze": 2 * 1024 * 1024}
-            data = self._read_json(limits.get(path, MAX_BODY))
+            limit = (KEYFRAME_POST_BODY if re.fullmatch(r"/api/film/drafts/[a-f0-9]{32}/images-replace", path)
+                     else limits.get(path, MAX_BODY))
+            data = self._read_json(limit)
         except (UnicodeError, json.JSONDecodeError, ValueError):
             return self._blocked(400, "bad_json")
         if path == "/api/login":

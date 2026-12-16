@@ -704,7 +704,19 @@ try {
       image_review_sha:'b'.repeat(64),image_review_shots:[0,1,2]};
     return route.fulfill({json:draftFixture});
   });
-  let imageApprovalPosts=0;
+  let imageApprovalPosts=0, localStillPosts=0;
+  const ownerPhoto=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aL4sAAAAASUVORK5CYII=','base64');
+  await settings.route('**/api/film/drafts/*/scene-0?*',route=>route.fulfill({contentType:'image/png',body:ownerPhoto}));
+  await settings.route('**/api/film/drafts/*/images-replace',route=>{
+    const body=route.request().postDataJSON();
+    if(body.index!==0||body.sha256!==draftFixture.image_review_sha||body.data_base64!==ownerPhoto.toString('base64'))
+      throw new Error('Photo replacement is not bound to the exact shot and old source set');
+    localStillPosts++;
+    const first=draftFixture.board.scenes[0];
+    draftFixture={...draftFixture,image_review_sha:'c'.repeat(64),board:{...draftFixture.board,
+      scenes:[{...first,asset:'owner-image-fixture',owner_image_sha:'owner-image-fixture'},...draftFixture.board.scenes.slice(1)]}};
+    return route.fulfill({json:draftFixture});
+  });
   await settings.route('**/api/film/drafts/*/images-approve',route=>{
     const {sha256}=route.request().postDataJSON();
     if(sha256!==draftFixture.image_review_sha)throw new Error('Approval did not use exact image review SHA');
@@ -889,6 +901,20 @@ try {
   await activeStage.getByRole('button',{name:'Xem ảnh nguồn',exact:true}).click();
   await storyboardDialog.getByText('Kiểm tra ảnh nguồn trước khi tạo chuyển động',{exact:true}).waitFor();
   await storyboardDialog.getByRole('button',{name:'Tạo lại ảnh',exact:true}).waitFor();
+  const uploadViewport=settings.viewportSize();
+  await settings.setViewportSize({width:320,height:568});
+  await storyboardDialog.getByRole('button',{name:'Dùng ảnh từ máy',exact:true}).click();
+  const photoDialog=settings.getByRole('dialog',{name:'Dùng ảnh từ máy · Cảnh 1',exact:true});
+  await photoDialog.getByLabel('Chọn ảnh nguồn từ máy',{exact:true}).setInputFiles({name:'fixture.png',mimeType:'image/png',buffer:ownerPhoto});
+  await photoDialog.getByRole('img',{name:'Ảnh từ máy trước khi chuẩn hóa'}).waitFor();
+  if(await photoDialog.evaluate(node=>node.scrollWidth>node.clientWidth+1))
+    throw new Error('The shot photo picker must fit a compact viewport');
+  if(localStillPosts||imageApprovalPosts)throw new Error('Choosing a still must neither save it nor dispatch motion');
+  await photoDialog.getByRole('button',{name:'Thay ảnh nguồn',exact:true}).click();
+  await photoDialog.waitFor({state:'hidden'});
+  if(uploadViewport)await settings.setViewportSize(uploadViewport);
+  await storyboardDialog.getByText('Ảnh do bạn chọn',{exact:true}).waitFor();
+  if(localStillPosts!==1||imageApprovalPosts)throw new Error('Local photo save must not create motion');
   const imageApproval=storyboardDialog.getByRole('button',{name:'Duyệt ảnh và tạo chuyển động',exact:true});
   await imageApproval.click();
   const imageConfirm=settings.getByRole('dialog',{name:'Duyệt bộ ảnh nguồn này?',exact:true});

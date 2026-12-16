@@ -166,3 +166,22 @@ Cần chế độ công cụ local và FFmpeg/ffprobe; in chữ cần gói media
 và font Arial hoặc DejaVu Sans có dấu tiếng Việt. Không cần GPU/model, không thay bản MP4 gốc, SRT hay
 trạng thái duyệt, và không tự đăng. Bản dọc được lưu riêng cho từng video
 và biên nhận nguồn; cùng cấu hình đã xuất thì dùng lại đúng bản đó.
+
+### Pilot Bắp: tách lỗi ảnh nguồn khỏi nhịp chuyển động
+
+Dùng kịch bản 12 giây có các dòng đánh số như `Cảnh 1 (0–2 giây): …`,
+`Cảnh 2 (2–4 giây): …`. Dòng chỉ có `0–2s | …` là mô tả tự do,
+không khóa ranh giới cảnh. Runtime vẫn có thể chia một cảnh thành nhiều
+shot: kiểm tra storyboard trước khi duyệt.
+
+1. Bật **Duyệt ảnh trước khi tạo chuyển động**. Ở **Ảnh nguồn chờ duyệt**,
+   kiểm tra Bắp, chân ghế và hai túi trước khi chạy model video. Nếu ảnh sai,
+   sửa hoặc tạo lại đúng cảnh đó. Có thể dùng ảnh ngang từ máy; kiểm tra ảnh
+   đã chuẩn hóa trước lần duyệt mới.
+2. Chỉ thử một cảnh Bắp quay đầu với cùng ảnh và chỉ dẫn: một lần quay rõ,
+   máy quay đứng yên. Xem ở **1×** trước để kiểm tra mặt, tai, chân và đạo cụ.
+   **Tốc độ xem** giúp thử nhịp nhanh hơn, nhưng không đổi file xuất.
+3. Kiểm tra tiếng “soạt” đến trước lúc Bắp quay đầu, không bị nhạc che.
+   Nếu MP4 không có track âm thanh, gắn WAV/âm thanh hậu kỳ trước khi đánh
+   giá nhịp; chữ trong kịch bản không tự tạo tiếng. Chỉ tăng quy mô sau khi
+   cảnh ngắn đạt cả hình, hành động và âm thanh.

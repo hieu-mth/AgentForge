@@ -1,5 +1,7 @@
 """Local fixture proofs that unreviewed images never reach the motion worker."""
+import base64
 from contextlib import nullcontext
+import io
 from pathlib import Path
 import tempfile
 import unittest
@@ -7,6 +9,7 @@ from unittest.mock import MagicMock, patch
 
 from agentforge.features.film_studio import draft_pipeline as draft
 from agentforge.features.film_studio import draft_timeline
+from tests import owner_http_fixture
 
 ID = "a" * 32
 WORKFLOW = "fixture-workflow"
@@ -121,4 +124,80 @@ class ImageReviewTests(unittest.TestCase):
         self.assertNotIn("image_review_sha", new)
         with self.assertRaises(draft.StoryboardConflict):
             draft.act(ID, "images-approve", {"sha256": waiting["image_review_sha"]})
+        self.motion.prepare.assert_not_called()
+
+    def test_replace_local_keyframe_does_not_dispatch_or_overwrite_or_keep_old_approval(self):
+        from PIL import Image, PngImagePlugin
+        self.make_job()
+        draft._work(draft._read(ID), nullcontext())
+        waiting = draft._read(ID)
+        draft._dispatch.reset_mock()
+        old_path = draft._scene_path(waiting, 0)
+        old_bytes = old_path.read_bytes()
+        raw = io.BytesIO()
+        meta = PngImagePlugin.PngInfo()
+        meta.add_text("comment", "private input metadata")
+        Image.new("RGB", (16, 16), (220, 80, 40)).save(raw, "PNG", pnginfo=meta)
+        command = {"sha256": waiting["image_review_sha"], "index": 0,
+                   "data_base64": base64.b64encode(raw.getvalue()).decode()}
+        with self.assertRaises(ValueError):
+            draft.act(ID, "images-replace", {**command, "data_base64": "non-image"})
+        self.assertEqual(draft._read(ID), waiting)
+        replaced = draft.act(ID, "images-replace", command)
+        self.assertEqual(replaced["status"], "IMAGE_REVIEW")
+        self.assertEqual(replaced["storyboard_sha"], waiting["storyboard_sha"])
+        self.assertNotEqual(replaced["image_review_sha"], waiting["image_review_sha"])
+        self.assertEqual(replaced["board"]["scenes"][1], waiting["board"]["scenes"][1])
+        self.assertEqual(old_path.read_bytes(), old_bytes)
+        self.assertNotEqual(draft._scene_path(replaced, 0), old_path)
+        with Image.open(io.BytesIO(draft.image(replaced, 0))) as image:
+            self.assertEqual(image.size, (1280, 720))
+            self.assertNotIn("comment", image.info)
+            self.assertEqual(image.getpixel((640, 360)), (220, 80, 40))
+            self.assertEqual(image.getpixel((1, 1)), (16, 16, 16))
+        self.assertEqual(replaced["board"]["scenes"][0]["owner_image_sha"],
+                         replaced["board"]["scenes"][0]["asset"])
+        for action, data in (("images-approve", {"sha256": waiting["image_review_sha"]}),
+                             ("images-replace", command)):
+            with self.assertRaises(draft.StoryboardConflict):
+                draft.act(ID, action, data)
+        self.motion.prepare.assert_not_called()
+        self.motion.run_shot.assert_not_called()
+        draft._dispatch.assert_not_called()
+
+    def test_replace_cannot_invalidate_existing_motion_checkpoint(self):
+        job = self.make_job()
+        draft._work(job, nullcontext())
+        waiting = draft._read(ID)
+        waiting["board"]["scenes"][0]["motion_job"] = "b"*32
+        draft._save(waiting)
+        with self.assertRaisesRegex(ValueError, "đã có clip"):
+            draft.act(ID, "images-replace", {"sha256": waiting["image_review_sha"], "index": 0,
+                                             "data_base64": "unused"})
+        self.assertEqual(draft._read(ID), waiting)
+        self.motion.prepare.assert_not_called()
+
+    def test_owner_can_replace_large_local_image_without_external_tools_mode(self):
+        from PIL import Image, PngImagePlugin
+        draft._work(self.make_job(), nullcontext())
+        waiting = draft._read(ID)
+        with io.BytesIO() as encoded:
+            meta = PngImagePlugin.PngInfo()
+            meta.add_text("comment", "local metadata " * 6000)
+            Image.new("RGB", (8, 8), (20, 70, 100)).save(encoded, "PNG", pnginfo=meta)
+            photo = base64.b64encode(encoded.getvalue()).decode()
+        self.assertGreater(len(photo), 65536)
+        client = owner_http_fixture.OwnerHttpFixture()
+        client.setUp()
+        self.addCleanup(client.doCleanups)
+        client.login()
+        status, replaced, *_ = client.req("POST", f"/api/film/drafts/{ID}/images-replace",
+                                      {"sha256": waiting["image_review_sha"], "index": 0, "data_base64": photo})
+        self.assertEqual(status, 200, replaced)
+        self.assertEqual(replaced["status"], "IMAGE_REVIEW")
+        status, reason, *_ = client.req("POST", f"/api/film/drafts/{ID}/images-approve",
+                                        {"sha256": replaced["image_review_sha"]})
+        self.assertEqual(status, 400, reason)
+        self.assertEqual(reason["error"], "PermissionError")
+        self.assertIn("external-tools mode", reason["message"])
         self.motion.prepare.assert_not_called()

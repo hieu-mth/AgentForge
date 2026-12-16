@@ -20,7 +20,7 @@ function ShotImage({src,alt,width}){
   return <Image loading="lazy" alt={alt} width={width} src={url} onError={()=>setFailed(true)}/>;
 }
 
-export function StoryboardReview({job,initialShot=null,initialView='scenes',modelRoutes,busy,error,onClose,onApprove,onApproveImages,onEdit,onRewrite,onAdd,onMove,onRemove,onPreview,onDuration,onRegenerate,onVisualReview,onVisualReviewBatch,onQualityRepair,onRestoreEdit,onAudio,onLocalEffect,onContinuity,onAudioDirect,onBlocking}){
+export function StoryboardReview({job,initialShot=null,initialView='scenes',modelRoutes,busy,error,onClose,onApprove,onApproveImages,onReplaceImage,onEdit,onRewrite,onAdd,onMove,onRemove,onPreview,onDuration,onRegenerate,onVisualReview,onVisualReviewBatch,onQualityRepair,onRestoreEdit,onAudio,onLocalEffect,onContinuity,onAudioDirect,onBlocking}){
   const [shot,setShot]=useState(initialShot);
   const [seconds,setSeconds]=useState(null);
   const [view,setView]=useState(initialView);
@@ -54,6 +54,10 @@ export function StoryboardReview({job,initialShot=null,initialView='scenes',mode
     (job.production_plan?.input_modes?.length===1&&job.production_plan.input_modes[0]==='text-to-video');
   const needsImageReview=job.brief.review_images&&!directMotion;
   const imageReviewShots=job.image_review_shots??[];
+  let dependencyEnd=index+1;
+  while(scenes[dependencyEnd]?.continuity_plan?.transition==='CONTINUE')dependencyEnd++;
+  const canReplaceImage=onReplaceImage&&imageReviewShots.includes(index)&&
+    !scenes.slice(index,dependencyEnd).some(item=>item.motion_job||item.motion_sha);
   const retiredEdit=scenes.some(scene=>Object.hasOwn(scene,'edit_window'));
   const review=job.visual_reviews?.[scene?.shot_id];
   const visualReview=review?.video_sha===job.video_sha&&review?.storyboard_sha===job.storyboard_sha?review:null;
@@ -238,6 +242,7 @@ export function StoryboardReview({job,initialShot=null,initialView='scenes',mode
         {scene.blocking_map&&<StudioBlockingPreview cells={scene.blocking_map}/>}
         {onBlocking&&scene.shot_id&&<Button disabled={busy} onClick={()=>setBlocking(scene)}>Sửa sơ đồ bối cảnh</Button>}
         {scene.asset&&<div className="storyboard-image">
+          {scene.owner_image_sha===scene.asset&&<Tag>Ảnh do bạn chọn</Tag>}
           <p className="env-muted">{chained?'Ảnh dự kiến (không phải frame nguồn tiếp nối)':reviewingImages?'Ảnh nguồn sẽ dùng để tạo chuyển động':'Ảnh keyframe đã tạo'}</p>
           <ShotImage key={scene.asset} alt={'Ảnh cảnh '+(index+1)}
             src={'/api/film/drafts/'+job.id+'/scene-'+index+'?v='+scene.asset}/></div>}
@@ -266,6 +271,7 @@ export function StoryboardReview({job,initialShot=null,initialView='scenes',mode
           {onMove&&index>0&&<Button disabled={busy} onClick={()=>onMove(index,index-1)}>Đưa lên</Button>}
           {onMove&&index+1<scenes.length&&<Button disabled={busy} onClick={()=>onMove(index,index+1)}>Đưa xuống</Button>}
           {onRemove&&<Button danger disabled={busy} onClick={()=>onRemove(index)}>Bỏ cảnh</Button>}
+          {canReplaceImage&&<Button disabled={busy} onClick={()=>onReplaceImage(index)}>Dùng ảnh từ máy</Button>}
           {onRegenerate&&scene.asset&&(!reviewingImages||imageReviewShots.includes(index))&&<Button disabled={busy} onClick={()=>onRegenerate(index,'image')}>Tạo lại ảnh{job.brief.mode==='motion'&&!reviewingImages?' và chuyển động':''}</Button>}
           {onRegenerate&&!reviewingImages&&scene.motion_sha&&job.brief.mode==='motion'&&<Button disabled={busy} onClick={()=>onRegenerate(index,'motion')}>Tạo lại chuyển động</Button>}
           {scene.motion_sha&&<Button onClick={()=>onPreview(index,scene.motion_sha)}>Xem chuyển động</Button>}
