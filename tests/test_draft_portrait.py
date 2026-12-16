@@ -1,4 +1,5 @@
 """Verified local portrait output: real FFmpeg, no model, no Owner media."""
+import array
 import json
 import tempfile
 import unittest
@@ -94,6 +95,70 @@ class DraftPortraitTests(unittest.TestCase):
                     for data in (raw[:size], raw[size:])]
             self.assertEqual(lite[0], 0)
             self.assertGreater(lite[1], 200)
+
+    def test_optional_125_percent_keeps_master_and_retimes_cut_caption_and_audio(self):
+        ffprobe = render.find_media_tool("ffprobe")
+        if not ffprobe:
+            self.skipTest("ffprobe unavailable")
+        try:
+            ffmpeg = render._ffmpeg()
+        except RuntimeError:
+            self.skipTest("FFmpeg unavailable")
+        with tempfile.TemporaryDirectory() as directory, patch.object(draft, "WORKSPACE_DIR", Path(directory)), \
+                patch.object(portrait.ops_control, "require_active"):
+            root = Path(directory)
+            fps = draft_timeline.STILL_FPS
+            scenes = [{"shot_id": "a"*32, "frames": fps, "caption": ""},
+                      {"shot_id": "b"*32, "frames": fps*3//2, "caption": "Bắp nghe tiếng soạt"}]
+            job = {"id": "c"*32, "status": "REVIEW", "storyboard_version": 1, "approved_storyboard_sha": "b"*64,
+                   "brief": {"ratio": "16:9"}, "board": {"scenes": scenes}}
+            source = draft._video_file(job)
+            source.parent.mkdir(parents=True)
+            render._run_process([ffmpeg, "-v", "error", "-f", "lavfi", "-i",
+                f"color=red:s=320x180:r={fps}:d=2.5,drawbox=x=0:y=0:w=iw:h=ih:color=blue:t=fill:enable='gte(t,1)'",
+                "-f", "lavfi", "-i", "sine=frequency=660:sample_rate=48000:duration=1.5",
+                "-af", "adelay=1000:all=1", "-t", "2.5", "-threads", "1",
+                "-c:v", "libx264", "-c:a", "aac", str(source)], cwd=root)
+            job["video_sha"] = portrait.short_export._sha(source)
+            job["subtitle_sha"] = draft._sha(draft_timeline.captions(scenes, fps))
+            receipt = {"video_sha": job["video_sha"], "subtitle_sha": job["subtitle_sha"], "version": 1,
+                       "storyboard_sha": job["approved_storyboard_sha"], "shots": scenes,
+                       "technical": {"frames_decoded": fps*5//2, "fps": fps}}
+            info = source.with_suffix(".receipt.json")
+            info.write_text(json.dumps(receipt), encoding="utf-8")
+            job["receipt_sha"] = draft._sha(info.read_bytes())
+            request = {"ack": "EXPORT_LOCAL_PORTRAIT", "video_sha": job["video_sha"], "receipt_sha": job["receipt_sha"],
+                       "framing": ["pad","pad"], "burn_captions": True}
+            with self.assertRaisesRegex(ValueError, "tốc độ"):
+                portrait.export(job, dict(request, speed_percent=120))
+            normal = portrait.export(job, request)
+            adjusted = dict(request, speed_percent=125)
+            fast = portrait.export(job, adjusted)
+            self.assertEqual((normal["frames"], normal["speed_percent"]), (fps*5//2, 100))
+            self.assertEqual((fast["frames"], fast["seconds"], fast["speed_percent"]), (fps*2, 2.0, 125))
+            self.assertNotEqual(fast["url"], normal["url"])
+            self.assertEqual(fast, portrait.export(job, adjusted))
+            fast_path, _ = portrait.download(job, fast["url"].split("/portrait-")[-1])
+            raw_sound = root / "sound.pcm"
+            render._run_process([ffmpeg, "-v", "error", "-i", str(fast_path), "-vn",
+                                 "-ac", "1", "-ar", "48000", "-f", "s16le", str(raw_sound)], cwd=root)
+            sound = array.array("h", raw_sound.read_bytes())
+            self.assertLess(max(map(abs, sound[24_000:31_200])), 150)
+            self.assertGreater(max(map(abs, sound[42_000:48_000])), 1000)
+            samples = root / "paced.rgb"
+            render._run_process([ffmpeg, "-v", "error", "-i", str(fast_path), "-an", "-vf",
+                "select='eq(n,16)+eq(n,23)',crop=1080:850:0:800,format=rgb24",
+                "-fps_mode", "passthrough", "-threads", "1", "-f", "rawvideo", str(samples)], cwd=root)
+            raw = samples.read_bytes()
+            block = 1080*850*3
+            self.assertEqual(len(raw), 2*block)
+            first = raw[:block]
+            then = raw[block:]
+            self.assertGreater(first[0], 220)
+            self.assertGreater(then[2], 220)
+            self.assertEqual(sum(min(first[i:i+3])>210 for i in range(0, block, 3)), 0)
+            self.assertGreater(sum(min(then[i:i+3])>210 for i in range(0, block, 3)), 150)
+            self.assertEqual(portrait.short_export._sha(source), job["video_sha"])
 
     def test_owner_api_only_allows_confirmed_local_post_and_serves_exact_bytes(self):
         from tests.owner_http_fixture import OwnerHttpFixture

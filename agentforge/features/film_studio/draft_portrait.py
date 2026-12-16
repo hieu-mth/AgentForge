@@ -19,6 +19,7 @@ PLAN_ID = re.compile(r"[0-9a-f]{24}")
 LOCK = Lock()
 MAX_VARIANTS = 12
 CAPTION_WIDTH, CAPTION_HEIGHT = 960, 320
+SPEEDS = (100, 125)
 
 
 def _hex(value):
@@ -153,10 +154,11 @@ def _caption_atlas(scenes, path):
     atlas.save(path)
 
 
-def _report(job, plan, digest, frames, captions):
+def _report(job, plan, digest, frames, captions, speed, fps):
     return {"url": f"/api/film/drafts/{job['id']}/portrait-{plan}-{digest}",
             "video_sha": digest, "source_sha": job["video_sha"], "frames": frames,
-            "width": short_export.WIDTH, "height": short_export.HEIGHT, "burn_captions": captions}
+            "width": short_export.WIDTH, "height": short_export.HEIGHT, "burn_captions": captions,
+            "speed_percent": speed, "seconds": round(frames / fps, 3)}
 
 
 def _verify_output(stream, digest):
@@ -172,9 +174,25 @@ def download(job, asset):
     return path, lambda stream: _verify_output(stream, digest)
 
 
+def _faster_audio(ffprobe, path, seconds, fps):
+    """AAC priming may shift packet edges; the playable stream must stay in sync."""
+    result = render._run_process([ffprobe, "-v", "error", "-select_streams", "a:0",
+        "-show_entries", "stream=duration", "-of", "json", str(path)], cwd=path.parent, timeout=30)
+    try:
+        duration = float(json.loads(result.stdout)["streams"][0]["duration"])
+    except (KeyError, TypeError, ValueError, IndexError):
+        raise ValueError("Không đo được độ dài track âm thanh bản dọc.") from None
+    if not abs(duration - seconds) <= 2 / fps:
+        raise ValueError("Track âm thanh bản dọc không khớp tốc độ đã chọn.")
+
+
 def export(job, request):
-    if set(request) != {"ack", "video_sha", "receipt_sha", "framing", "burn_captions"}:
+    required = {"ack", "video_sha", "receipt_sha", "framing", "burn_captions"}
+    if not required <= request.keys() <= required | {"speed_percent"}:
         raise ValueError("Yêu cầu xuất dọc không hợp lệ.")
+    speed = request.get("speed_percent", 100)
+    if type(speed) is not int or speed not in SPEEDS:
+        raise ValueError("Chọn tốc độ xuất 1× hoặc 1,25×.")
     if request["ack"] != "EXPORT_LOCAL_PORTRAIT":
         raise PermissionError("Cần xác nhận xuất MP4 bằng FFmpeg trên máy.")
     if request["video_sha"] != job.get("video_sha") or request["receipt_sha"] != job.get("receipt_sha"):
@@ -182,6 +200,9 @@ def export(job, request):
     root = _directory(job)
     scenes, frames, fps, receipt = _timeline(job)
     modes, captions = request["framing"], request["burn_captions"]
+    source_count = sum(frames)
+    output_count = source_count if speed == 100 else (source_count * 4 + 2) // 5
+    seconds = output_count / fps
     if (not isinstance(modes, list) or len(modes) != len(frames)
             or any(mode not in CHOICES for mode in modes) or type(captions) is not bool):
         raise ValueError("Chọn một khung cho mỗi cảnh.")
@@ -194,13 +215,14 @@ def export(job, request):
         source = draft_pipeline.video_path(job)
         with source.open("rb") as stream:
             draft_pipeline.verify_video(job, stream)
-        plan = draft_pipeline._sha(json.dumps([2, modes, captions]).encode())[:24]
+        plan_key = [2, modes, captions] if speed == 100 else [3, modes, captions, speed]
+        plan = draft_pipeline._sha(json.dumps(plan_key).encode())[:24]
         root.mkdir(parents=True, exist_ok=True)
         for prior in root.glob(plan + "-*.mp4"):
             digest = _hex(prior.stem.split("-")[-1])
             with ensure_local_root(prior).open("rb") as stream:
                 _verify_output(stream, digest)
-            return _report(job, plan, digest, sum(frames), captions)
+            return _report(job, plan, digest, output_count, captions, speed, fps)
         if sum(1 for _ in root.glob("*.mp4")) >= MAX_VARIANTS:
             raise ValueError("Bản dựng này đã có 12 bản dọc. Dọn tệp hậu kỳ cũ trên máy trước khi xuất thêm.")
         ffprobe = render.find_media_tool("ffprobe")
@@ -208,7 +230,7 @@ def export(job, request):
             raise ValueError("Cần ffprobe trên máy để kiểm tra file xuất.")
         ffmpeg = render._ffmpeg()
         before, audio = short_export._probe(ffprobe, source)
-        if (int(before["nb_read_frames"]) != sum(frames)
+        if (int(before["nb_read_frames"]) != source_count
                 or before.get("sample_aspect_ratio") not in (None, "N/A", "1:1")
                 or any(int(s.get("rotation", 0)) % 360 for s in before.get("side_data_list", []))):
             raise ValueError("Khung hình nguồn không khớp timeline Studio.")
@@ -220,25 +242,39 @@ def export(job, request):
                 atlas = folder / "captions.png"
                 _caption_atlas(scenes, atlas)
                 caption_input = ["-framerate", str(fps), "-i", str(atlas)]
+            graph = _filter(modes, frames, fps, captions)
+            output = "[out]"
+            audio_args = ["-c:a", "copy"]
+            if speed == 125:
+                # Apply pace AFTER the frame-resolved crops and burned captions.
+                # Keep output CFR and allow at most a last-frame rounding adjustment.
+                graph += (f";[out]settb=AVTB,setpts=PTS*4/5,fps={fps},tpad=stop_mode=clone:stop=1,"
+                          f"trim=end_frame={output_count}[paced]")
+                output = "[paced]"
+                if audio:
+                    audio_args = ["-af", f"atempo=1.25,apad,atrim=duration={seconds:.9f},asetpts=N/SR/TB",
+                                  "-c:a", "aac", "-b:a", "160k"]
             render._run_process(
                 [ffmpeg, "-nostdin", "-n", "-v", "error", "-xerror", "-i", str(source), *caption_input,
-                 "-filter_complex_threads", "1", "-filter_complex", _filter(modes, frames, fps, captions),
-                 "-map", "[out]", "-map", "0:a:0?", "-map_metadata", "-1", "-map_chapters", "-1",
+                 "-filter_complex_threads", "1", "-filter_complex", graph,
+                 "-map", output, "-map", "0:a:0?", "-map_metadata", "-1", "-map_chapters", "-1",
                  "-c:v", "libx264", "-preset", "fast", "-threads", "2", "-crf", "19", "-pix_fmt", "yuv420p",
-                 "-fps_mode", "passthrough", "-c:a", "copy", "-movflags", "+faststart", str(temporary)],
+                 "-fps_mode", "passthrough", *audio_args, "-movflags", "+faststart", str(temporary)],
                 cwd=folder, timeout=180)
             after, output_audio = short_export._probe(ffprobe, temporary)
             if ((after["width"], after["height"], after["codec_name"]) !=
                     (short_export.WIDTH, short_export.HEIGHT, "h264") or output_audio != audio
-                    or int(after["nb_read_frames"]) != sum(frames) or temporary.stat().st_size > draft_pipeline.MAX_VIDEO):
+                    or int(after["nb_read_frames"]) != output_count or temporary.stat().st_size > draft_pipeline.MAX_VIDEO):
                 raise ValueError("Bản dọc không đạt kiểm tra hình hoặc tiếng.")
+            if speed == 125 and audio:
+                _faster_audio(ffprobe, temporary, seconds, fps)
             render._run_process([ffmpeg, "-nostdin", "-v", "error", "-xerror", "-i", str(temporary),
                                  "-map", "0:v:0", "-map", "0:a:0?", "-f", "null", "-"], cwd=folder, timeout=120)
             with source.open("rb") as stream:
                 draft_pipeline.verify_video(job, stream)
             digest = short_export._sha(temporary)
             os.link(temporary, ensure_local_root(root / f"{plan}-{digest}.mp4"))
-        return _report(job, plan, digest, sum(frames), captions)
+        return _report(job, plan, digest, output_count, captions, speed, fps)
     except (OSError, RuntimeError, subprocess.TimeoutExpired) as error:
         raise ValueError("Không xuất được MP4 dọc. Kiểm tra FFmpeg, dung lượng đĩa và bộ lọc phụ đề.") from error
     finally:

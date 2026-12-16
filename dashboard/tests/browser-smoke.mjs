@@ -877,9 +877,14 @@ try {
   await storyboardDialog.getByRole('button',{name:/Cảnh 02/}).click();
   await storyboardDialog.getByRole('heading',{name:'Cảnh 2',exact:true}).waitFor();
   await storyboardDialog.getByText('Ảnh cảnh 2: chưa tải được.',{exact:true}).waitFor();
-  await storyboardDialog.getByRole('button',{name:'Tải lại ảnh',exact:true}).click();
+  await Promise.all([
+    settings.waitForResponse(response=>response.ok()&&/\/scene-1\?.*retry=/.test(response.url())),
+    storyboardDialog.getByRole('button',{name:'Tải lại ảnh',exact:true}).click(),
+  ]);
   const sceneImage=storyboardDialog.getByRole('img',{name:'Ảnh cảnh 2',exact:true});
-  await sceneImage.evaluate(img=>img.decode());
+  await sceneImage.scrollIntoViewIfNeeded();
+  await settings.waitForFunction(()=>Array.from(document.querySelectorAll('img[alt="Ảnh cảnh 2"]'))
+    .some(img=>img.currentSrc.includes('retry=')&&img.complete&&img.naturalWidth===640));
   if(shotImageAttempts!==2)throw new Error('Storyboard must retry the failed keyframe once, only on request');
   const reviewViewport=settings.viewportSize();
   if(process.env.AGENTFORGE_STORYBOARD_SCREENSHOT){
@@ -1074,22 +1079,28 @@ try {
     const request=route.request(), data=request.postDataJSON();
     if(request.method()!=='POST'||!request.headers()['x-csrf-token']||data.ack!=='EXPORT_LOCAL_PORTRAIT'
         ||data.video_sha!==draftFixture.video_sha||data.receipt_sha!==draftFixture.receipt_sha
-        ||data.framing[0]!=='crop-right'||data.framing[1]!=='pad'||data.burn_captions!==true)
+        ||data.framing[0]!=='crop-right'||data.framing[1]!=='pad'||data.burn_captions!==true||data.speed_percent!==125)
       throw new Error('Incorrect portrait export request: '+JSON.stringify({data,method:request.method(),csrf:!!request.headers()['x-csrf-token']}));
     portraitPosts++;
-    return route.fulfill({json:{url:derived,source_sha:draftFixture.video_sha,video_sha:'portrait-fixture',burn_captions:true}});
+    return route.fulfill({json:{url:derived,source_sha:draftFixture.video_sha,video_sha:'portrait-fixture',burn_captions:true,speed_percent:125}});
   });
   await settings.route('**'+derived,route=>route.fulfill({contentType:'video/webm',body:landscapeFixture}));
   await draftPreview.getByText('Xuất clip dọc 9:16',{exact:true}).click();
   await draftPreview.getByRole('combobox',{name:'Khung dọc cảnh 1',exact:true}).selectOption('crop-right');
   await draftPreview.getByRole('checkbox',{name:'In phụ đề lên bản dọc'}).check();
-  if(portraitPosts)throw new Error('Adjusting crop must not automatically render');
+  const exportPace=draftPreview.getByRole('combobox',{name:'Nhịp bản xuất',exact:true});
+  await exportPace.selectOption('125');
+  if(portraitPosts)throw new Error('Adjusting crop and pace must not automatically render');
   await draftPreview.getByRole('button',{name:'Tạo bản dọc để xem',exact:true}).click();
   const derivative=draftPreview.getByRole('region',{name:'Bản dọc đã xuất'});
   await settings.waitForFunction(()=>document.querySelector('video[aria-label="Xem bản dọc đã xuất"]')?.readyState>=2);
   if(await derivative.getByRole('link',{name:'Tải MP4'}).getAttribute('href')!==derived
       ||await draftVideo.evaluate(video=>video.currentSrc)!==original||portraitPosts!==1)
     throw new Error('Portrait download must match the playable derivative and keep the master intact');
+  await derivative.getByText(/1,25× · Chưa đăng/).waitFor();
+  await exportPace.selectOption('100');
+  await derivative.waitFor({state:'hidden'});
+  if(portraitPosts!==1)throw new Error('Returning to original pace must not start another export');
   await settings.keyboard.press('Escape');
   await draftPreview.waitFor({state:'hidden'});
   if(portraitViewport)await settings.setViewportSize(portraitViewport);
