@@ -79,6 +79,9 @@ function DraftLabel({job}){
       {job.duration_plan?.content_scene_count&&<span>{job.duration_plan.content_scene_count} cảnh · {job.brief.scene_count} shot</span>}
       {job.board&&<span>{job.board.scenes.filter(scene=>job.brief.mode==='motion'?scene.motion_sha:scene.asset).length}/{job.board.scenes.length} {job.brief.mode==='motion'?'clip':'ảnh'}</span>}
     </div>
+    {job.status==='FAILED'&&<div className="draft-row-error">
+      {labels[job.stage]??'Tạo video'} · {warnings[job.error]??job.error??'Mở để xem chi tiết'}
+    </div>}
   </div>;
 }
 
@@ -286,10 +289,13 @@ export function StudioDrafts({mutate,onCharacters}) {
 
   return <>
     <div className="studio-workbench">
-    <StudioStage job={featured??visibleDrafts[0]} labels={labels}
-      onWrite={()=>scriptRef.current?.focus()}
-      onStoryboard={openStoryboard} onVideo={job=>setPreviewId(job.id)}/>
-    <StudioBriefForm hub={hub} pending={pending} waiting={waiting} onCharacters={onCharacters} onSubmit={submit} scriptRef={scriptRef}/>
+    <div className="studio-workbench-main">
+      <StudioStage job={featured??visibleDrafts[0]} labels={labels}
+        onWrite={()=>scriptRef.current?.focus()}
+        onFailure={job=>{setSelectedId(job.id);filmsRef.current?.scrollIntoView({block:'nearest'});}}
+        onStoryboard={openStoryboard} onVideo={job=>setPreviewId(job.id)}/>
+      <StudioBriefForm hub={hub} pending={pending} waiting={waiting} onCharacters={onCharacters} onSubmit={submit} scriptRef={scriptRef}/>
+    </div>
     <Card ref={filmsRef} className="env-panel studio-drafts-list notice-flow-card" title="Video của bạn"
       extra={!listError&&<Button icon={<ReloadOutlined/>} onClick={()=>{reload();refreshCapacity();}}
         loading={resource.loading}>Làm mới</Button>}>
