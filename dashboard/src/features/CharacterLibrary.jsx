@@ -88,10 +88,10 @@ export function CharacterLibrary({mutate,onNavigate}) {
   return <Space direction="vertical" size="large" style={{width:'100%'}}>
     <Alert type="info" showIcon message="Thư viện nhân vật và tài sản phim"
       description="Lưu diện mạo, ảnh tham chiếu và quan hệ giữa người, động vật, đạo cụ, bối cảnh. Mô tả hỗ trợ storyboard; ảnh chỉ được dùng khi bật tùy chọn và chọn model hỗ trợ."/>
-    <Card title={(archived?'Hồ sơ lưu trữ':'Hồ sơ phim')+' · '+items.length} extra={<Space wrap>
+    <Card className="character-collection" title={(archived?'Hồ sơ lưu trữ':'Hồ sơ phim')+' · '+items.length} extra={<Space wrap>
       <Select aria-label="Lọc loại hồ sơ" style={{width:155}} value={filter} onChange={setFilter}
         options={[{value:'all',label:'Tất cả loại'},...KIND_OPTIONS]}/>
-      <Button onClick={()=>setArchived(!archived)}>{archived?'Đang xem lưu trữ · về thư viện':'Đã lưu trữ ('+(all.length-active.length)+')'}</Button>
+      <Button onClick={()=>setArchived(!archived)}>{archived?'Về thư viện':'Đã lưu trữ ('+(all.length-active.length)+')'}</Button>
       <Button onClick={registry.reload} loading={registry.loading}>Làm mới</Button>
       <Button type="primary" onClick={()=>setEditing({})}>Tạo nhân vật</Button>
     </Space>}>

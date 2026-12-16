@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, App as AntApp, Button, Card, Checkbox, Descriptions, Form,
   Input, Select, Space, Table, Tag, Typography } from 'antd';
 import {NumberField} from '../components/NumberField.jsx';
 import {StudioPreview} from './StudioPreview.jsx';
 import { api } from '../api.js';
 import {useReadSequence} from '../use_resource.jsx';
+import './publishing.css';
 
 const { Text, Paragraph } = Typography;
 const CLAIMS = [
@@ -19,6 +20,9 @@ export function Publishing({mutate,data}) {
   const [episodes,setEpisodes]=useState([]);
   const [drafts,setDrafts]=useState([]);
   const [report,setReport]=useState(null);
+  const [loadError,setLoadError]=useState(null);
+  const [inspection,setInspection]=useState(null);
+  const releaseAnchor=useRef(null);
   const [release,setRelease]=useState(null);
   const [handoff,setHandoff]=useState(null);
   const [selected,setSelected]=useState(null);
@@ -36,11 +40,20 @@ export function Publishing({mutate,data}) {
     setBusy(true);
     try{
       const [r,e,d]=await Promise.all([api('/api/publishing'),api('/api/film/productions'),api('/api/film/drafts')]);
-      if(current()){setReport(r);setEpisodes(e.episodes||[]);setDrafts((d.drafts||[]).filter(job=>job.status==='APPROVED'&&job.receipt_sha));}
-    }catch(err){if(current())message.error(err.message||'Không đọc được sổ phát hành local');}
+      if(current()){
+        setReport(r);setEpisodes(e.episodes||[]);
+        setDrafts((d.drafts||[]).filter(job=>job.status==='APPROVED'&&job.receipt_sha));
+        setLoadError(null);
+      }
+    }catch(err){if(current())setLoadError(err.message||'Không đọc được sổ phát hành local');}
     finally{if(current())setBusy(false);}
-  },[message,beginRead]);
+  },[beginRead]);
   useEffect(()=>{reload();},[reload]);
+  useEffect(()=>{
+    if(!release||!releaseAnchor.current)return;
+    releaseAnchor.current.focus({preventScroll:true});
+    releaseAnchor.current.scrollIntoView({block:'start'});
+  },[release]);
 
 
   const inspectEpisode=async value=>{
@@ -107,14 +120,14 @@ export function Publishing({mutate,data}) {
   const inspect=async row=>{
     const current=beginReleaseRead();
     beginHandoffRead();
-    setRelease(null);setHandoff(null);
+    setRelease(null);setHandoff(null);setInspection({id:row.release_id});
     try{
       const detail=await api('/api/publishing/'+row.release_id);
       if(current()){
-        setRelease(detail);
+        setRelease(detail);setInspection(null);
         attestForm.resetFields();metricsForm.resetFields();
       }
-    }catch(err){if(current())message.error(err.message||'Release không hợp lệ hoặc file SHA thay đổi');}
+    }catch(err){if(current())setInspection({id:row.release_id,error:err.message||'Release không hợp lệ hoặc file SHA thay đổi'});}
   };
 
   const showHandoff=async()=>{
@@ -163,13 +176,18 @@ export function Publishing({mutate,data}) {
     });
   };
 
-  return <Space orientation="vertical" size={18} style={{width:'100%'}}>
+  return <Space className="publishing-page" orientation="vertical" size={18} style={{width:'100%'}}>
     <Alert type="warning" showIcon
       message="Phát hành có kiểm duyệt — không tự public, không tự chi tiền"
       description="Release metadata và lịch dự kiến chỉ lưu trên máy. YouTube private API upload là CLI opt-in với OAuth Desktop riêng; status/metrics trong Dashboard chủ yếu do Owner khai báo. Không xác minh doanh thu hoặc trạng thái kênh qua API trong bước này."/>
     <Card title="Sổ phát hành Film Studio" loading={busy}
       extra={<Button onClick={reload}>Làm mới</Button>}>
-      <Table rowKey="release_id" dataSource={report?.releases||[]}
+      {loadError&&<Alert className="publishing-load-error" showIcon type="error"
+        message="Không đọc được dữ liệu phát hành"
+        description={<>{loadError}{report&&<p>Đang hiển thị dữ liệu lần đọc thành công gần nhất.</p>}</>}/>}
+      {inspection?.error&&<Alert className="publishing-load-error" showIcon type="error"
+        message="Không mở được bản phát hành" description={inspection.error}/>}
+      {(!loadError||report)&&<Table rowKey="release_id" dataSource={report?.releases||[]}
         scroll={{x:960}} pagination={{pageSize:7}}
         columns={[
           {title:'Tập phim',width:210,render:(_,r)=><Space direction="vertical" size={0}>
@@ -182,8 +200,9 @@ export function Publishing({mutate,data}) {
           {title:'Thống kê Owner',dataIndex:'latest_observation',width:170,
             render:x=>x?<Text>{x.views} views, {x.likes} likes</Text>:'Không có'},
           {title:'Xem release',width:140,
-            render:(_,r)=><Button size="small" onClick={()=>inspect(r)}>Inspect SHA</Button>},
-        ]}/>
+            render:(_,r)=><Button size="small" onClick={()=>inspect(r)}
+              loading={inspection?.id===r.release_id&&!inspection.error}>Inspect SHA</Button>},
+        ]}/>}
     </Card>
     <Card title="Chuẩn bị hồ sơ upload từ phim đã qua FFmpeg QA">
       <Form form={prepareForm} layout="vertical" onFinish={prepare}
@@ -226,7 +245,8 @@ export function Publishing({mutate,data}) {
         </Button>
       </Form>
     </Card>
-    {release&&<Card title={'Release SHA · '+release.release_id}>
+    {release&&<section tabIndex={-1} className="publishing-release" aria-label="Chi tiết bản phát hành" ref={releaseAnchor}>
+      <Card title={'Release SHA · '+release.release_id}>
       <Descriptions bordered size="small" column={1} items={[
         {key:'status',label:'State',children:<Text strong>{release.status}</Text>},
         {key:'sha',label:'Release SHA',children:<Text copyable code>{release.release_sha256}</Text>},
@@ -239,7 +259,7 @@ export function Publishing({mutate,data}) {
           url={'/api/publishing/'+release.release_id+'/'+release.release_sha256+'/preview'}
           label="Xem MP4 của bản phát hành" filename="release.mp4" portraitPreview/>
         <Paragraph type="secondary">Xem đúng MP4 đã duyệt theo mã bản phát hành. Mô phỏng 9:16 không đổi file tải xuống, không xuất bản.</Paragraph>
-        <Button onClick={showHandoff}>Xem đường dẫn file & metadata cho YouTube Studio</Button>
+        <Button onClick={showHandoff}>Xem tệp và metadata YouTube</Button>
         {handoff&&<Card size="small">
           <Paragraph>Video MP4: <Text code copyable>{handoff.video_file}</Text></Paragraph>
           {handoff.srt_file&&<Paragraph>SRT: <Text code copyable>{handoff.srt_file}</Text></Paragraph>}
@@ -275,6 +295,7 @@ export function Publishing({mutate,data}) {
           </Form>
         </Card>
       </Space>
-    </Card>}
+      </Card>
+    </section>}
   </Space>;
 }

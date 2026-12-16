@@ -18,3 +18,16 @@
   opacity: 0;
   cursor: pointer;
 }
+
+/* Keep the heading and all four controls readable at 320px. */
+@media (max-width:720px) {
+  .character-collection > .ant-card-head { padding-inline:16px; }
+  .character-collection > .ant-card-head .ant-card-head-wrapper {
+    flex-wrap:wrap; gap:8px 12px; padding-block:12px;
+  }
+  .character-collection > .ant-card-head :is(.ant-card-head-title,.ant-card-extra) {
+    flex:1 1 100%; min-width:0; margin:0; padding:0;
+  }
+  .character-collection > .ant-card-head .ant-card-head-title { white-space:normal; overflow-wrap:anywhere; }
+  .character-collection > .ant-card-head .ant-space { max-width:100%; row-gap:8px; }
+}
