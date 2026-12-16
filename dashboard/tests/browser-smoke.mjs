@@ -910,8 +910,8 @@ try {
   await settings.getByRole('button',{name:'Xem video',exact:true}).click();
   const draftVideo=draftPreview.locator('video[aria-label="Xem bản nháp MP4"]');
   await settings.waitForFunction(()=>document.querySelector('video[aria-label="Xem bản nháp MP4"]')?.readyState>=2);
-  if(!await draftPreview.getByRole('button',{name:'Duyệt bản nháp'}).isEnabled())
-    throw new Error('Playable draft does not enable editorial review');
+  // Media readyState can advance before loadeddata updates React on Edge.
+  await draftPreview.getByRole('button',{name:'Duyệt bản nháp',disabled:false}).waitFor();
   await draftPreview.getByRole('button',{name:'Chỉnh âm thanh',exact:true}).click();
   await draftPreview.getByText('Chỉnh tiếng từ bản dựng hiện tại',{exact:true}).waitFor();
   await draftPreview.getByRole('button',{name:'AI lập kế hoạch âm thanh',exact:true}).waitFor();
