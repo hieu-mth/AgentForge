@@ -578,3 +578,34 @@ code{font-family:ui-monospace,"Cascadia Code",Consolas,monospace;font-size:.88em
   .studio-cast-label-full {display:none}
   .studio-composer .ant-card-head-wrapper {column-gap:8px}
 }
+
+/* Normal-flow notices need separation; Space and storyboard's modal body already have a gap. */
+:where(.notice-flow,.notice-flow-card > .ant-card-body,.notice-flow-dialog .ant-modal-body,
+  .storyboard-context,.storyboard-detail) > :not(.ant-alert) + .ant-alert {
+  margin-block-start:12px;
+}
+:where(.notice-flow,.notice-flow-card > .ant-card-body,.notice-flow-dialog .ant-modal-body,
+  .storyboard-context,.storyboard-detail) > .ant-alert:not(:last-child) {
+  margin-block-end:12px;
+}
+.ant-alert .ant-alert-section {overflow-wrap:anywhere}
+.ant-alert .ant-alert-description > p:first-child {margin-block-start:0}
+.ant-alert .ant-alert-description > p:last-child {margin-block-end:0}
+
+@media (max-width:480px) {
+  .ant-alert:has(> .ant-alert-actions):not(:has(> .ant-alert-close-icon)) {
+    flex-wrap:wrap;
+    row-gap:8px;
+  }
+  .ant-alert:has(> .ant-alert-actions):not(:has(> .ant-alert-close-icon)) > .ant-alert-actions {
+    flex:0 0 100%;
+    min-width:0;
+    margin-inline-start:0;
+  }
+  .ant-alert-actions > .ant-btn {
+    max-width:100%;
+    height:auto;
+    min-height:32px;
+    white-space:normal;
+  }
+}

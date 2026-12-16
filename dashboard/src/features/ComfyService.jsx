@@ -79,7 +79,7 @@ export function ComfyService({mutate}){
         }}>Cấu hình launcher</Button>
       </Space>}
     </Space>
-    <Modal title="Cấu hình ComfyUI Portable" open={dialog}
+    <Modal className="notice-flow-dialog" title="Cấu hình ComfyUI Portable" open={dialog}
       onCancel={()=>{if(!pending){setDialog(false);setFailure(null);}}}
       onOk={()=>form.submit()} confirmLoading={pending==='config'} okText="Lưu" cancelText="Hủy">
       {dialog&&<LauncherSettings form={form} initialValues={{profile_id:data?.profile_id,install_root:data?.install_root}} submit={body=>submit('config',body)}/>}
@@ -91,7 +91,7 @@ export function ComfyService({mutate}){
 function LauncherSettings({form,initialValues,submit}){
   const hub=useResource('/api/model-hub');
   const profiles=(hub.data?.profiles||[]).filter(profile=>profile.enabled&&profile.provider==='comfyui');
-  return <Form form={form} layout="vertical" initialValues={initialValues} preserve={false} onFinish={submit}>
+  return <Form className="notice-flow" form={form} layout="vertical" initialValues={initialValues} preserve={false} onFinish={submit}>
     {hub.error&&<Alert type="error" showIcon message={requestError(hub.error)}/>}
     <Form.Item name="profile_id" label="Hồ sơ ComfyUI trong Model Hub" rules={[{required:true}]}>
       <Select loading={hub.loading} options={profiles.map(p=>({value:p.id,label:p.id+' · '+p.base_url}))}/>

@@ -289,7 +289,7 @@ export function StudioDrafts({mutate,onCharacters}) {
       onWrite={()=>scriptRef.current?.focus()}
       onStoryboard={openStoryboard} onVideo={job=>setPreviewId(job.id)}/>
     <StudioBriefForm hub={hub} pending={pending} waiting={waiting} onCharacters={onCharacters} onSubmit={submit} scriptRef={scriptRef}/>
-    <Card ref={filmsRef} className="env-panel studio-drafts-list" title="Video của bạn"
+    <Card ref={filmsRef} className="env-panel studio-drafts-list notice-flow-card" title="Video của bạn"
       extra={!listError&&<Button icon={<ReloadOutlined/>} onClick={()=>{reload();refreshCapacity();}}
         loading={resource.loading}>Làm mới</Button>}>
     <details className="draft-resource-details env-muted">
@@ -414,7 +414,7 @@ export function StudioDrafts({mutate,onCharacters}) {
           video_sha:reviewing.video_sha,allow_cloud:true}),
       }):null}
       onPreview={(index,sha)=>setScenePreview({id:reviewing.id,index,sha})}/>}
-    {reconcile&&<Modal open title="Đối soát job cloud" footer={null} onCancel={()=>setReconcile(null)}>
+    {reconcile&&<Modal open className="notice-flow-dialog" title="Đối soát job cloud" footer={null} onCancel={()=>setReconcile(null)}>
       <Alert type="warning" showIcon message="Chỉ gắn ID của chính request đã gửi"
         description="Kiểm tra trên hệ thống nhà cung cấp. AgentForge chỉ xác minh ID và trạng thái bằng GET; không thể chứng minh ID đó thuộc request cũ nếu phản hồi POST bị mất. Không nhập ID của video khác."/>
       {error&&<Alert type="error" showIcon message={error}/>}
@@ -434,7 +434,7 @@ export function StudioDrafts({mutate,onCharacters}) {
             </Form.Item>
             <Button htmlType="submit" disabled={pending} type="primary">Gắn lại ID (không tạo video mới)</Button>
           </Form>}
-        {!row.provider_id&&<details style={{marginTop:12}}>
+        {!row.provider_id&&<details className="notice-flow" style={{marginTop:12}}>
           <summary>Nhà cung cấp đã xác nhận request cũ bị từ chối</summary>
           <Alert type="warning" showIcon message="Chỉ dùng nếu có xác nhận cho đúng request gốc."
             description="Lỗi từ một lần test PowerShell khác không phải bằng chứng. Không dùng khi chỉ không tìm thấy video. AgentForge không xác minh được lời xác nhận này độc lập."/>
@@ -463,7 +463,7 @@ export function StudioDrafts({mutate,onCharacters}) {
       <StudioPreview key={scenePreview.sha} initiallyOpen portraitPreview label="Xem clip chuyển động" filename="motion.mp4"
         url={API+'/'+scenePreview.id+'/motion-'+scenePreview.index+'?v='+scenePreview.sha}/>
     </Modal>}
-    {preview&&<Modal open title={draftTitle(preview)} footer={null}
+    {preview&&<Modal open className="notice-flow-dialog" title={draftTitle(preview)} footer={null}
       onCancel={()=>setPreviewId(null)}>
       <StudioPreview key={preview.video_sha+':'+(preview.subtitle_sha??'')} url={API+'/'+preview.id+'/preview?v='+preview.video_sha}
         filename="draft.mp4" label="Xem bản nháp MP4" initiallyOpen
@@ -491,7 +491,7 @@ export function StudioDrafts({mutate,onCharacters}) {
         {preview.subtitle_sha&&<a href={API+'/'+preview.id+'/captions'}>Tải phụ đề SRT riêng</a>}
       </Space>}
     </Modal>}
-    {editor&&<Modal open title={(editor.rewrite?'AI viết lại cảnh ':editor.adding?'Thêm cảnh ':'Sửa cảnh ')+(editor.index+1)} footer={null}
+    {editor&&<Modal open className="notice-flow-dialog" title={(editor.rewrite?'AI viết lại cảnh ':editor.adding?'Thêm cảnh ':'Sửa cảnh ')+(editor.index+1)} footer={null}
       maskClosable={false} closable={!pending} keyboard={!pending}
       onCancel={()=>closeStudioEditor(modal,{dirty:editorDirty,busy:busy.current,onClose:()=>setEditor(null)})}>
       {error&&<Alert showIcon type="error" message={error}

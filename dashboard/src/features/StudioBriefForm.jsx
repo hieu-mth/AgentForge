@@ -72,7 +72,7 @@ export function StudioBriefForm({hub,pending,waiting,onCharacters,onSubmit,scrip
       extra={<Button onClick={onCharacters} aria-label="Thư viện nhân vật">
         <span className="studio-cast-label-full">Thư viện nhân vật</span><span className="studio-cast-label-short" aria-hidden="true">Nhân vật</span>
       </Button>}>
-    <Form aria-label="Tạo video mới" form={form} layout="vertical" onFinish={values=>onSubmit({...values,...(referenceEnabled?{characterReferenceRevision:referencePack.revision,characterReferenceMode:mode,characterReferenceId:selected.id}:{})},resetBrief)} initialValues={initialBrief}
+    <Form className="notice-flow" aria-label="Tạo video mới" form={form} layout="vertical" onFinish={values=>onSubmit({...values,...(referenceEnabled?{characterReferenceRevision:referencePack.revision,characterReferenceMode:mode,characterReferenceId:selected.id}:{})},resetBrief)} initialValues={initialBrief}
       onValuesChange={(changed,next)=>{
         if('casting' in changed||'characterIds' in changed){
           setUseReference(false);

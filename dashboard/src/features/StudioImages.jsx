@@ -54,7 +54,7 @@ export function StudioImages({mutate,scene,initialPrompt=''}) {
     });
   }
 
-  return <Card className="env-panel" title={scene?'Ảnh cho cảnh '+scene:'Tạo ảnh bằng ComfyUI'}
+  return <Card className="env-panel notice-flow-card" title={scene?'Ảnh cho cảnh '+scene:'Tạo ảnh bằng ComfyUI'}
     extra={<Button onClick={jobs.reload} loading={jobs.loading}>Làm mới ảnh</Button>}>
     <ResourceStatus resource={hub} label="hồ sơ tạo ảnh"/>
     {hub.data&&!settings&&<Alert type="info" showIcon

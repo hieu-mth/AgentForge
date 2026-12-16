@@ -151,7 +151,7 @@ export function ModelProfileDialog({adapters,profile,profiles,revision,onCancel,
   }
 
   const supported=contracts.filter(item=>item.runtime_compatible||item.route_configurable);
-  return <Modal open centered width={620} className="model-profile-dialog"
+  return <Modal open centered width={620} className="model-profile-dialog notice-flow-dialog"
     styles={{body:{maxHeight:'calc(100dvh - 180px)',overflowY:'auto'}}}
     title={<SectionTitle icon={<ApiOutlined/>}
       title={editing?'Chỉnh sửa hồ sơ model':'Đăng ký model mới'}
@@ -168,7 +168,7 @@ export function ModelProfileDialog({adapters,profile,profiles,revision,onCancel,
         {review?'Xác nhận lưu':'Xem lại cấu hình'}
       </Button>
     </Space>}>
-    <Form hidden={Boolean(review)} form={form} layout="vertical" initialValues={initial} disabled={saving||conflict}
+    <Form className="notice-flow" hidden={Boolean(review)} form={form} layout="vertical" initialValues={initial} disabled={saving||conflict}
       requiredMark={false} onValuesChange={changeAdapter}
       onFinish={preview}>
       <div className="model-dialog-grid">

@@ -85,7 +85,7 @@ export function MotionClips({mutate}){
     </>}
   </div>;
 
-  return <Card className="env-panel" title={<SectionTitle icon={<PlayCircleOutlined/>}
+  return <Card className="env-panel notice-flow-card" title={<SectionTitle icon={<PlayCircleOutlined/>}
     title="Danh sách clip chuyển động" description="Kiểm tra tác vụ đã gửi và xác minh MP4 local"/>}
     extra={<Button icon={<ReloadOutlined/>} onClick={reloadMotion} loading={motionBusy}>Làm mới</Button>}>
       <ResourceStatus resource={motionResource} label="clip chuyển động"/>
@@ -161,7 +161,7 @@ export function FilmProduction({mutate,resource:productionResource,onInspect}){
     </>}
   </div>;
 
-  return <Card className="env-panel" title={<SectionTitle icon={<VideoCameraOutlined/>}
+  return <Card className="env-panel notice-flow-card" title={<SectionTitle icon={<VideoCameraOutlined/>}
     title="Tập phim & bản dựng" description="Kiểm tra hồ sơ cảnh, tạo thoại và dựng MP4 local"/>}
     extra={<Button icon={<ReloadOutlined/>} loading={productionBusy} onClick={reloadProductions}>Làm mới</Button>}>
       <ResourceStatus resource={productionResource} label="tập phim"/>
