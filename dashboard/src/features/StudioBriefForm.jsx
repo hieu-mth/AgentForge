@@ -5,7 +5,7 @@ import {useResource} from '../use_resource.jsx';
 import {videoModes,durationBounds} from './studioDuration.js';
 
 const editorKey='agentforge.studio.video-brief.v1';
-const briefDefaults={idea:'',durationMode:'auto',targetSeconds:12,ratio:'9:16',mode:'motion',routeStrategy:'assigned',casting:'auto',characterIds:[],subjectIds:[]};
+const briefDefaults={idea:'',durationMode:'auto',targetSeconds:12,ratio:'9:16',mode:'motion',routeStrategy:'assigned',reviewImages:true,casting:'auto',characterIds:[],subjectIds:[]};
 function savedBrief(){
   try {
     const saved=JSON.parse(localStorage.getItem(editorKey));
@@ -147,6 +147,10 @@ export function StudioBriefForm({hub,pending,waiting,onCharacters,onSubmit,scrip
       </Form.Item>}
       {casting==='manual'&&characters.error&&<Alert type="warning" showIcon message="Không đọc được thư viện nhân vật"
         action={<Button onClick={characters.reload}>Thử lại</Button>}/>}
+      {moving&&<Form.Item name="reviewImages" valuePropName="checked"
+        extra="Nếu tuyến dùng ảnh nguồn, Studio sẽ dừng sau khi tạo ảnh để bạn kiểm tra trước khi sinh chuyển động.">
+        <Checkbox>Duyệt ảnh trước khi tạo chuyển động</Checkbox>
+      </Form.Item>}
       <details className="draft-resource-details">
         <summary>Tùy chọn nâng cao</summary>
         <Space wrap align="start">

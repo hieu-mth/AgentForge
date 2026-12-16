@@ -20,7 +20,7 @@ function ShotImage({src,alt,width}){
   return <Image loading="lazy" alt={alt} width={width} src={url} onError={()=>setFailed(true)}/>;
 }
 
-export function StoryboardReview({job,initialShot=null,initialView='scenes',modelRoutes,busy,error,onClose,onApprove,onEdit,onRewrite,onAdd,onMove,onRemove,onPreview,onDuration,onRegenerate,onVisualReview,onVisualReviewBatch,onQualityRepair,onRestoreEdit,onAudio,onLocalEffect,onContinuity,onAudioDirect,onBlocking}){
+export function StoryboardReview({job,initialShot=null,initialView='scenes',modelRoutes,busy,error,onClose,onApprove,onApproveImages,onEdit,onRewrite,onAdd,onMove,onRemove,onPreview,onDuration,onRegenerate,onVisualReview,onVisualReviewBatch,onQualityRepair,onRestoreEdit,onAudio,onLocalEffect,onContinuity,onAudioDirect,onBlocking}){
   const [shot,setShot]=useState(initialShot);
   const [seconds,setSeconds]=useState(null);
   const [view,setView]=useState(initialView);
@@ -49,6 +49,11 @@ export function StoryboardReview({job,initialShot=null,initialView='scenes',mode
   const chained=scene?.continuity_plan?.transition==='CONTINUE';
   const previous=index>0?scenes[index-1]:null;
   const reviewing=job.status==='STORYBOARD_REVIEW';
+  const reviewingImages=job.status==='IMAGE_REVIEW';
+  const directMotion=job.production_plan?.method==='cloud'||
+    (job.production_plan?.input_modes?.length===1&&job.production_plan.input_modes[0]==='text-to-video');
+  const needsImageReview=job.brief.review_images&&!directMotion;
+  const imageReviewShots=job.image_review_shots??[];
   const retiredEdit=scenes.some(scene=>Object.hasOwn(scene,'edit_window'));
   const review=job.visual_reviews?.[scene?.shot_id];
   const visualReview=review?.video_sha===job.video_sha&&review?.storyboard_sha===job.storyboard_sha?review:null;
@@ -62,12 +67,18 @@ export function StoryboardReview({job,initialShot=null,initialView='scenes',mode
   return <Modal open centered width={1080} rootClassName="storyboard-review" title={draftTitle(job)}
     onCancel={onClose} footer={<div className="storyboard-footer">
       <div><strong>{job.brief.seconds} giây · {countLabel}{job.storyboard_version&&' · Phiên bản '+job.storyboard_version}</strong>
-        {reviewing&&<div className="env-muted">Duyệt phiên bản này để {job.production_plan?.method==='cloud'?'tạo video cloud trực tiếp':'tạo ảnh'+(job.brief.mode==='motion'?' và chuyển động':'')} tuần tự cho {scenes.length} {authoredScenes?'shot':'cảnh'}.</div>}
+        {reviewing&&<div className="env-muted">{needsImageReview?
+          'Nếu tuyến dùng ảnh nguồn, Studio sẽ dừng để duyệt ảnh trước khi tạo chuyển động.':
+          'Duyệt phiên bản này để '+(directMotion?'tạo chuyển động từ văn bản':'tạo ảnh'+(job.brief.mode==='motion'?' và chuyển động':''))+
+            ' tuần tự cho '+scenes.length+' '+(authoredScenes?'shot':'cảnh')+'.'}</div>}
       </div>
-      <Space wrap><Button onClick={onClose}>{reviewing?'Xem sau':'Đóng'}</Button>
+      <Space wrap><Button onClick={onClose}>{reviewing||reviewingImages?'Xem sau':'Đóng'}</Button>
         {reviewing&&<Button type="primary" disabled={busy||retiredEdit} onClick={()=>onApprove({missingAudio:!plannedSound,unresolved:soundIssues})}>Duyệt và bắt đầu sản xuất</Button>}
+        {reviewingImages&&<Button type="primary" disabled={busy||!onApproveImages} onClick={onApproveImages}>Duyệt ảnh và tạo chuyển động</Button>}
       </Space>
     </div>}>
+    {reviewingImages&&<Alert showIcon type="warning" message="Kiểm tra ảnh nguồn trước khi tạo chuyển động"
+      description={imageReviewShots.length+' cảnh dùng ảnh nguồn. Nếu mặt, dáng hoặc đạo cụ chưa đúng, sửa cảnh hoặc tạo lại riêng ảnh đó. Các cảnh tiếp nối dùng frame cuối của clip trước.'}/>}
     {!blocking&&error&&<Alert type="error" showIcon message={error}/>}
     {blocking&&<StudioBlockingEditor scene={blocking} busy={busy} error={error} onClose={()=>setBlocking(null)}
       options={scenes.flatMap((item,i)=>item.shot_id?[{value:item.shot_id,label:'Shot '+(i+1)+' · '+item.description.slice(0,48)}]:[])}
@@ -227,7 +238,7 @@ export function StoryboardReview({job,initialShot=null,initialView='scenes',mode
         {scene.blocking_map&&<StudioBlockingPreview cells={scene.blocking_map}/>}
         {onBlocking&&scene.shot_id&&<Button disabled={busy} onClick={()=>setBlocking(scene)}>Sửa sơ đồ bối cảnh</Button>}
         {scene.asset&&<div className="storyboard-image">
-          <p className="env-muted">{chained?'Ảnh dự kiến (không phải frame nguồn tiếp nối)':'Ảnh keyframe đã tạo'}</p>
+          <p className="env-muted">{chained?'Ảnh dự kiến (không phải frame nguồn tiếp nối)':reviewingImages?'Ảnh nguồn sẽ dùng để tạo chuyển động':'Ảnh keyframe đã tạo'}</p>
           <ShotImage key={scene.asset} alt={'Ảnh cảnh '+(index+1)}
             src={'/api/film/drafts/'+job.id+'/scene-'+index+'?v='+scene.asset}/></div>}
         {chained&&previous?.motion_sha&&<Button onClick={()=>onPreview(index-1,previous.motion_sha)}>Xem clip nguồn tiếp nối (shot trước)</Button>}
@@ -255,8 +266,8 @@ export function StoryboardReview({job,initialShot=null,initialView='scenes',mode
           {onMove&&index>0&&<Button disabled={busy} onClick={()=>onMove(index,index-1)}>Đưa lên</Button>}
           {onMove&&index+1<scenes.length&&<Button disabled={busy} onClick={()=>onMove(index,index+1)}>Đưa xuống</Button>}
           {onRemove&&<Button danger disabled={busy} onClick={()=>onRemove(index)}>Bỏ cảnh</Button>}
-          {onRegenerate&&scene.asset&&<Button disabled={busy} onClick={()=>onRegenerate(index,'image')}>Tạo lại ảnh{job.brief.mode==='motion'?' và chuyển động':''}</Button>}
-          {onRegenerate&&scene.motion_sha&&job.brief.mode==='motion'&&<Button disabled={busy} onClick={()=>onRegenerate(index,'motion')}>Tạo lại chuyển động</Button>}
+          {onRegenerate&&scene.asset&&(!reviewingImages||imageReviewShots.includes(index))&&<Button disabled={busy} onClick={()=>onRegenerate(index,'image')}>Tạo lại ảnh{job.brief.mode==='motion'&&!reviewingImages?' và chuyển động':''}</Button>}
+          {onRegenerate&&!reviewingImages&&scene.motion_sha&&job.brief.mode==='motion'&&<Button disabled={busy} onClick={()=>onRegenerate(index,'motion')}>Tạo lại chuyển động</Button>}
           {scene.motion_sha&&<Button onClick={()=>onPreview(index,scene.motion_sha)}>Xem chuyển động</Button>}
         </Space>
       </article>}
