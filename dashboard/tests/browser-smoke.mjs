@@ -1509,8 +1509,12 @@ try {
   await fluxPage.getByRole('button',{name:'Chạy thử',exact:true}).click();
   const fluxDialog=fluxPage.getByRole('dialog',{name:'Chạy thử · fixture_flux'});
   const probeNotice=fluxDialog.getByRole('alert').filter({hasText:'Một lượt chạy local sử dụng GPU/RAM.'});
-  if(await probeNotice.evaluate(el=>el.nextElementSibling.getBoundingClientRect().top-el.getBoundingClientRect().bottom)<10)
-    throw new Error('Local GPU warning touches the next field in the model probe dialog');
+  const noticeGap=await probeNotice.evaluate(el=>parseFloat(getComputedStyle(el).marginBlockEnd));
+  if(noticeGap<10)throw new Error('Local GPU warning needs a gap before the next field: '+noticeGap);
+  await fluxPage.waitForFunction(()=>{
+    const el=document.querySelector('.notice-flow-dialog .ant-modal-body > .ant-alert');
+    return el?.nextElementSibling&&el.nextElementSibling.getBoundingClientRect().top-el.getBoundingClientRect().bottom>=10;
+  });
   await fluxDialog.getByLabel('Prompt',{exact:true}).fill('An image fixture');
   const createImage=fluxDialog.locator('button[type="submit"]');
   await createImage.click();
