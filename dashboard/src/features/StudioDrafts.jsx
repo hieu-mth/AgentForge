@@ -26,7 +26,7 @@ function draftError(failure) {
   return requestError(failure);
 }
 const labels={QUEUED:'Đã tiếp nhận',PLANNING:'Đang lập kế hoạch',STORYBOARD:'Đang viết storyboard',
-  STORYBOARD_REVIEW:'Storyboard chờ duyệt',NEEDS_RECONCILIATION:'Cần đối soát',INTERRUPTED:'Đã gián đoạn',
+  STORYBOARD_REVIEW:'Storyboard chờ duyệt',IMAGE_REVIEW:'Ảnh nguồn chờ duyệt',NEEDS_RECONCILIATION:'Cần đối soát',INTERRUPTED:'Đã gián đoạn',
   IMAGES:'Đang tạo ảnh từng cảnh',MOTION:'Đang tạo chuyển động',RENDER:'Đang dựng MP4',VERIFY:'Đang xác minh MP4',
   REVIEW:'Bản dựng · chờ duyệt nội dung',RUNNING:'Đang sản xuất',
   FAILED:'Cần xử lý',APPROVED:'Đã duyệt',REJECTED:'Đã từ chối',
@@ -51,7 +51,7 @@ function usage(total,available,format) {
 }
 
 const historyStates=new Set(['APPROVED','REJECTED','CANCELLED']);
-const statusColors={RUNNING:'processing',QUEUED:'blue',STORYBOARD_REVIEW:'orange',REVIEW:'orange',FAILED:'error',
+const statusColors={RUNNING:'processing',QUEUED:'blue',STORYBOARD_REVIEW:'orange',IMAGE_REVIEW:'orange',REVIEW:'orange',FAILED:'error',
   WAITING_RESOURCES:'warning',WAITING_CLOUD_RESOURCES:'warning',APPROVED:'success'};
 const draftDate=new Intl.DateTimeFormat('vi-VN',{dateStyle:'short',timeStyle:'short'});
 
@@ -136,7 +136,7 @@ export function StudioDrafts({mutate,onCharacters}) {
   const reviewing=drafts.find(job=>job.id===storyboardId&&job.board);
   const sourceDraft=drafts.find(job=>job.id===sourceId);
   const retiredEdit=reviewing?.board?.scenes?.some(scene=>Object.hasOwn(scene,'edit_window'));
-  const canEdit=!retiredEdit&&reviewing?.storyboard_version&&['STORYBOARD_REVIEW','FAILED','REVIEW'].includes(reviewing.status);
+  const canEdit=!retiredEdit&&reviewing?.storyboard_version&&['STORYBOARD_REVIEW','IMAGE_REVIEW','FAILED','REVIEW'].includes(reviewing.status);
   const canChangeLayout=canEdit&&reviewing.editor_constraints?.layout_editable===true;
   const sceneCount=reviewing?.board.scenes.length;
   const [minScenes,maxScenes]=storyboardShotLimits(reviewing);
@@ -181,7 +181,7 @@ export function StudioDrafts({mutate,onCharacters}) {
       }
       if(path==='/start'&&failure.status>=400&&failure.status<500)request.current=null;
       if(failure.code==='draft_not_found'||!failure.status||
-          (path.includes('/storyboard-')&&[400,409].includes(failure.status)))await reload();
+          ((path.includes('/storyboard-')||path.endsWith('/images-approve'))&&[400,409].includes(failure.status)))await reload();
     } finally {
       busy.current=false;
       setPending(false);
@@ -190,9 +190,9 @@ export function StudioDrafts({mutate,onCharacters}) {
   }
 
   function draftAction(job) {
-    const canDelete=['CANCELLED','FAILED','STORYBOARD_REVIEW'].includes(job.status)&&
+    const canDelete=['CANCELLED','FAILED','STORYBOARD_REVIEW','IMAGE_REVIEW'].includes(job.status)&&
       !job.video_sha&&!job.storyboard_history?.some(entry=>entry.video_sha);
-    const canCancel=['QUEUED','RUNNING','WAITING_RESOURCES','WAITING_CLOUD_RESOURCES'].includes(job.status)||
+    const canCancel=['QUEUED','RUNNING','WAITING_RESOURCES','WAITING_CLOUD_RESOURCES','IMAGE_REVIEW'].includes(job.status)||
       (job.status==='INTERRUPTED'&&job.stage!=='MOTION');
     if(!canCancel&&!canDelete)return null;
     const label=canDelete?'Xóa bản nháp':'Hủy tác vụ';
@@ -213,7 +213,7 @@ export function StudioDrafts({mutate,onCharacters}) {
       }}/></AppTooltip>;
   }
 
-  function openStoryboard(job,index=job.status==='FAILED'?job.failed_scene-1:0,view='scenes'){
+  function openStoryboard(job,index=job.status==='FAILED'?job.failed_scene-1:job.image_review_shots?.[0]??0,view='scenes'){
     const scene=job.board?.scenes?.[index];
     setError(null);
     setStoryboardSelection({id:job.id,shot:scene?.shot_id??(scene?index:0),view});
@@ -221,7 +221,7 @@ export function StudioDrafts({mutate,onCharacters}) {
 
   function draftViews(job) {
     const views=[
-      {key:'storyboard',available:job.board,label:'Xem storyboard',icon:<FileTextOutlined/>,open:()=>{
+      {key:'storyboard',available:job.board,label:job.status==='IMAGE_REVIEW'?'Xem ảnh nguồn':'Xem storyboard',icon:<FileTextOutlined/>,open:()=>{
         openStoryboard(job);
       }},
       {key:'video',available:job.video_sha,label:'Xem video',icon:<PlayCircleOutlined/>,open:()=>setPreviewId(job.id)},
@@ -246,7 +246,10 @@ export function StudioDrafts({mutate,onCharacters}) {
     const payload={idea:values.idea,mode:values.mode,duration_mode:values.durationMode,
       seconds:values.durationMode==='manual'?values.targetSeconds:null,scene_count:null,
       ratio:motion?'16:9':values.ratio};
-    if(motion)payload.route_strategy=values.routeStrategy??'assigned';
+    if(motion){
+      payload.route_strategy=values.routeStrategy??'assigned';
+      if(values.reviewImages)payload.review_images=true;
+    }
     if(values.casting==='manual')payload.character_ids=values.characterIds;
     else if(values.casting==='none')payload.character_ids=[];
     if(values.subjectIds?.length)payload.subject_ids=values.subjectIds;
@@ -376,11 +379,17 @@ export function StudioDrafts({mutate,onCharacters}) {
           okText:'Vẫn sản xuất',cancelText:'Quay lại',onOk:approve,
         });
       }}
+      onApproveImages={reviewing.status==='IMAGE_REVIEW'?()=>modal.confirm({
+        title:'Duyệt bộ ảnh nguồn này?',
+        content:'Chỉ tiếp tục nếu đã kiểm tra đúng nhân vật, đạo cụ và bối cảnh của các cảnh dùng ảnh nguồn. Bước tiếp theo có thể gọi model video theo ngân sách đã duyệt.',
+        okText:'Duyệt và tạo chuyển động',cancelText:'Kiểm tra lại',
+        onOk:()=>run('/'+reviewing.id+'/images-approve',{sha256:reviewing.image_review_sha},()=>setStoryboardSelection(null)),
+      }):null}
       onEdit={canEdit?(index,scene)=>editShot({job:reviewing,index,scene}):null}
       onRewrite={canEdit?(index,scene)=>editShot({job:reviewing,index,scene,rewrite:true}):null}
-      onRegenerate={canEdit&&reviewing.status==='REVIEW'&&reviewing.video_sha?(index,scope)=>modal.confirm({
+      onRegenerate={canEdit&&((reviewing.status==='REVIEW'&&reviewing.video_sha)||reviewing.status==='IMAGE_REVIEW')?(index,scope)=>modal.confirm({
         title:'Tạo lại cảnh '+(index+1)+'?',
-        content:scope==='motion'?'Giữ ảnh; làm lại chuyển động cảnh này và các cảnh tiếp nối phụ thuộc nếu có. Cần duyệt storyboard mới trước khi chạy.':
+        content:reviewing.status==='IMAGE_REVIEW'?'Giữ các ảnh khác. Bạn sẽ duyệt storyboard và kiểm tra ảnh mới trước khi tạo chuyển động.':scope==='motion'?'Giữ ảnh; làm lại chuyển động cảnh này và các cảnh tiếp nối phụ thuộc nếu có. Cần duyệt storyboard mới trước khi chạy.':
           'Tạo lại ảnh, chuyển động và các cảnh tiếp nối phụ thuộc nếu có. Giữ cảnh độc lập và phiên bản cũ. Cần duyệt storyboard mới trước khi chạy.',
         okText:'Tạo phiên bản mới',cancelText:'Để sau',
         onOk:()=>storyboard(reviewing,'regenerate',{index,scope}),

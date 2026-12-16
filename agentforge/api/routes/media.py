@@ -33,13 +33,13 @@ def handle(server, path, request, session=None):
             "storyboard-continuity": {"sha256"},
             "storyboard-blocking": {"sha256", "shot_ids", "cells"},
         }
-        if len(parts) != 6 or parts[5] not in {"approve", "reject", "resume", "cancel", "delete", "visual-review", "visual-review-batch", "cloud-reconcile", "cloud-rejected", *storyboard}:
+        if len(parts) != 6 or parts[5] not in {"approve", "reject", "images-approve", "resume", "cancel", "delete", "visual-review", "visual-review-batch", "cloud-reconcile", "cloud-rejected", *storyboard}:
             raise ValueError("Unknown draft action")
         from agentforge.features.film_studio import draft_pipeline
         identifier, action = parts[4:]
-        if action in {"resume", "storyboard-approve", "storyboard-rewrite", "storyboard-continuity", "storyboard-audio-direct", "storyboard-quality-repair", "visual-review", "visual-review-batch", "cloud-reconcile", "cloud-rejected"} and not server.allow_external_actions:
+        if action in {"resume", "images-approve", "storyboard-approve", "storyboard-rewrite", "storyboard-continuity", "storyboard-audio-direct", "storyboard-quality-repair", "visual-review", "visual-review-batch", "cloud-reconcile", "cloud-rejected"} and not server.allow_external_actions:
             raise PermissionError("Draft production requires external-tools mode")
-        required = {"sha256"} if action in {"approve", "reject"} else storyboard.get(action, set())
+        required = {"sha256"} if action in {"approve", "reject", "images-approve"} else storyboard.get(action, set())
         if action == "cloud-reconcile":
             required = {"sha256", "motion_job", "provider_id", "request_sha", "owner_matched"}
         if action == "cloud-rejected":
@@ -63,7 +63,7 @@ def handle(server, path, request, session=None):
                     or session.get("draft_previews", {}).get(identifier) != request["sha256"]):
                 raise PermissionError("Preview the current draft before reviewing")
         result = draft_pipeline.act(identifier, action, request)
-        if action == "storyboard-approve":
+        if action in {"storyboard-approve", "images-approve"}:
             draft_pipeline._dispatch()
             return draft_pipeline.public_view(draft_pipeline._read(identifier))
         return draft_pipeline.public_view(result)

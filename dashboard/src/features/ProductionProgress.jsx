@@ -87,7 +87,7 @@ export function ProductionProgress({job,starting,labels,warnings,onInspect,onPre
             `${p.moving?p.clips:p.images}/${p.total} cảnh hoàn thành`}</span>}
           {spent&&<span className="production-elapsed"><ClockCircleOutlined aria-hidden="true"/>{spent}</span>}</div>
       </div></div>
-      {status&&<Tag color={status==='STORYBOARD_REVIEW'||status==='REVIEW'?'orange':
+      {status&&<Tag color={['STORYBOARD_REVIEW','IMAGE_REVIEW','REVIEW'].includes(status)?'orange':
         p.verified?'success':status==='FAILED'?'error':p.active?'processing':'default'}>{labels[status]??status}</Tag>}
     </header>
     <div className="production-overall" role="status">

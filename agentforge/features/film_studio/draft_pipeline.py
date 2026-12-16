@@ -822,6 +822,8 @@ def _stamp_storyboard(job):
     job["storyboard_sha"] = draft_timeline.digest(job)
     job.update(status="STORYBOARD_REVIEW", stage="STORYBOARD", error=None)
     job.pop("approved_storyboard_sha", None)
+    for key in ("image_review_sha", "image_review_shots", "approved_image_review_sha"):
+        job.pop(key, None)
 
 
 
@@ -1148,6 +1150,50 @@ def _validate_creative_frames(job):
             raise ValueError("Số frame storyboard không khớp timeline đã duyệt.")
 
 
+def _image_review_receipt(job, *, verify=False):
+    """Hash the exact stills consumed by motion, not planned stills for continuations."""
+    shots = []
+    indexes = []
+    for index, scene in enumerate(job["board"]["scenes"]):
+        if scene.get("continuity_plan", {}).get("transition") == "CONTINUE":
+            continue
+        digest = scene.get("asset")
+        if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
+            raise ValueError("Thiếu ảnh nguồn đã xác minh.")
+        if verify:
+            image(job, index)
+        shots.append([scene["shot_id"], digest])
+        indexes.append(index)
+    if not shots:
+        raise ValueError("Không có ảnh nguồn cần duyệt.")
+    data = [job["approved_storyboard_sha"], shots]
+    return _sha(json.dumps(data, separators=(",", ":")).encode()), indexes
+
+
+def _approve_images(job, provided_sha):
+    if (not isinstance(provided_sha, str) or not re.fullmatch(r"[0-9a-f]{64}", provided_sha)
+            or job["status"] != "IMAGE_REVIEW" or job["brief"].get("review_images") is not True
+            or job.get("approved_storyboard_sha") != draft_timeline.digest(job)
+            or provided_sha != job.get("image_review_sha")):
+        raise StoryboardConflict("Ảnh nguồn hoặc storyboard đã thay đổi. Tải lại trước khi duyệt.")
+    ops_control.require_active()
+    _, bindings, _ = _studio_bindings(job)
+    if not bindings.get("image.generate"):
+        raise ValueError("Tuyến đã chọn không dùng ảnh nguồn.")
+    digest, indexes = _image_review_receipt(job, verify=True)
+    if digest != provided_sha or indexes != job.get("image_review_shots"):
+        raise StoryboardConflict("Ảnh nguồn đã thay đổi. Tải lại trước khi duyệt.")
+    with comfy_service.LOCK, draft_store.connect(DB, True) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        # A concurrent cancel request can update the row without the worker slot.
+        if _cancellation(job["id"]):
+            raise ValueError("Video đã hủy. Không thể bắt đầu chuyển động.")
+        draft_store.approve_queued(conn, {**job, "approved_image_review_sha": digest,
+                                        "status": "QUEUED", "error": None}, _queue_limit())
+        comfy_service.reset_idle()
+    return _read(job["id"])
+
+
 def _work(job, slot, retry_motion_job=None):
     global ACTIVE
     image_profile = None
@@ -1214,6 +1260,13 @@ def _work(job, slot, retry_motion_job=None):
             with _local_slot(image_profile):
                 if _release_idle_image(image_profile):
                     used_image = False
+        if (moving and image_profile is not None and job["brief"].get("review_images") is True
+                and any(not scene.get("motion_sha") for scene in job["board"]["scenes"])):
+            digest, indexes = _image_review_receipt(job)
+            if digest != job.get("approved_image_review_sha"):
+                job.update(status="IMAGE_REVIEW", stage="IMAGES", error=None,
+                           image_review_sha=digest, image_review_shots=indexes)
+                return
         if moving:
             prepared = motion.prepare(job, folder, motion_profile)
             if prepared[3] != identity["workflow_sha"]:
@@ -1338,12 +1391,14 @@ def validate_submission_shape(data):
     """The current Studio brief is the only supported creation contract."""
     required = {"id", "idea", "seconds", "ratio", "scene_count", "mode", "duration_mode"}
     optional = {"route_strategy", "max_cloud_seconds", "character_ids", "character_reference_revision",
-                "character_reference_id", "character_reference_mode", "subject_ids"}
+                "character_reference_id", "character_reference_mode", "subject_ids", "review_images"}
     if (not isinstance(data, dict)
             or not required <= data.keys() or data.keys() - required - optional
             or ("max_cloud_seconds" in data and "route_strategy" not in data)
             or ("character_reference_revision" not in data
                 and {"character_reference_id", "character_reference_mode"} & data.keys())
+            or ("review_images" in data and
+                (type(data["review_images"]) is not bool or data["mode"] != "motion"))
             or data["duration_mode"] not in ("auto", "manual")
             or data["scene_count"] is not None):
         raise ValueError("Use the current Studio brief: auto or manual duration, with AI-planned scenes.")
@@ -1392,6 +1447,8 @@ def submit(data):
         if brief["ratio"] != "16:9":
             raise ValueError("Phim chuyển động hiện hỗ trợ khung hình 16:9.")
         brief["mode"] = mode
+        if data.get("review_images"):
+            brief["review_images"] = True
     if "character_ids" in data:
         ids = data["character_ids"]
         if (not isinstance(ids, list) or len(ids) > 2
@@ -1568,7 +1625,7 @@ def _storyboard_action(job, action, data):
     if action == "storyboard-approve":
         return _approve_storyboard(job)
     restore = action == "storyboard-restore-edit"
-    allowed = {"STORYBOARD_REVIEW", "REVIEW", "FAILED"}
+    allowed = {"STORYBOARD_REVIEW", "IMAGE_REVIEW", "REVIEW", "FAILED"}
     if restore:
         allowed |= {"APPROVED", "REJECTED", "CANCELLED"}
         if not _has_retired_edit(job):
@@ -1577,8 +1634,10 @@ def _storyboard_action(job, action, data):
         _require_standard_edit(job)
     if job["status"] not in allowed:
         raise ValueError("Storyboard chưa thể chỉnh ở trạng thái này.")
-    if action == "storyboard-regenerate" and (job["status"] != "REVIEW" or not job.get("video_sha")):
-        raise ValueError("Chỉ tạo lại cảnh từ video đã dựng và đang chờ duyệt.")
+    if action == "storyboard-regenerate" and not (
+            (job["status"] == "REVIEW" and job.get("video_sha"))
+            or (job["status"] == "IMAGE_REVIEW" and data.get("scope") == "image")):
+        raise ValueError("Chỉ tạo lại cảnh từ ảnh hoặc video đang chờ duyệt.")
     if (job.get("duration_plan", {}).get("content_scene_count") and action in
             {"storyboard-duration", "storyboard-add", "storyboard-remove", "storyboard-move"}):
         raise ValueError("Storyboard giữ thứ tự và thời lượng của các cảnh gốc. Hãy tạo bản nháp mới để đổi cấu trúc.")
@@ -1726,7 +1785,8 @@ def _storyboard_action(job, action, data):
                   ("studio_plan" in job and "image.generate" not in job["studio_plan"]))
         if direct and scope == "image":
             raise ValueError("Tuyến video từ văn bản không sử dụng ảnh nguồn.")
-        if (not direct and not scene.get("asset")) or (moving and not scene.get("motion_sha")):
+        if ((not direct and not scene.get("asset"))
+                or (moving and job["status"] != "IMAGE_REVIEW" and not scene.get("motion_sha"))):
             raise ValueError("Cảnh chưa có tài sản hoàn chỉnh để tạo phiên bản mới.")
         # Keep historical files; a replaced image also invalidates its dependent clip.
         if scope == "image":
@@ -1844,7 +1904,7 @@ def _delete_draft(ident):
     with _worker_slot(), comfy_service.LOCK:
         job = _read(ident)
         has_video = job.get("video_sha") or any(entry.get("video_sha") for entry in job.get("storyboard_history", []))
-        if job["status"] not in {"CANCELLED", "FAILED", "STORYBOARD_REVIEW"} or has_video:
+        if job["status"] not in {"CANCELLED", "FAILED", "STORYBOARD_REVIEW", "IMAGE_REVIEW"} or has_video:
             raise ValueError("Chỉ có thể xóa bản nháp chưa hoàn thành và đã dừng.")
         studio_runtime.motion_artifacts(job).require_draft_removable(ident)
         root = ensure_local_root(WORKSPACE_DIR / "drafts")
@@ -1865,7 +1925,7 @@ def act(ident, action, data):
     if action == "cancel":
         with comfy_service.LOCK:
             job = _read(ident)
-            if job["status"] not in _QUEUE_STATES:
+            if job["status"] not in _QUEUE_STATES | {"IMAGE_REVIEW"}:
                 raise ValueError("Draft cannot be cancelled")
             active_here = ACTIVE == ident
             if job["status"] == "RUNNING" and not active_here and job.get("stage") == "MOTION":
@@ -1905,6 +1965,8 @@ def act(ident, action, data):
         if action in {"visual-review", "visual-review-batch"}:
             from agentforge.features.film_studio import draft_quality
             return (draft_quality.review_batch if action == "visual-review-batch" else draft_quality.review)(job, data)
+        if action == "images-approve":
+            return _approve_images(job, data.get("sha256"))
         if action.startswith("storyboard-"):
             return _storyboard_action(job, action, data)
         if action in {"approve", "reject"}:

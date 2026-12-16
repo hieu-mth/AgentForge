@@ -544,7 +544,7 @@ try {
     const {id,...brief}=route.request().postDataJSON();
     if(!/^[0-9a-f]{32}$/.test(id)||![formattedBrief,'Ý tưởng mới'].includes(brief.idea)||
         brief.seconds!==null||brief.scene_count!==null||brief.duration_mode!=='auto'||brief.ratio!=='16:9'||
-        brief.mode!=='motion'||brief.route_strategy!=='assigned'||'max_cloud_seconds' in brief||'motion_approved' in brief)
+        brief.mode!=='motion'||brief.route_strategy!=='assigned'||brief.review_images!==true||'max_cloud_seconds' in brief||'motion_approved' in brief)
       throw new Error('Unexpected draft submission');
     const hasProp=brief.idea===formattedBrief;
     if(hasProp&&('character_ids' in brief||'character_reference_mode' in brief))
@@ -685,6 +685,15 @@ try {
   await settings.route('**/api/film/drafts/*/storyboard-approve',route=>{
     const {sha256}=route.request().postDataJSON();
     if(sha256!==draftFixture.storyboard_sha)throw new Error('Approval did not use exact storyboard SHA');
+    draftFixture={...draftFixture,status:'IMAGE_REVIEW',stage:'IMAGES',worker_active:false,
+      image_review_sha:'b'.repeat(64),image_review_shots:[0,1,2]};
+    return route.fulfill({json:draftFixture});
+  });
+  let imageApprovalPosts=0;
+  await settings.route('**/api/film/drafts/*/images-approve',route=>{
+    const {sha256}=route.request().postDataJSON();
+    if(sha256!==draftFixture.image_review_sha)throw new Error('Approval did not use exact image review SHA');
+    imageApprovalPosts++;
     draftFixture={...draftFixture,status:'RUNNING',stage:'MOTION',worker_active:true,
       board:{title:'Ý tưởng mới',scenes:[{...scene,motion_sha:'fixture-clip'},scene,scene]},
       activity:{operation:'motion',provider:'comfyui',model:'fixture-ltx',scene:2}};
@@ -861,6 +870,19 @@ try {
   await storyboardDialog.getByRole('button',{name:'Duyệt và bắt đầu sản xuất',exact:true}).click();
   await silentConfirm.getByRole('button',{name:'Vẫn sản xuất',exact:true}).click();
   await storyboardDialog.waitFor({state:'hidden'});
+  await activeStage.getByText('Ảnh nguồn chờ duyệt',{exact:true}).waitFor();
+  await activeStage.getByRole('button',{name:'Xem ảnh nguồn',exact:true}).click();
+  await storyboardDialog.getByText('Kiểm tra ảnh nguồn trước khi tạo chuyển động',{exact:true}).waitFor();
+  await storyboardDialog.getByRole('button',{name:'Tạo lại ảnh',exact:true}).waitFor();
+  const imageApproval=storyboardDialog.getByRole('button',{name:'Duyệt ảnh và tạo chuyển động',exact:true});
+  await imageApproval.click();
+  const imageConfirm=settings.getByRole('dialog',{name:'Duyệt bộ ảnh nguồn này?',exact:true});
+  await imageConfirm.getByRole('button',{name:'Kiểm tra lại',exact:true}).click();
+  if(imageApprovalPosts!==0)throw new Error('Image review cancellation must not dispatch motion');
+  await imageApproval.click();
+  await imageConfirm.getByRole('button',{name:'Duyệt và tạo chuyển động',exact:true}).click();
+  await storyboardDialog.waitFor({state:'hidden'});
+  if(imageApprovalPosts!==1)throw new Error('Expected one approval for the verified image checkpoint');
   await draftProgress.getByText('Đang tạo chuyển động cảnh 2/3',{exact:true}).waitFor();
   await draftProgress.getByText('1/3 clip đã xác minh',{exact:true}).waitFor();
   const viewport=settings.viewportSize();
@@ -1122,6 +1144,7 @@ try {
     throw new Error('Retired cloud duration field still exposed');
   await routing.press('Escape');
   await advanced.locator('summary').click();
+  await composer.getByRole('checkbox',{name:'Duyệt ảnh trước khi tạo chuyển động',exact:true}).uncheck();
   await settings.route('**/api/film/drafts/start',route=>{
     const {id,...brief}=route.request().postDataJSON();
     if(brief.idea!==longScript||brief.route_strategy!=='assigned'||Object.keys(brief).sort().join()!=='duration_mode,idea,mode,ratio,route_strategy,scene_count,seconds')
