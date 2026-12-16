@@ -160,7 +160,11 @@ dọc 9:16**. Từng cảnh có thể giữ trọn khung (thêm viền) hoặc c
 giữa hay phải. Nếu bản dựng có SRT đã xác minh, có thể chọn **In phụ đề lên
 bản dọc**. Chọn **Tạo bản dọc để xem**, xem đúng file vừa xuất rồi tải MP4.
 Phụ đề dọc dùng chính lời trong timeline; hãy xem cả có tiếng và tắt tiếng
-để kiểm tra chữ, hành động, khung cắt và nhịp ở điểm nối.
+để kiểm tra chữ, hành động, khung cắt và nhịp ở điểm nối. **Nhịp bản xuất**
+để mặc định 1×. Chỉ chọn 1,25× nếu chuyển động đã tự nhiên nhưng nhịp tổng
+thể còn chậm. Khi chọn, FFmpeg tăng cùng lúc hình, tiếng và phụ đề in trên
+bản dọc; không đổi MP4/SRT gốc. Tùy chọn này khác **Tốc độ xem**, vốn chỉ
+đổi cách phát preview.
 
 Cần chế độ công cụ local và FFmpeg/ffprobe; in chữ cần gói media (Pillow)
 và font Arial hoặc DejaVu Sans có dấu tiếng Việt. Không cần GPU/model, không thay bản MP4 gốc, SRT hay

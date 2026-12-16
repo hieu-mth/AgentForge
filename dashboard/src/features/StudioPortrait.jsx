@@ -13,6 +13,7 @@ export function StudioPortrait({draft,mutate}){
   const scenes=draft.board?.scenes??[];
   const [framing,setFraming]=useState(()=>scenes.map(()=> 'pad'));
   const [captions,setCaptions]=useState(false);
+  const [speed,setSpeed]=useState(100);
   const [busy,setBusy]=useState(false);
   const [result,setResult]=useState(null);
   const [error,setError]=useState('');
@@ -24,8 +25,8 @@ export function StudioPortrait({draft,mutate}){
     setBusy(true);setError('');setResult(null);
     try{
       const next=await mutate(path,{ack:'EXPORT_LOCAL_PORTRAIT',video_sha:draft.video_sha,
-        receipt_sha:draft.receipt_sha,framing,burn_captions:captions},{inlineError:true});
-      if(!next||next.source_sha!==draft.video_sha||!next.url?.startsWith(path+'-'))
+        receipt_sha:draft.receipt_sha,framing,burn_captions:captions,...(speed===125?{speed_percent:speed}:{})},{inlineError:true});
+      if(!next||next.source_sha!==draft.video_sha||!next.url?.startsWith(path+'-')||(next.speed_percent??100)!==speed)
         throw new Error('Không nhận được bản xuất khớp video này.');
       setResult(next);
     }catch(e){setError(e.message||'Không xuất được MP4 dọc.');}
@@ -48,6 +49,15 @@ export function StudioPortrait({draft,mutate}){
         </select>
       </div>)}
     </div>
+    <label className="studio-portrait-choice">Nhịp bản xuất
+      <select aria-label="Nhịp bản xuất" value={speed} onChange={event=>{
+        setSpeed(Number(event.target.value));setResult(null);setError('');
+      }} disabled={busy}>
+        <option value={100}>Nguyên bản · 1×</option>
+        <option value={125}>Nhanh hơn · 1,25×</option>
+      </select>
+    </label>
+    {speed===125&&<p className="env-muted">Hình, tiếng và phụ đề in (nếu có) chạy nhanh cùng nhau. MP4 và SRT gốc không đổi.</p>}
     <Space wrap>
       {draft.subtitle_sha&&<Checkbox checked={captions} disabled={busy}
         onChange={event=>{setCaptions(event.target.checked);setResult(null);setError('');}}>
@@ -57,7 +67,7 @@ export function StudioPortrait({draft,mutate}){
     </Space>
     {error&&<Alert type="error" showIcon message={error}/>}
     {result&&<section aria-label="Bản dọc đã xuất">
-      <p className="env-muted">MP4 1080 × 1920 · {result.burn_captions?'Có phụ đề trên hình':'Không in phụ đề'} · Chưa đăng</p>
+      <p className="env-muted">MP4 1080 × 1920 · {result.burn_captions?'Có phụ đề trên hình':'Không in phụ đề'} · {result.speed_percent===125?'1,25× · ':''}Chưa đăng</p>
       <StudioPreview key={result.video_sha} url={result.url} filename="clip-doc.mp4"
         label="Xem bản dọc đã xuất" initiallyOpen/>
     </section>}
