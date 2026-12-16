@@ -10,6 +10,9 @@ import {AppTooltip} from '../components/AppTooltip.jsx';
 
 const icons={PLANNING:FileTextOutlined,STORYBOARD:FileTextOutlined,IMAGES:PictureOutlined,
   MOTION:ThunderboltOutlined,RENDER:ScissorOutlined,VERIFY:SafetyCertificateOutlined};
+const providers=new Map([['ollama','Ollama'],['comfyui','ComfyUI'],['chatgpt','ChatGPT'],
+  ['ltx_cloud','LTX Cloud'],['openai','OpenAI API'],['anthropic','Anthropic API'],
+  ['agnes','Agnes AI'],['bigmodel','BigModel'],['video_gateway','Video Gateway'],['elevenlabs','ElevenLabs']]);
 const states={done:'Hoàn thành',active:'Đang xử lý',waiting:'Đang chờ',pending:'Chưa bắt đầu',error:'Lỗi'};
 
 export function ProductionProgress({job,starting,labels,warnings,onInspect,onPreview}){
@@ -94,7 +97,7 @@ export function ProductionProgress({job,starting,labels,warnings,onInspect,onPre
           status={status==='FAILED'?'exception':p.verified?'success':'normal'}/>}
       {job?.stage==='MOTION'&&!authored&&<small>{p.clips}/{p.total} clip đã xác minh</small>}
       {job?.error&&<p className="production-error"><ExclamationCircleOutlined/> {warnings[job.error]??job.error}{job.error_code&&<> · <code>{job.error_code}</code></>}</p>}
-      {a?.model&&<div className="production-meta">{a.provider==='ollama'?'Ollama':a.provider==='comfyui'?'ComfyUI':a.provider==='chatgpt'?'ChatGPT':a.provider==='ltx_cloud'?'LTX Cloud':a.provider} · {a.model}</div>}
+      {a?.model&&<div className="production-meta">{providers.get(a.provider)??a.provider} · {a.model}</div>}
     </div>
     <ol className="production-steps">{p.stages.map(({key,label,state})=>{
       const Icon=state==='done'?CheckCircleOutlined:icons[key];

@@ -5,11 +5,11 @@
 }
 .storyboard-review .ant-modal-header { flex:none; padding-inline-end:28px; overflow-wrap:anywhere; }
 .storyboard-review .ant-modal-title { font-size:18px; }
-.storyboard-review .ant-modal-body { flex:1; min-height:0; display:flex; flex-direction:column; gap:12px; overflow:hidden; }
+.storyboard-review .ant-modal-body { flex:1; min-height:0; display:flex; flex-direction:column; gap:12px; overflow:auto; overscroll-behavior:contain; }
 .storyboard-review .ant-modal-body > .ant-alert { flex:none; max-height:20%; overflow:auto; }
 .storyboard-review .ant-modal-footer { flex:none; margin-top:14px; padding-top:12px; border-top:1px solid var(--line); }
 .storyboard-toolbar { flex:none; }
-.storyboard-layout { flex:1; min-height:0; display:grid; grid-template-columns:minmax(180px, 29%) minmax(0, 1fr); gap:16px; }
+.storyboard-layout { flex:1; min-height:220px; display:grid; grid-template-columns:minmax(180px, 29%) minmax(0, 1fr); gap:16px; }
 .storyboard-scenes,.storyboard-detail,.storyboard-source {
   min-height:0; overflow:auto; overscroll-behavior:contain; scrollbar-gutter:stable;
 }
@@ -44,7 +44,8 @@
 .storyboard-scenes span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--muted); }
 .storyboard-detail,.storyboard-source { min-width:0; overflow-wrap:anywhere; padding:14px 16px;
   background:var(--surface); border:1px solid var(--line); border-radius:12px; }
-.storyboard-source { flex:1; }
+.storyboard-source { flex:1; min-height:220px; }
+.storyboard-review .ant-modal-body > .storyboard-context { flex:none; max-height:28%; overflow:auto; margin:0; }
 .storyboard-scene-title { display:flex; align-items:center; justify-content:space-between; gap:12px; }
 .storyboard-scene-title h3,.storyboard-source h3 { margin:0; }
 .storyboard-scene-title span { color:var(--muted); }
@@ -59,8 +60,12 @@
 @media (max-width:600px) {
   .storyboard-review .ant-modal { top:0; margin:0; max-width:100%; width:100%!important; padding-bottom:0; }
   .storyboard-review .ant-modal-container { height:100dvh; padding:16px; border-radius:0; }
-  .storyboard-layout { grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0, min(18dvh, 120px)) minmax(0,1fr); gap:10px; }
-  .storyboard-detail,.storyboard-source { padding:12px; }
+  .storyboard-review .ant-modal-body > * { flex-shrink:0; }
+  .storyboard-review .ant-modal-body > :is(.ant-alert,.storyboard-context) { max-height:none; overflow:visible; }
+  .storyboard-layout { flex:none; min-height:0; grid-template-columns:minmax(0,1fr); grid-template-rows:auto auto; gap:10px; }
+  .storyboard-scenes { max-height:min(22dvh,140px); }
+  .storyboard-detail { padding:12px; overflow:visible; }
+  .storyboard-source { flex:none; min-height:0; max-height:55dvh; padding:12px; }
   .storyboard-footer { gap:8px; }
 }
 
