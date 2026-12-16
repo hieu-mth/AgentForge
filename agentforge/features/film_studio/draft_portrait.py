@@ -246,7 +246,8 @@ def export(job, request):
                 caption_input = ["-framerate", str(fps), "-i", str(atlas)]
             graph = _filter(modes, frames, fps, captions)
             output = "[out]"
-            audio_args = ["-c:a", "copy"]
+            audio_input = []
+            audio_map = "0:a:0?"
             if speed == 125:
                 # Keep four out of every five source frames, with a centered drop.
                 # Count = round(4N/5) even for an incomplete final group. The
@@ -254,14 +255,25 @@ def export(job, request):
                 graph += f";[out]select='not(eq(mod(n,5),2))',setpts=N/({fps}*TB)[paced]"
                 output = "[paced]"
                 if audio:
-                    audio_args = ["-af", f"atempo=1.25,apad=whole_dur={seconds:.9f},atrim=duration={seconds:.9f},asetpts=N/SR/TB",
-                                  "-c:a", "aac", "-b:a", "160k"]
+                    # Finish the audio filter in its own bounded process. FFmpeg
+                    # 8 on Windows can stall when early audio EOF and a video
+                    # framesync overlay are scheduled in the same process.
+                    paced_audio = folder / "paced-audio.m4a"
+                    render._run_process(
+                        [ffmpeg, "-nostdin", "-n", "-v", "error", "-xerror", "-i", str(source),
+                         "-map", "0:a:0", "-map_metadata", "-1", "-map_chapters", "-1", "-vn",
+                         "-af", f"atempo=1.25,apad=whole_dur={seconds:.9f},asetpts=N/SR/TB",
+                         "-t", f"{seconds:.9f}", "-threads", "1", "-c:a", "aac", "-b:a", "160k",
+                         str(paced_audio)],
+                        cwd=folder, timeout=60)
+                    audio_input = ["-i", str(paced_audio)]
+                    audio_map = f"{2 if captions else 1}:a:0"
             render._run_process(
-                [ffmpeg, "-nostdin", "-n", "-v", "error", "-xerror", "-i", str(source), *caption_input,
+                [ffmpeg, "-nostdin", "-n", "-v", "error", "-xerror", "-i", str(source), *caption_input, *audio_input,
                  "-filter_complex_threads", "1", "-filter_complex", graph,
-                 "-map", output, "-map", "0:a:0?", "-map_metadata", "-1", "-map_chapters", "-1",
+                 "-map", output, "-map", audio_map, "-map_metadata", "-1", "-map_chapters", "-1",
                  "-c:v", "libx264", "-preset", "fast", "-threads", "2", "-crf", "19", "-pix_fmt", "yuv420p",
-                 "-fps_mode", "passthrough", *audio_args, "-movflags", "+faststart", str(temporary)],
+                 "-fps_mode", "passthrough", "-c:a", "copy", "-movflags", "+faststart", str(temporary)],
                 cwd=folder, timeout=180)
             after, output_audio = short_export._probe(ffprobe, temporary)
             if ((after["width"], after["height"], after["codec_name"]) !=
