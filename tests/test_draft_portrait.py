@@ -22,7 +22,7 @@ class DraftPortraitTests(unittest.TestCase):
             root = Path(directory)
             fps = draft_timeline.STILL_FPS
             frames = fps // 2
-            scenes = [{"shot_id": str(i) * 32, "frames": frames, "caption": "Ủa, không phải của mình?"}
+            scenes = [{"shot_id": str(i) * 32, "frames": frames, "caption": "Ủa, không phải của mình?" if i == 3 else ""}
                       for i in range(1, 4)]
             job = {"id": "a"*32, "status": "REVIEW", "storyboard_version": 1, "approved_storyboard_sha": "b"*64,
                    "brief": {"ratio": "16:9"}, "board": {"scenes": scenes}}
@@ -83,11 +83,17 @@ class DraftPortraitTests(unittest.TestCase):
             self.assertEqual((root/"master.aac").read_bytes(), (root/"captions.aac").read_bytes())
 
             pixels = root / "subtitle.rgb"
-            render._run_process([ffmpeg, "-v", "error", "-ss", "1.1", "-i", str(captioned_path),
-                                 "-an", "-vf", "crop=1080:550:0:1370,format=rgb24", "-frames:v", "1",
+            render._run_process([ffmpeg, "-v", "error", "-i", str(captioned_path), "-an", "-vf",
+                                 f"select='eq(n,{frames*2-1})+eq(n,{frames*2})',"
+                                 "crop=1080:550:0:1370,format=rgb24", "-fps_mode", "passthrough",
                                  "-threads", "1", "-f", "rawvideo", str(pixels)], cwd=root)
-            data = pixels.read_bytes()
-            self.assertGreater(sum(min(data[i:i+3]) > 200 for i in range(0,len(data),3)), 200)
+            raw = pixels.read_bytes()
+            size = 1080*550*3
+            self.assertEqual(len(raw), size*2)
+            lite = [sum(min(data[i:i+3]) > 200 for i in range(0,len(data),3))
+                    for data in (raw[:size], raw[size:])]
+            self.assertEqual(lite[0], 0)
+            self.assertGreater(lite[1], 200)
 
     def test_owner_api_only_allows_confirmed_local_post_and_serves_exact_bytes(self):
         from tests.owner_http_fixture import OwnerHttpFixture

@@ -162,7 +162,7 @@ bản dọc**. Chọn **Tạo bản dọc để xem**, xem đúng file vừa xu�
 Phụ đề dọc dùng chính lời trong timeline; hãy xem cả có tiếng và tắt tiếng
 để kiểm tra chữ, hành động, khung cắt và nhịp ở điểm nối.
 
-Cần chế độ công cụ local và FFmpeg/ffprobe; in chữ cần FFmpeg có libass
-và font tiếng Việt. Không cần GPU/model, không thay bản MP4 gốc, SRT hay
+Cần chế độ công cụ local và FFmpeg/ffprobe; in chữ cần gói media (Pillow)
+và font Arial hoặc DejaVu Sans có dấu tiếng Việt. Không cần GPU/model, không thay bản MP4 gốc, SRT hay
 trạng thái duyệt, và không tự đăng. Bản dọc được lưu riêng cho từng video
 và biên nhận nguồn; cùng cấu hình đã xuất thì dùng lại đúng bản đó.
