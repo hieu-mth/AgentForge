@@ -11,6 +11,11 @@ def handle(server, path, request, session=None):
         return draft_pipeline.public_view(draft_pipeline.submit(request))
     if path.startswith("/api/film/drafts/"):
         parts = path.split("/")
+        if len(parts) == 6 and parts[5] == "portrait":
+            from agentforge.features.film_studio import draft_pipeline, draft_portrait
+            if not server.allow_external_actions:
+                raise PermissionError("Bật chế độ công cụ local trước khi xuất MP4 dọc.")
+            return draft_portrait.export(draft_pipeline._read(parts[4]), request)
         storyboard = {
             "storyboard-approve": {"sha256"},
             "storyboard-edit": {"sha256", "index", "description", "image_prompt", "motion_prompt"},
