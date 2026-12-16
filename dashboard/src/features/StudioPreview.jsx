@@ -1,14 +1,19 @@
 import {AppTooltip} from '../components/AppTooltip.jsx';
-import {useState} from 'react';
+import {useRef,useState} from 'react';
 import {Alert,Button,Segmented,Space} from 'antd';
 import {DownloadOutlined} from '@ant-design/icons';
 
-export function StudioPreview({url,filename,label,reviewActions,initiallyOpen=false,portraitPreview=false,captionsUrl}){
+const previewRates=[0.5,0.75,1,1.25,1.5,1.75,2];
+
+export function StudioPreview({url,filename,label,reviewActions,initiallyOpen=false,portraitPreview=false,captionsUrl,pacingPreview=false}){
   const [preview,setPreview]=useState(initiallyOpen?'open':'idle');
   const [playable,setPlayable]=useState(false);
   const [captionError,setCaptionError]=useState(false);
   const [framing,setFraming]=useState('original');
   const [position,setPosition]=useState('center');
+  const [rate,setRate]=useState(1);
+  const videoRef=useRef(null);
+  const rates=previewRates.includes(rate)?previewRates:[...previewRates,rate].sort((a,b)=>a-b);
   const portrait=portraitPreview&&framing==='portrait';
   const failed=preview==='error';
   return <>
@@ -33,9 +38,23 @@ export function StudioPreview({url,filename,label,reviewActions,initiallyOpen=fa
       </Space>
       {portrait&&<p className="env-muted">Chỉ xem thử vùng cắt. Không đổi, không lưu hoặc xuất lại MP4.</p>}
     </div>}
-    {preview==='open'&&<video className={'studio-preview'+(portrait?' studio-preview-portrait':'')}
+    {pacingPreview&&preview==='open'&&<div className="studio-pacing-tools">
+      <label>Tốc độ xem
+        <select value={rate} disabled={!playable} onChange={event=>{
+          const next=Number(event.target.value);
+          if(videoRef.current)videoRef.current.playbackRate=next;
+          setRate(next);
+        }}>
+          {rates.map(value=><option key={value} value={value}>{String(value).replace('.',',')}×</option>)}
+        </select>
+      </label>
+      <span className="env-muted">Chỉ xem thử nhịp. MP4 không đổi.</span>
+    </div>}
+    {preview==='open'&&<video ref={videoRef} className={'studio-preview'+(portrait?' studio-preview-portrait':'')}
       style={portrait?{objectPosition:position+' center'}:undefined} controls playsInline preload={reviewActions?"auto":"metadata"}
       aria-label={label} src={url} onLoadedData={()=>setPlayable(true)}
+      onLoadedMetadata={pacingPreview?event=>{event.currentTarget.playbackRate=rate;}:undefined}
+      onRateChange={pacingPreview?event=>setRate(event.currentTarget.playbackRate):undefined}
       onError={()=>{setPlayable(false);setPreview('error');}}>
       {captionsUrl&&<track kind="subtitles" srcLang="vi" label="Phụ đề bản dựng" src={captionsUrl}
         default onError={()=>setCaptionError(true)}/>}

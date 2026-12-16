@@ -724,6 +724,36 @@ try {
   const anglePreview=storyboardDialog.getByRole('img',{name:'Ảnh tham chiếu: Nghiêng trái',exact:true});
   if(!(await anglePreview.getAttribute('src')).endsWith('/references/3/left'))
     throw new Error('Storyboard preview did not use the pinned reference revision and role');
+  await storyboardDialog.getByRole('button',{name:'Xem sau',exact:true}).click();
+  await storyboardDialog.waitFor({state:'hidden'});
+  const normalStoryboard=draftFixture;
+  const storyboardViewport=settings.viewportSize();
+  draftFixture={...normalStoryboard,deferred_media_binding:true,
+    production_plan:{method:'hybrid',motion_ref:'fixture-cloud',reason:'Mô tả tuyến dùng ảnh tham chiếu đã khóa. '.repeat(12),max_cloud_seconds:30},
+    film_subjects:[{id:'fixture_prop',kind:'prop',name:'Túi snack xanh',version:1,
+      appearance:'Màu xanh, đặt ở mép phải khung. '.repeat(24),relationships:[]}]};
+  await settings.setViewportSize({width:320,height:568});
+  const refreshStoryboard=settings.locator('.studio-drafts-list').getByRole('button',{name:'Làm mới',exact:false});
+  await Promise.all([settings.waitForResponse(response=>new URL(response.url()).pathname==='/api/film/drafts'),refreshStoryboard.click()]);
+  await activeStage.getByRole('button',{name:'Mở storyboard',exact:true}).click();
+  await storyboardDialog.getByText('Storyboard chưa khóa model media',{exact:true}).waitFor();
+  await storyboardDialog.getByText('Đạo cụ và bối cảnh đã khóa · 1',{exact:true}).click();
+  await storyboardDialog.getByRole('button',{name:'Sửa cảnh',exact:true}).click({trial:true});
+  const modalBox=await storyboardDialog.locator('.ant-modal-body').evaluate(body=>{
+    const detail=body.querySelector('.storyboard-detail').getBoundingClientRect();
+    const footer=body.parentElement.querySelector('.ant-modal-footer').getBoundingClientRect();
+    return {scroll:body.scrollTop,overflows:body.scrollWidth>body.clientWidth+1,
+      detailHeight:detail.height,footerVisible:footer.bottom<=window.innerHeight+1&&footer.top>=0};
+  });
+  if(modalBox.scroll<=0||modalBox.overflows||modalBox.detailHeight<=100||!modalBox.footerVisible)
+    throw new Error('Compact storyboard lost its scenes or fixed footer: '+JSON.stringify(modalBox));
+  await storyboardDialog.getByRole('button',{name:'Xem sau',exact:true}).click();
+  await storyboardDialog.waitFor({state:'hidden'});
+  draftFixture=normalStoryboard;
+  if(storyboardViewport)await settings.setViewportSize(storyboardViewport);
+  await Promise.all([settings.waitForResponse(response=>new URL(response.url()).pathname==='/api/film/drafts'),refreshStoryboard.click()]);
+  await activeStage.getByRole('button',{name:'Mở storyboard',exact:true}).click();
+  await storyboardDialog.getByText('Đạo cụ và bối cảnh đã khóa · 1',{exact:true}).waitFor({state:'hidden'});
   await storyboardDialog.getByRole('button',{name:'Sửa cảnh',exact:true}).click();
   const angleEditor=settings.getByRole('dialog',{name:'Sửa cảnh 1',exact:true});
   const shotReferenceSelect=angleEditor.getByRole('combobox',{name:'Ảnh tham chiếu cho shot',exact:true});
@@ -946,6 +976,14 @@ try {
   await draftPreview.getByText('Phụ đề chỉ hiển thị khi xem và tải SRT riêng; không chèn vào MP4.',{exact:true}).waitFor();
   const original=await draftVideo.evaluate(video=>video.currentSrc);
   const beforeCropLoads=cropPreviewLoads;
+  const ratePicker=draftPreview.getByRole('combobox',{name:'Tốc độ xem'});
+  await ratePicker.selectOption('1.25');
+  if(await draftVideo.evaluate(video=>video.playbackRate)!==1.25)
+    throw new Error('Preview pace control must change playback only');
+  await draftPreview.getByText('Chỉ xem thử nhịp. MP4 không đổi.',{exact:true}).waitFor();
+  await ratePicker.selectOption('1');
+  if(await draftVideo.evaluate(video=>video.playbackRate)!==1||cropPreviewLoads!==beforeCropLoads)
+    throw new Error('Changing preview pace reloaded the media or did not reset');
   await draftPreview.getByText('Mô phỏng cắt 9:16',{exact:true}).click();
   await draftPreview.getByText('Phải',{exact:true}).click();
   await draftPreview.getByText('Chỉ xem thử vùng cắt. Không đổi, không lưu hoặc xuất lại MP4.',{exact:true}).waitFor();

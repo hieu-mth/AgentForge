@@ -113,7 +113,7 @@ export function StudioBriefForm({hub,pending,waiting,onCharacters,onSubmit,scrip
           rules={[{required:true,type:'integer',...targetBounds}]}>
           <NumberField min={targetBounds?.min} max={targetBounds?.max} precision={0} suffix="giây"/>
         </Form.Item>}
-        {moving?<Form.Item label="Tỷ lệ khung hình" extra="Studio dựng chuyển động ngang. Bản xuất 9:16 hiện giữ nguyên khung và thêm viền."><span>16:9 · Ngang</span></Form.Item>:
+        {moving?<Form.Item label="Tỷ lệ khung hình" extra="Studio tạo chuyển động ngang. Khi xuất 9:16, có thể chọn vùng cắt từng cảnh hoặc giữ trọn khung có viền."><span>16:9 · Ngang</span></Form.Item>:
           <Form.Item name="ratio" label="Tỷ lệ khung hình">
             <Select aria-label="Tỷ lệ khung hình" style={{width:160}} options={['9:16','16:9'].map(value=>({value,label:value}))}/>
           </Form.Item>}

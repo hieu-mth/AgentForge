@@ -467,13 +467,13 @@ export function StudioDrafts({mutate,onCharacters}) {
     </Modal>}
     {scenePreview&&<Modal open title={'Chuyển động cảnh '+(scenePreview.index+1)} footer={null}
       onCancel={()=>setScenePreview(null)}>
-      <StudioPreview key={scenePreview.sha} initiallyOpen portraitPreview label="Xem clip chuyển động" filename="motion.mp4"
+      <StudioPreview key={scenePreview.sha} initiallyOpen portraitPreview pacingPreview label="Xem clip chuyển động" filename="motion.mp4"
         url={API+'/'+scenePreview.id+'/motion-'+scenePreview.index+'?v='+scenePreview.sha}/>
     </Modal>}
     {preview&&<Modal open className="notice-flow-dialog" title={draftTitle(preview)} footer={null}
       onCancel={()=>setPreviewId(null)}>
       <StudioPreview key={preview.video_sha+':'+(preview.subtitle_sha??'')} url={API+'/'+preview.id+'/preview?v='+preview.video_sha}
-        filename="draft.mp4" label="Xem bản nháp MP4" initiallyOpen
+        filename="draft.mp4" label="Xem bản nháp MP4" initiallyOpen pacingPreview
         captionsUrl={preview.subtitle_sha?API+'/'+preview.id+'/caption-preview-'+preview.subtitle_sha:undefined}
         portraitPreview={preview.brief.ratio==='16:9'} reviewActions={preview.status==='REVIEW'?playable=><>
         <Button type="primary" disabled={pending||!playable} onClick={()=>modal.confirm({
