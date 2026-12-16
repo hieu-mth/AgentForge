@@ -4,7 +4,7 @@ from pathlib import Path
 import shutil
 import tempfile
 import unittest
-from contextlib import nullcontext
+from contextlib import closing, nullcontext
 from unittest.mock import MagicMock, patch
 
 from agentforge.ai import model_hub, orchestrator_policy
@@ -12,6 +12,7 @@ from agentforge.features.film_studio import (
     cloud_media_assets, draft_motion_cloud as motion, draft_pipeline as draft, studio_cloud, studio_runtime,
     studio_video_gateway as gateway,
 )
+from agentforge.features.film_studio.draft_resources import ResourceBlocked
 from agentforge.features.film_studio.studio_contracts import ProviderRequestError
 from agentforge.features.media import render
 
@@ -80,6 +81,31 @@ class VideoGatewayTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 gateway._request("GET", "/jobs/" + REMOTE_ID, key)
             connect.assert_not_called()
+
+    def test_pending_gateway_jobs_pin_endpoint_even_with_same_custom_model(self):
+        ident, production = "d"*32, "e"*32
+        scope = gateway.ledger_scope(PROFILE)
+        with tempfile.TemporaryDirectory() as tmp, patch.object(motion, "DB", Path(tmp)/"cloud.db"):
+            with closing(motion._db(True)) as conn, conn:
+                conn.execute("INSERT INTO jobs VALUES (?,?,?,?,?,?,?,?,?)",
+                             (ident, production, gateway.TEXT, PROFILE["model"], 5,
+                              "c"*64, "SUBMITTING", None, None))
+                conn.execute("INSERT INTO job_scopes VALUES (?,?)", (ident, scope))
+            job = {"id": "a"*32, "motion_plan": studio_runtime.motion_identity(motion, PROFILE), "board": {"scenes": []}}
+            with self.assertRaises(ResourceBlocked):
+                motion.require_resolved_ledger(job)
+            other = {**PROFILE, "base_url": "https://other.example.com/v1"}
+            motion.require_resolved_ledger({**job, "motion_plan": studio_runtime.motion_identity(motion, other)})
+            with patch.object(gateway, "_request", side_effect=AssertionError("must not send")):
+                with self.assertRaises(ValueError):
+                    motion.recover_provider_id(
+                        {"id": production, "status": "NEEDS_RECONCILIATION",
+                         "board": {"scenes": [{"motion_job": ident}]}},
+                        {"motion_job": ident, "provider_id": REMOTE_ID, "owner_matched": True, "request_sha": "c"*64},
+                        other,
+                    )
+            self.assertEqual(motion._row(ident)["scope"], scope)
+            self.assertEqual(motion._row(ident)["state"], "SUBMITTING")
 
     def test_custom_gateway_through_real_studio_approval_and_mp4_verification(self):
         if not all(render.find_media_tool(tool) for tool in ("ffmpeg", "ffprobe")):

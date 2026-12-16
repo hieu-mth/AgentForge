@@ -49,8 +49,10 @@ class ModelHubTests(unittest.TestCase):
             self.assertEqual(len({item["id"] for item in schema["option_variants"]}), len(variants))
             for item in schema["option_variants"]:
                 for field in item["fields"]:
-                    self.assertIn(field["kind"], {"text", "integer", "json"})
+                    self.assertIn(field["kind"], {"text", "integer", "json", "select"})
                     self.assertTrue(field["required"])
+                    if field["kind"] == "select":
+                        self.assertIn(field["default"], {choice["value"] for choice in field["choices"]})
 
     def test_ollama_metadata_preflight_rejects_redirects(self):
         paths = []
@@ -241,7 +243,7 @@ class ModelHubTests(unittest.TestCase):
             self.assertEqual(options["duration_bounds"], {"motion": duration_bounds(True), "still": duration_bounds(False)})
 
     def test_adapter_catalog_matches_persisted_profile_validation(self):
-        expected = {"ollama": "local", "comfyui": "local", "anthropic": "cloud", "openai": "cloud", "elevenlabs": "cloud", "chatgpt": "cloud", "ltx_cloud": "cloud", "agnes": "cloud", "bigmodel": "cloud"}
+        expected = {"ollama": "local", "comfyui": "local", "anthropic": "cloud", "openai": "cloud", "elevenlabs": "cloud", "chatgpt": "cloud", "ltx_cloud": "cloud", "agnes": "cloud", "bigmodel": "cloud", "video_gateway": "cloud"}
         with tempfile.TemporaryDirectory() as folder:
             db = Path(folder) / "hub.sqlite3"
             catalog = model_hub.catalog(db_path=db)["adapters"]
@@ -249,14 +251,19 @@ class ModelHubTests(unittest.TestCase):
             self.assertEqual({row["id"]: row["connection"] for row in catalog}, expected)
             self.assertEqual([(row["id"], row["label"]) for row in catalog if row["connection"] == "cloud"],
                              [("chatgpt", "ChatGPT"), ("openai", "OpenAI API"), ("anthropic", "Anthropic API"),
-                              ("ltx_cloud", "LTX Video API"), ("agnes", "Agnes AI"), ("bigmodel", "BigModel (Zhipu AI)"), ("elevenlabs", "ElevenLabs API")])
+                              ("ltx_cloud", "LTX Video API"), ("agnes", "Agnes AI"), ("bigmodel", "BigModel (Zhipu AI)"), ("video_gateway", "Video Gateway (tùy chọn model)"), ("elevenlabs", "ElevenLabs API")])
             with patch("urllib.request.urlopen", side_effect=AssertionError("network")):
                 for revision, adapter in enumerate(catalog):
                     profile = {"id": f"owner_{revision}", "provider": adapter["id"],
                                "model": "fixture-model", "enabled": True,
                                **adapter.get("environment_defaults", adapter["defaults"])}
-                    model_hub.change("SAVE_MODEL_PROFILE", expected_revision=revision,
-                                     db_path=db, profile=profile)
+                    credentials = {}
+                    if adapter["id"] == "video_gateway":
+                        profile.update(base_url="https://video.example.com/v1", video_input="both", video_seconds=5)
+                        credentials["api_key"] = "fixture-key"
+                    with patch.object(model_hub.cloud_credentials, "protect_api_key", return_value="Zml4dHVyZQ=="):
+                        model_hub.change("SAVE_MODEL_PROFILE", expected_revision=revision,
+                                         db_path=db, profile=profile, **credentials)
                     with self.assertRaises(model_hub.ModelConfigError):
                         model_hub.validate_profile({**profile, "api_key": "secret"})
             self.assertEqual(len(model_hub.catalog(db_path=db)["profiles"]), len(expected))

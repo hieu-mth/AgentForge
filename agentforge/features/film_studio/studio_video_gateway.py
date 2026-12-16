@@ -1,6 +1,7 @@
 """Owner-configured HTTPS video gateway using a small asynchronous JSON contract."""
 from dataclasses import dataclass, field
 import base64
+import hashlib
 import http.client
 import io
 import ipaddress
@@ -37,7 +38,7 @@ def validate_endpoint(endpoint):
             or not all(re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", x) for x in labels)
             or literal is not None
             or any(not re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9._~-]{0,119}", x)
-                   for x in parsed.path.strip("/").split("/") if parsed.path.strip("/"))):
+                   for x in parsed.path[1:].split("/") if parsed.path)):
         raise ValueError("Video Gateway cần tên miền HTTPS công khai và đường dẫn API hợp lệ.")
     return host, parsed.path.rstrip("/")
 
@@ -53,7 +54,12 @@ def validate_options(profile, options):
 
 
 def supports_video(profile):
-    return profile.get("provider") == PROVIDER
+    return profile.get("provider") == PROVIDER and type(profile.get("video_seconds")) is int
+
+
+def ledger_scope(profile):
+    host, base = validate_endpoint(profile["base_url"])
+    return PROVIDER + ":" + hashlib.sha256((host + base).encode()).hexdigest()
 
 
 def input_modes(profile):
@@ -137,7 +143,7 @@ def payload(model, prompt, duration, *, image=None, audio=False):
     return body
 
 
-def _job_id(value):
+def _id(value):
     # Require an opaque UUID to prevent both path injection and cross-job ID
     # collisions in the existing combined cloud-motion ledger.
     if not isinstance(value, str) or not re.fullmatch(
@@ -152,11 +158,11 @@ def submit_video(body, key, endpoint):
     result = _request("POST", "/jobs", key, body)
     if result.get("model") != body["model"]:
         raise ProviderRequestError("Video Gateway did not confirm the submitted model.")
-    return _job_id(result.get("id"))
+    return _id(result.get("id"))
 
 
 def poll_video(row, key):
-    ident = _job_id(row["provider_id"])
+    ident = _id(row["provider_id"])
     result = _request("GET", "/jobs/" + ident, key)
     if result.get("id") != ident or result.get("model") != row["model"]:
         raise ProviderRequestError("Video Gateway job identity mismatch.")

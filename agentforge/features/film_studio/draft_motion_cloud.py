@@ -118,6 +118,15 @@ def workflow_sha(profile):
     return hashlib.sha256(f"cloud-motion:{shape}:{spec.fps}fps:provider-duration-v1".encode()).hexdigest()
 
 
+def ledger_scope(profile):
+    try:
+        transport = _transport(profile)
+    except ValueError:
+        return None
+    scope = getattr(transport, "ledger_scope", None)
+    return scope(profile) if scope else None
+
+
 def weights_identity(profile):
     return {}  # Provider-managed weights cannot be fingerprinted locally.
 
@@ -172,8 +181,13 @@ def _db(create=False):
                      "model TEXT, seconds INTEGER, request_sha TEXT, state TEXT, provider_id TEXT, output_sha TEXT)")
         conn.execute("CREATE TABLE IF NOT EXISTS submission_errors (id TEXT PRIMARY KEY, "
                      "attempts INTEGER NOT NULL, message TEXT NOT NULL, retry_at REAL)")
+        conn.execute("CREATE TABLE IF NOT EXISTS job_scopes (id TEXT PRIMARY KEY, scope TEXT NOT NULL)")
         conn.commit()
     return conn
+
+
+def _scope_table(conn):
+    return conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='job_scopes'").fetchone()
 
 
 def _row(ident):
@@ -182,7 +196,9 @@ def _row(ident):
     row = None
     if conn is not None:
         with closing(conn):
-            row = conn.execute("SELECT * FROM jobs WHERE id=?", (ident,)).fetchone()
+            columns = ("jobs.*, job_scopes.scope FROM jobs LEFT JOIN job_scopes USING(id)"
+                       if _scope_table(conn) else "jobs.*, NULL AS scope FROM jobs")
+            row = conn.execute(f"SELECT {columns} WHERE jobs.id=?", (ident,)).fetchone()
     if not row:
         raise NeedsReconciliation("Cloud motion ledger is missing; do not submit again.")
     return dict(row)
@@ -274,6 +290,7 @@ def recover_provider_id(job, data, profile):
     row = _row(ident)
     if (row["production"] != job["id"] or row["state"] != "SUBMITTING"
             or row["provider_id"] is not None or row["model"] != profile["model"]
+            or row.get("scope") != ledger_scope(profile)
             or data.get("request_sha") != row["request_sha"]):
         raise ValueError("Cloud reconciliation checkpoint changed.")
     ops_control.require_active()
@@ -307,6 +324,7 @@ def confirm_rejected_submission(job, data, profile):
     row = _row(ident)
     if (len(matches) != 1 or row["production"] != job["id"] or row["state"] != "SUBMITTING"
             or row["provider_id"] is not None or row["model"] != profile["model"]
+            or row.get("scope") != ledger_scope(profile)
             or row["request_sha"] != data.get("request_sha")):
         raise ValueError("Cloud reconciliation checkpoint changed.")
     # Keep the original reservation and history. Owner attestation is not an
@@ -345,24 +363,26 @@ def _ledger_provider(model):
 def require_resolved_ledger(job):
     """Block unresolved work in this production or the same cloud provider.
 
-    Legacy receipts store a model ID rather than a provider. Isolate only when
-    both providers can be uniquely resolved from the source-owned registry.
+    Gateway jobs pin their configured endpoint; legacy receipts store a model ID.
+    When a legacy model has no unique registry match, keep the original barrier.
     Never discard receipts, release reservations, or dispatch during this check.
     """
     owned = {s.get("motion_job") for s in (job.get("board") or {}).get("scenes", [])}
     production = job.get("id")
     identity = job.get("approved_motion") or job.get("motion_plan") or {}
-    provider = _ledger_provider(identity.get("model"))
+    provider = identity.get("ledger_scope") or _ledger_provider(identity.get("model"))
     conn = _db()
     if conn is not None:
         with closing(conn):
-            rows = conn.execute(
-                "SELECT id, production, model FROM jobs WHERE production NOT LIKE 'probe:%' "
-                "AND state IN ('SUBMITTING','SUBMITTED')")
+            columns = ("jobs.id, jobs.production, jobs.model, job_scopes.scope FROM jobs "
+                       "LEFT JOIN job_scopes USING(id)" if _scope_table(conn)
+                       else "id, production, model, NULL AS scope FROM jobs")
+            rows = conn.execute(f"SELECT {columns} WHERE production NOT LIKE 'probe:%' "
+                                "AND state IN ('SUBMITTING','SUBMITTED')")
             for row in rows:
                 if row["id"] in owned and row["production"] == production:
                     continue
-                other = _ledger_provider(row["model"])
+                other = row["scope"] or _ledger_provider(row["model"])
                 if (row["production"] == production or row["id"] in owned
                         or provider is None or other is None or provider == other):
                     raise ResourceBlocked("CLOUD_MOTION_RECONCILIATION_REQUIRED")
@@ -466,7 +486,7 @@ def _reserve(job, profile, seconds, save, *, retry=False):
 def _poll(row, profile):
     if row["endpoint"] not in {"image-to-video", "text-to-video"}:
         raise NeedsReconciliation("Unknown cloud motion endpoint.")
-    if row["model"] != profile.get("model"):
+    if row["model"] != profile.get("model") or row.get("scope") != ledger_scope(profile):
         raise NeedsReconciliation("Cloud job does not match the assigned model.")
     try:
         return _transport(profile).poll_video(row, _key(profile))
@@ -498,6 +518,7 @@ def _state(ident, state, *, provider_id=None, digest=None):
 def _shot_row(production, scene, profile):
     row = _row(scene["motion_job"])
     if (row["production"] != production or row["model"] != profile["model"]
+            or row.get("scope") != ledger_scope(profile)
             or row["seconds"] != _profile_seconds(scene["frames"], profile)):
         raise NeedsReconciliation("Cloud motion ledger does not match this approved shot.")
     return row
@@ -527,6 +548,7 @@ def run_shot(scene, index, prepared, profile, save, cancelled, *, dispatch_guard
         clip_path(scene)
         return
     transport = _transport(profile)
+    scope = ledger_scope(profile)
     seconds = _profile_seconds(scene["frames"], profile)
     while True:
         existing = _shot_row(production, scene, profile) if scene.get("motion_job") else None
@@ -577,6 +599,8 @@ def run_shot(scene, index, prepared, profile, save, cancelled, *, dispatch_guard
                 with closing(_db(True)) as conn, conn:
                     conn.execute("INSERT INTO jobs VALUES (?,?,?,?,?,?,?,?,?)",
                                  (ident, production, endpoint, profile["model"], seconds, request_sha, "SUBMITTING", None, None))
+                    if scope is not None:
+                        conn.execute("INSERT INTO job_scopes VALUES (?,?)", (ident, scope))
             try:
                 remote = transport.submit_video(body, key, endpoint)
                 _state(ident, "SUBMITTED", provider_id=remote)
