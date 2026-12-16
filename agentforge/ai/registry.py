@@ -71,6 +71,12 @@ ADAPTERS = {
         "environment_defaults": {"base_url_env": "BIGMODEL_BASE_URL", "api_key_env": "BIGMODEL_API_KEY"},
         "local_probe": False, "cloud_probe": False, "media_probe": True,
     },
+    "video_gateway": {
+        "label": "Video Gateway (tùy chọn model)", "connection": "cloud", "model_label": "Model ID",
+        "model_example": "ten-hang/ten-model",
+        "description": "Endpoint HTTPS tạo video theo chuẩn Video Gateway của AgentForge. Không dùng URL chat OpenAI/Claude ở đây.",
+        "defaults": {"base_url": ""}, "local_probe": False, "cloud_probe": False, "media_probe": True,
+    },
     "elevenlabs": {
         "label": "ElevenLabs API", "connection": "cloud", "model_label": "Model ID",
         "model_example": "model-id-da-cap",
@@ -114,7 +120,24 @@ def _endpoint_options(path):
     return ProfileOptions(validator=validate)
 
 
+def _validate_video_gateway(profile, options):
+    from agentforge.features.film_studio import studio_video_gateway
+    return studio_video_gateway.validate_options(profile, options)
+
+
 PROFILE_OPTIONS = {
+    "video_gateway": ProfileOptions(({
+        "id": "video_gateway", "label": "Đầu vào và thời lượng",
+        "fields": [
+            {"path": ["video_input"], "label": "Đầu vào model video", "kind": "select",
+             "default": "both", "required": True,
+             "choices": [{"value": "both", "label": "Văn bản và ảnh"},
+                         {"value": "image-to-video", "label": "Chỉ ảnh"},
+                         {"value": "text-to-video", "label": "Chỉ văn bản"}]},
+            {"path": ["video_seconds"], "label": "Số giây tính phí mỗi lượt", "kind": "integer",
+             "min": 2, "max": 15, "default": 5, "required": True},
+        ],
+    },), _validate_video_gateway),
     "comfyui": ProfileOptions(comfy_profile.OPTION_VARIANTS, comfy_profile.validate_settings),
     "ltx_cloud": _endpoint_options("agentforge.features.film_studio.studio_ltx_cloud"),
     "agnes": _endpoint_options("agentforge.features.film_studio.studio_agnes"),
@@ -164,6 +187,7 @@ REGISTRATIONS = (
     _module("cloud_video_transport", _STUDIO + "studio_ltx_cloud", predicate="supports_video"),
     _module("cloud_video_transport", _STUDIO + "studio_agnes", predicate="supports_video"),
     _module("cloud_video_transport", _STUDIO + "studio_bigmodel", predicate="supports_video"),
+    _module("cloud_video_transport", _STUDIO + "studio_video_gateway", predicate="supports_video"),
     _module("vision", _STUDIO + "studio_vision"),
     _module("audio", _STUDIO + "studio_speech"),
     _module("sound", _STUDIO + "studio_audio_generation"),

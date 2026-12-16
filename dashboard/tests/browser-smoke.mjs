@@ -910,8 +910,8 @@ try {
   await settings.getByRole('button',{name:'Xem video',exact:true}).click();
   const draftVideo=draftPreview.locator('video[aria-label="Xem bản nháp MP4"]');
   await settings.waitForFunction(()=>document.querySelector('video[aria-label="Xem bản nháp MP4"]')?.readyState>=2);
-  if(!await draftPreview.getByRole('button',{name:'Duyệt bản nháp'}).isEnabled())
-    throw new Error('Playable draft does not enable editorial review');
+  // Media readyState can advance before loadeddata updates React on Edge.
+  await draftPreview.getByRole('button',{name:'Duyệt bản nháp',disabled:false}).waitFor();
   await draftPreview.getByRole('button',{name:'Chỉnh âm thanh',exact:true}).click();
   await draftPreview.getByText('Chỉnh tiếng từ bản dựng hiện tại',{exact:true}).waitFor();
   await draftPreview.getByRole('button',{name:'AI lập kế hoạch âm thanh',exact:true}).waitFor();
@@ -1203,7 +1203,7 @@ try {
     throw new Error('Explicit catalog request missing or obsolete OAuth actions remain');
   const cloudAdapter=registerDialog.getByRole('combobox',{name:'Chuẩn kết nối'});
   await cloudAdapter.click();
-  const cloudLabels=['ChatGPT','OpenAI API','Anthropic API','LTX Video API','Agnes AI','BigModel (Zhipu AI)','ElevenLabs API'];
+  const cloudLabels=['ChatGPT','OpenAI API','Anthropic API','LTX Video API','Agnes AI','BigModel (Zhipu AI)','Video Gateway (tùy chọn model)','ElevenLabs API'];
   await settings.waitForFunction(expected=>{
     const combo=document.querySelector('.model-profile-dialog [aria-expanded="true"][role="combobox"]');
     if(!combo)return false;
@@ -1396,6 +1396,25 @@ try {
   const cleaned=await (await settings.request.get(policyOrigin+'/api/model-hub')).json();
   if(cleaned.profiles.length!==0||cleaned.revision!==5)
     throw new Error('Owner profile removal did not persist in SQLite');
+  // Exercise a non-built-in video model without transmitting its credentials or calling inference.
+  await settings.getByRole('button',{name:'Đăng ký model'}).click();
+  await registerDialog.getByText('Cloud',{exact:true}).click();
+  await registerDialog.getByRole('combobox',{name:'Chuẩn kết nối'}).click();
+  await openOptions.filter({hasText:/^Video Gateway \(tùy chọn model\)$/}).click();
+  await registerDialog.getByLabel('Model ID',{exact:true}).fill('vendor/custom-video:v1');
+  await registerDialog.getByLabel('Endpoint Cloud',{exact:true}).fill('https://video.example.com/v1');
+  await registerDialog.getByLabel('API key',{exact:true}).fill('smoke-gateway-key');
+  await registerDialog.getByLabel('Mã hồ sơ',{exact:true}).fill('video_gateway_smoke');
+  if(await registerDialog.getByText('Dùng biến môi trường',{exact:true}).count())
+    throw new Error('Video Gateway advertised an unsupported credential mode');
+  await registerDialog.getByRole('combobox',{name:'Đầu vào model video'}).click();
+  await openOptions.filter({hasText:/^Chỉ ảnh$/}).click();
+  await registerDialog.getByRole('button',{name:'Xem lại cấu hình'}).click();
+  await registerDialog.getByText('vendor/custom-video:v1',{exact:true}).waitFor();
+  await registerDialog.locator('.model-dialog-summary').getByText('Chỉ ảnh',{exact:true}).waitFor();
+  await registerDialog.getByRole('button',{name:'Quay lại'}).click();
+  await registerDialog.getByRole('button',{name:'Hủy',exact:true}).click();
+  await registerDialog.waitFor({state:'hidden'});
   if(process.platform==='win32'){
     const fixtureKey='smoke-credential-not-a-real-key';
     await settings.getByRole('button',{name:'Đăng ký model'}).click();

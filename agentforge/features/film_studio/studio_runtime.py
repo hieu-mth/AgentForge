@@ -53,10 +53,14 @@ def motion_identity(adapter: VideoMotion, profile: Profile) -> dict:
     encoder = profile.get("motion_encoder")
     encoder_path_sha = (hashlib.sha256(os.path.normcase(os.path.normpath(encoder)).encode()).hexdigest()
                         if encoder else None)
-    return {"adapter": adapter.ADAPTER_ID, "model": profile["model"], "profile": profile.get("id"),
+    identity = {"adapter": adapter.ADAPTER_ID, "model": profile["model"], "profile": profile.get("id"),
             "endpoint": profile.get("base_url"),
             "encoder_path_sha": encoder_path_sha,
             "workflow_sha": adapter.workflow_sha(profile), "weights": adapter.weights_identity(profile), "output": output}
+    scope = getattr(adapter, "ledger_scope", lambda _: None)(profile)
+    if scope is not None:
+        identity["ledger_scope"] = scope
+    return identity
 
 
 def motion_artifacts(job=None) -> VideoMotion:
