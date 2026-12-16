@@ -379,6 +379,15 @@ try {
     return stage.getBoundingClientRect().right<=queue.getBoundingClientRect().left;
   });
   if(!await sideBySide())throw new Error('Studio workbench should show editor and queue side by side at 1440px');
+  const composerGap=await workbench.evaluate(node=>{
+    const queue=node.querySelector('.studio-drafts-list');
+    queue.style.minHeight='1300px';
+    const gap=node.querySelector('.studio-composer').getBoundingClientRect().top-
+      node.querySelector('.studio-stage').getBoundingClientRect().bottom;
+    queue.style.removeProperty('min-height');
+    return gap;
+  });
+  if(Math.abs(composerGap-16)>1)throw new Error('A taller queue displaced the script editor: '+composerGap);
   if(process.env.AGENTFORGE_UI_SCREENSHOT_DIR)
     await page2.screenshot({path:join(process.env.AGENTFORGE_UI_SCREENSHOT_DIR,'studio-toi.png')});
   await page2.setViewportSize({width:390,height:850});
@@ -836,6 +845,9 @@ try {
     board:{...draftFixture.board,scenes:[draftFixture.board.scenes[0],
       {...scene,image_prompt:'Cat beside box',motion_prompt:'Cat sits calmly'},scene]}};
   await settings.locator('.studio-drafts-list').getByRole('button',{name:'Làm mới',exact:false}).click();
+  await settings.locator('.draft-row-error').filter({hasText:'BigModel từ chối nội dung (1301).'}).waitFor();
+  await settings.getByRole('region',{name:'Bàn dựng',exact:true})
+    .getByRole('button',{name:'Xem lỗi tạo video',exact:true}).click();
   await draftProgress.getByRole('button',{name:'Xem chi tiết shot 2',exact:true}).click();
   const failedStoryboard=settings.getByRole('dialog',{name:'Ý tưởng mới'});
   await failedStoryboard.getByRole('heading',{name:'Cảnh 2',exact:true}).waitFor();

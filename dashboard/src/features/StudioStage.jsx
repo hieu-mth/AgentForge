@@ -5,8 +5,9 @@ import './studio-stage.css';
 
 const phases=['Kịch bản','Storyboard','Bản dựng'];
 
-export function StudioStage({job,labels,onWrite,onStoryboard,onVideo}) {
+export function StudioStage({job,labels,onWrite,onStoryboard,onVideo,onFailure}) {
   const step=job?.video_sha?2:job?.board?1:0;
+  const failed=job?.status==='FAILED';
   return <section className="studio-stage" aria-label="Bàn dựng">
     <div className="studio-stage-head">
       <div><VideoCameraOutlined aria-hidden="true"/> <span>Bàn dựng</span></div>
@@ -16,10 +17,11 @@ export function StudioStage({job,labels,onWrite,onStoryboard,onVideo}) {
       <div className="studio-stage-copy">
         <p className="studio-stage-kicker">{job?'Video đang chọn':'BẮT ĐẦU'}</p>
         <h2>{job?draftTitle(job):'Bắt đầu câu chuyện'}</h2>
-        <p className="studio-stage-hint">{job?.video_sha?'Xem lại bản dựng trước khi duyệt.':
+        <p className="studio-stage-hint">{failed?'Mở chi tiết để xem bước bị lỗi trước khi thử lại.':job?.video_sha?'Xem lại bản dựng trước khi duyệt.':
           job?.board?'Mở các cảnh để xem góc máy và chỉnh storyboard.':
           'Viết ý tưởng, chọn nhân vật và duyệt từng cảnh trước khi tạo video.'}</p>
-        {job?.video_sha?<Button type="primary" aria-label="Mở bản dựng" icon={<PlayCircleOutlined aria-hidden="true"/>} onClick={()=>onVideo(job)}>Mở bản dựng</Button>:
+        {failed?<Button type="primary" onClick={()=>onFailure(job)}>Xem lỗi tạo video</Button>:
+          job?.video_sha?<Button type="primary" aria-label="Mở bản dựng" icon={<PlayCircleOutlined aria-hidden="true"/>} onClick={()=>onVideo(job)}>Mở bản dựng</Button>:
           job?.board?<Button type="primary" aria-label="Mở storyboard" icon={<FileTextOutlined aria-hidden="true"/>} onClick={()=>onStoryboard(job)}>Mở storyboard</Button>:
           <Button type="primary" icon={<ArrowRightOutlined aria-hidden="true"/>} iconPlacement="end" onClick={onWrite}>
             {job?'Về ô kịch bản':'Viết kịch bản'}

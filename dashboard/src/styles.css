@@ -518,7 +518,10 @@ code{font-family:ui-monospace,"Cascadia Code",Consolas,monospace;font-size:.88em
 .studio-cover-strip i {height:14px;border-radius:2px;background:#5b4188}
 .studio-cover-strip i:nth-child(2) {background:#bc95f5}
 .studio-workbench {display:grid;grid-template-columns:minmax(0,1fr);align-items:start;gap:16px}
-.studio-workbench > .ant-card {min-width:0}
+.studio-workbench > .ant-card,.studio-workbench-main {min-width:0}
+.studio-workbench-main {display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}
+.draft-row-error {margin-top:6px;color:var(--muted);font-size:12px;overflow-wrap:anywhere;
+  display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 .studio-composer {border-top:2px solid var(--primary)}
 .studio-composer .ant-form-item {margin-bottom:14px}
 .studio-composer .draft-editor-field textarea {background:var(--env-raised);line-height:1.55}
@@ -529,10 +532,7 @@ code{font-family:ui-monospace,"Cascadia Code",Consolas,monospace;font-size:.88em
 .studio-composer-options .ant-select {width:100%!important}
 .studio-composer .ant-card-head,.studio-drafts-list .ant-card-head {border-bottom-color:var(--line)}
 @media(min-width:1440px){
-  .studio-workbench {grid-template-columns:minmax(0,1.75fr) minmax(0,1fr);grid-template-areas:"stage queue" "script queue"}
-  .studio-stage {grid-area:stage}
-  .studio-composer {grid-area:script}
-  .studio-drafts-list {grid-area:queue}
+  .studio-workbench {grid-template-columns:minmax(0,1.75fr) minmax(0,1fr)}
 }
 @media(max-width:991px){
   .af-sidebar.ant-layout-sider {display:none}
@@ -560,10 +560,7 @@ code{font-family:ui-monospace,"Cascadia Code",Consolas,monospace;font-size:.88em
 .studio-cover-art {background:none}
 .studio-composer {border-top:2px solid var(--primary)}
 @media (min-width:1240px) and (max-width:1439px) {
-  .studio-workbench {grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);grid-template-areas:"stage queue" "script queue"}
-  .studio-stage {grid-area:stage}
-  .studio-composer {grid-area:script}
-  .studio-drafts-list {grid-area:queue}
+  .studio-workbench {grid-template-columns:minmax(0,1.55fr) minmax(0,1fr)}
 }
 @media(max-width:600px) {
   .app-header {flex-wrap:nowrap;gap:6px}
