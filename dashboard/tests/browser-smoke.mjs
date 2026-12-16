@@ -1396,6 +1396,25 @@ try {
   const cleaned=await (await settings.request.get(policyOrigin+'/api/model-hub')).json();
   if(cleaned.profiles.length!==0||cleaned.revision!==5)
     throw new Error('Owner profile removal did not persist in SQLite');
+  // Exercise a non-built-in video model without transmitting its credentials or calling inference.
+  await settings.getByRole('button',{name:'Đăng ký model'}).click();
+  await registerDialog.getByText('Cloud',{exact:true}).click();
+  await registerDialog.getByRole('combobox',{name:'Chuẩn kết nối'}).click();
+  await openOptions.filter({hasText:/^Video Gateway \(tùy chọn model\)$/}).click();
+  await registerDialog.getByLabel('Model ID',{exact:true}).fill('vendor/custom-video:v1');
+  await registerDialog.getByLabel('Endpoint Cloud',{exact:true}).fill('https://video.example.com/v1');
+  await registerDialog.getByLabel('API key',{exact:true}).fill('smoke-gateway-key');
+  await registerDialog.getByLabel('Mã hồ sơ',{exact:true}).fill('video_gateway_smoke');
+  if(await registerDialog.getByText('Dùng biến môi trường',{exact:true}).count())
+    throw new Error('Video Gateway advertised an unsupported credential mode');
+  await registerDialog.getByRole('combobox',{name:'Đầu vào model video'}).click();
+  await openOptions.filter({hasText:/^Chỉ ảnh$/}).click();
+  await registerDialog.getByRole('button',{name:'Xem lại cấu hình'}).click();
+  await registerDialog.getByText('vendor/custom-video:v1',{exact:true}).waitFor();
+  await registerDialog.getByText('Chỉ ảnh',{exact:true}).waitFor();
+  await registerDialog.getByRole('button',{name:'Quay lại'}).click();
+  await registerDialog.getByRole('button',{name:'Hủy',exact:true}).click();
+  await registerDialog.waitFor({state:'hidden'});
   if(process.platform==='win32'){
     const fixtureKey='smoke-credential-not-a-real-key';
     await settings.getByRole('button',{name:'Đăng ký model'}).click();

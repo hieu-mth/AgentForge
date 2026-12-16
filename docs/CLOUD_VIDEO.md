@@ -21,3 +21,7 @@ Register an LTX Cloud profile with the selected model ID and official HTTPS endp
 ### Đối soát mất provider ID
 
 Khi Studio ở trạng thái cần đối soát, mở nút Đối soát job cloud để xem ledger. Chỉ khi Owner tìm được ID tương ứng trên hệ thống provider và xác nhận đúng request mới gắn ID. AgentForge GET đúng endpoint, kiểm tra ID/trạng thái và chống gắn trùng; không POST thêm, không hoàn lại ngân sách. Association do Owner xác nhận, không phải bằng chứng từ provider rằng hai request giống nhau. Nếu không tìm được ID hoặc không chắc chắn, giữ nguyên ledger và liên hệ provider; không xóa DB để tiếp tục.
+
+## Endpoint video khác
+
+Dùng [Video Gateway](VIDEO_GATEWAY.md) để đăng ký Model ID ngoài các adapter có sẵn. Gateway cần thực sự trả clip và tuân thủ hợp đồng HTTPS; GPT/Claude có thể làm storyboard nhưng endpoint chat không thay thế model render.
