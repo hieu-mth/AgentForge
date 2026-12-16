@@ -955,14 +955,13 @@ try {
     if(request.method()!=='POST'||!request.headers()['x-csrf-token']||data.ack!=='EXPORT_LOCAL_PORTRAIT'
         ||data.video_sha!==draftFixture.video_sha||data.receipt_sha!==draftFixture.receipt_sha
         ||data.framing[0]!=='crop-right'||data.framing[1]!=='pad'||data.burn_captions!==true)
-      throw new Error('Incorrect portrait export request');
+      throw new Error('Incorrect portrait export request: '+JSON.stringify({data,method:request.method(),csrf:!!request.headers()['x-csrf-token']}));
     portraitPosts++;
     return route.fulfill({json:{url:derived,source_sha:draftFixture.video_sha,video_sha:'portrait-fixture',burn_captions:true}});
   });
   await settings.route('**'+derived,route=>route.fulfill({contentType:'video/webm',body:landscapeFixture}));
   await draftPreview.getByText('Xuất clip dọc 9:16',{exact:true}).click();
-  await draftPreview.getByRole('combobox',{name:'Khung dọc cảnh 1',exact:true}).click();
-  await settings.locator('.ant-select-dropdown:visible').getByText('Cắt dọc · Phải',{exact:true}).click();
+  await draftPreview.getByRole('combobox',{name:'Khung dọc cảnh 1',exact:true}).selectOption('crop-right');
   await draftPreview.getByRole('checkbox',{name:'In phụ đề lên bản dọc'}).check();
   if(portraitPosts)throw new Error('Adjusting crop must not automatically render');
   await draftPreview.getByRole('button',{name:'Tạo bản dọc để xem',exact:true}).click();

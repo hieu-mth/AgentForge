@@ -1,5 +1,5 @@
 import {useRef,useState} from 'react';
-import {Alert,Button,Checkbox,Select,Space} from 'antd';
+import {Alert,Button,Checkbox,Space} from 'antd';
 import {StudioPreview} from './StudioPreview.jsx';
 
 const choices=[
@@ -40,11 +40,13 @@ export function StudioPortrait({draft,mutate}){
     <summary>Xuất clip dọc 9:16</summary>
     <p className="env-muted">Chọn khung cho từng cảnh, rồi xem đúng file sẽ tải. FFmpeg chạy trên máy, không tạo lại cảnh hoặc đổi bản gốc.</p>
     <div className="studio-portrait-grid">
-      {scenes.map((scene,index)=><label key={scene.shot_id??index}>
+      {scenes.map((scene,index)=><div className="studio-portrait-choice" key={scene.shot_id??index}>
         <span>Cảnh {index+1}{scene.description?' · '+scene.description.slice(0,80):''}</span>
-        <Select aria-label={'Khung dọc cảnh '+(index+1)} options={choices} value={framing[index]}
-          onChange={mode=>setMode(index,mode)} disabled={busy}/>
-      </label>)}
+        <select aria-label={'Khung dọc cảnh '+(index+1)} value={framing[index]}
+          onChange={event=>setMode(index,event.target.value)} disabled={busy}>
+          {choices.map(({value,label})=><option key={value} value={value}>{label}</option>)}
+        </select>
+      </div>)}
     </div>
     <Space wrap>
       {draft.subtitle_sha&&<Checkbox checked={captions} disabled={busy}
