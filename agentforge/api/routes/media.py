@@ -33,13 +33,15 @@ def handle(server, path, request, session=None):
             "storyboard-continuity": {"sha256"},
             "storyboard-blocking": {"sha256", "shot_ids", "cells"},
         }
-        if len(parts) != 6 or parts[5] not in {"approve", "reject", "images-approve", "resume", "cancel", "delete", "visual-review", "visual-review-batch", "cloud-reconcile", "cloud-rejected", *storyboard}:
+        if len(parts) != 6 or parts[5] not in {"approve", "reject", "images-approve", "images-replace", "resume", "cancel", "delete", "visual-review", "visual-review-batch", "cloud-reconcile", "cloud-rejected", *storyboard}:
             raise ValueError("Unknown draft action")
         from agentforge.features.film_studio import draft_pipeline
         identifier, action = parts[4:]
         if action in {"resume", "images-approve", "storyboard-approve", "storyboard-rewrite", "storyboard-continuity", "storyboard-audio-direct", "storyboard-quality-repair", "visual-review", "visual-review-batch", "cloud-reconcile", "cloud-rejected"} and not server.allow_external_actions:
             raise PermissionError("Draft production requires external-tools mode")
         required = {"sha256"} if action in {"approve", "reject", "images-approve"} else storyboard.get(action, set())
+        if action == "images-replace":
+            required = {"sha256", "index", "data_base64"}
         if action == "cloud-reconcile":
             required = {"sha256", "motion_job", "provider_id", "request_sha", "owner_matched"}
         if action == "cloud-rejected":

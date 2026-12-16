@@ -1045,6 +1045,8 @@ def _render(job):
                                  ({"reference_image": scene["reference_image"]} if "reference_image" in scene else {}) |
                                  ({"blocking_map": scene["blocking_map"]} if "blocking_map" in scene else {})
                                  | ({"action_check": scene["action_check"]} if scene.get("action_check") else {})
+                                 | ({"image_source": "OWNER_FILE"} if scene.get("owner_image_sha")
+                                    and scene["owner_image_sha"] == scene.get("asset") else {})
                                  for scene in job["board"]["scenes"]]}
             if job.get("character_reference"):
                 receipt["character_reference"] = job["character_reference"]
@@ -1170,19 +1172,71 @@ def _image_review_receipt(job, *, verify=False):
     return _sha(json.dumps(data, separators=(",", ":")).encode()), indexes
 
 
-def _approve_images(job, provided_sha):
+def _require_image_review(job, provided_sha):
     if (not isinstance(provided_sha, str) or not re.fullmatch(r"[0-9a-f]{64}", provided_sha)
             or job["status"] != "IMAGE_REVIEW" or job["brief"].get("review_images") is not True
             or job.get("approved_storyboard_sha") != draft_timeline.digest(job)
             or provided_sha != job.get("image_review_sha")):
         raise StoryboardConflict("Ảnh nguồn hoặc storyboard đã thay đổi. Tải lại trước khi duyệt.")
-    ops_control.require_active()
     _, bindings, _ = _studio_bindings(job)
     if not bindings.get("image.generate"):
         raise ValueError("Tuyến đã chọn không dùng ảnh nguồn.")
     digest, indexes = _image_review_receipt(job, verify=True)
     if digest != provided_sha or indexes != job.get("image_review_shots"):
         raise StoryboardConflict("Ảnh nguồn đã thay đổi. Tải lại trước khi duyệt.")
+    return digest, indexes
+
+
+def _replace_review_image(job, data):
+    """Save one new local source file. Leave old bytes and other shots untouched."""
+    from agentforge.features.film_studio import draft_uploaded_frame
+    digest, indexes = _require_image_review(job, data.get("sha256"))
+    scenes = job["board"]["scenes"]
+    index = _number(data["index"], 0, len(scenes) - 1)
+    if index not in indexes:
+        raise ValueError("Cảnh tiếp nối không dùng ảnh nguồn riêng.")
+    end = index + 1
+    while end < len(scenes) and scenes[end].get("continuity_plan", {}).get("transition") == "CONTINUE":
+        end += 1
+    if any(scene.get("motion_job") or scene.get("motion_sha") for scene in scenes[index:end]):
+        raise ValueError("Cảnh này hoặc cảnh tiếp nối đã có clip. Không thay thế clip đã lưu.")
+    history = job.get("image_replacements", [])
+    if len(history) >= 24:
+        raise ValueError("Đã đạt giới hạn thay ảnh của bản nháp này.")
+    png = draft_uploaded_frame.normalized_png(data["data_base64"])
+    asset = _sha(png)
+    scene = scenes[index]
+    if asset == scene["asset"]:
+        return job
+    new = copy.deepcopy(job)
+    replacement = new["board"]["scenes"][index]
+    replacement.update(image_key=uuid4().hex, asset=asset, job_id=None, owner_image_sha=asset)
+    target = _scene_path(new, index)
+    new["image_replacements"] = [*history, {
+        "review_sha": digest, "shot_id": scene["shot_id"], "asset": scene["asset"],
+        "image_key": scene.get("image_key"), "job_id": scene.get("job_id"),
+    }]
+    new["image_review_sha"], new["image_review_shots"] = _image_review_receipt(new)
+    new.pop("approved_image_review_sha", None)
+    created = False
+    try:
+        with comfy_service.LOCK:
+            if _cancellation(job["id"]):
+                raise ValueError("Video đã hủy. Không thể thay ảnh.")
+            with target.open("xb") as stream:
+                created = True
+                stream.write(png)
+            _save(new)
+    except (OSError, ValueError, PermissionError, draft_store.DraftStoreUnavailable):
+        if created:
+            target.unlink(missing_ok=True)
+        raise
+    return new
+
+
+def _approve_images(job, provided_sha):
+    ops_control.require_active()
+    digest, _ = _require_image_review(job, provided_sha)
     with comfy_service.LOCK, draft_store.connect(DB, True) as conn:
         conn.execute("BEGIN IMMEDIATE")
         # A concurrent cancel request can update the row without the worker slot.
@@ -1967,6 +2021,8 @@ def act(ident, action, data):
             return (draft_quality.review_batch if action == "visual-review-batch" else draft_quality.review)(job, data)
         if action == "images-approve":
             return _approve_images(job, data.get("sha256"))
+        if action == "images-replace":
+            return _replace_review_image(job, data)
         if action.startswith("storyboard-"):
             return _storyboard_action(job, action, data)
         if action in {"approve", "reject"}:
