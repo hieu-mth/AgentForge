@@ -248,10 +248,10 @@ def export(job, request):
             output = "[out]"
             audio_args = ["-c:a", "copy"]
             if speed == 125:
-                # Apply pace AFTER the frame-resolved crops and burned captions.
-                # Keep output CFR and allow at most a last-frame rounding adjustment.
-                graph += (f";[out]settb=AVTB,setpts=PTS*4/5,fps={fps},tpad=stop_mode=clone:stop=1,"
-                          f"trim=end_frame={output_count}[paced]")
+                # Keep four out of every five source frames, with a centered drop.
+                # Count = round(4N/5) even for an incomplete final group. The
+                # filters drain through natural EOF instead of cutting a live overlay.
+                graph += f";[out]select='not(eq(mod(n,5),2))',setpts=N/({fps}*TB)[paced]"
                 output = "[paced]"
                 if audio:
                     audio_args = ["-af", f"atempo=1.25,apad=whole_dur={seconds:.9f},atrim=duration={seconds:.9f},asetpts=N/SR/TB",
