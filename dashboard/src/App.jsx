@@ -193,6 +193,7 @@ export default function App(){
   </>;
   return <Layout className="app-shell" style={{minHeight:'100vh'}}>
     <Sider className="af-sidebar" breakpoint="lg" collapsedWidth="0" width={224}
+      onBreakpoint={narrow=>{if(!narrow)setMobileNavOpen(false);}}
       trigger={null}>{sidebar}</Sider>
     <Drawer className="af-mobile-drawer" placement="left" width={256} title="Điều hướng"
       open={mobileNavOpen} onClose={()=>setMobileNavOpen(false)}>

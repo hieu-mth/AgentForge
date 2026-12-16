@@ -293,8 +293,7 @@ code{font-family:ui-monospace,"Cascadia Code",Consolas,monospace;font-size:.88em
   .env-panel>.ant-card-body{padding:16px}
   .env-section-icon{width:33px;height:33px}
   .env-section-title{font-size:14px}
-  .app-header{height:auto;min-height:66px;padding:11px 14px;flex-wrap:wrap}
-  .af-header-actions{width:100%;justify-content:flex-end}
+  .app-header{padding:11px 14px}
   .af-content{padding:17px 12px 42px}
   .ant-card-body{padding:16px}
 }

@@ -1,0 +1,22 @@
+.publishing-page,
+.publishing-page .ant-space-item,
+.publishing-page .ant-descriptions,
+.publishing-release { min-width:0;max-width:100%; }
+.publishing-page > .ant-space-item { width:100%; }
+.publishing-release { scroll-margin-top:84px; }
+.publishing-release:focus { outline:none; }
+.publishing-load-error { margin-bottom:12px;overflow-wrap:anywhere; }
+.publishing-load-error p { margin:8px 0 0; }
+.publishing-release :is(.ant-typography,code,.ant-card-head-title,.ant-descriptions-item-content),
+.publishing-page .ant-form-item-explain { overflow-wrap:anywhere; }
+.publishing-release code { white-space:normal; }
+.publishing-release .ant-btn {
+  max-width:100%;white-space:normal;min-height:32px;height:auto;overflow-wrap:anywhere;
+}
+.publishing-release .ant-card-head-title { white-space:normal; }
+.publishing-release .ant-descriptions table { table-layout:fixed; }
+@media (max-width:600px) {
+  .publishing-release .ant-descriptions-item-label { width:36%; }
+  .publishing-release .ant-descriptions-bordered .ant-descriptions-item-label,
+  .publishing-release .ant-descriptions-bordered .ant-descriptions-item-content { padding:8px; }
+}

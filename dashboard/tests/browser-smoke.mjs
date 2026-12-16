@@ -463,6 +463,21 @@ try {
   if(overviewOverflow)throw new Error('Overview table overflows on mobile');
   await overview.getByRole('button',{name:'Xem dự án',exact:true}).click();
   await page2.waitForURL('**/#/projects');
+  await page2.setViewportSize({width:640,height:780});
+  const tabletHeader=await page2.locator('.app-header').evaluate(header=>{
+    const left=header.querySelector('.af-header-left').getBoundingClientRect();
+    const right=header.querySelector('.af-header-actions').getBoundingClientRect();
+    return {height:header.offsetHeight,overlaps:left.right>right.left,hasOverflow:header.scrollWidth>header.clientWidth+1};
+  });
+  if(tabletHeader.height>76||tabletHeader.overlaps||tabletHeader.hasOverflow)
+    throw new Error('Tablet header clips or adds an unnecessary sticky row: '+JSON.stringify(tabletHeader));
+  await page2.setViewportSize({width:390,height:850});
+  await page2.getByRole('button',{name:'Mở điều hướng',exact:true}).click();
+  const mobileDrawer=page2.getByRole('dialog',{name:'Điều hướng',exact:true});
+  await mobileDrawer.waitFor();
+  await page2.setViewportSize({width:1200,height:850});
+  await mobileDrawer.waitFor({state:'hidden'});
+  await page2.locator('.af-sidebar').getByRole('menuitem',{name:/Cài đặt/}).click({trial:true});
   if(errors2.length)throw new Error('Video Studio runtime errors: '+errors2.join(' | '));
   console.log('Overview data, mobile layout and Studio navigation: PASS');
 
@@ -1743,20 +1758,41 @@ try {
   await characterPage.getByRole('combobox',{name:'Lọc loại hồ sơ',exact:true}).click();
   await characterPage.locator('.ant-select-dropdown:visible').getByText('Động vật',{exact:true}).click();
   await characterPage.getByText('Hồ sơ phim · 1',{exact:true}).waitFor();
+  await characterPage.setViewportSize({width:320,height:568});
+  const collectionHeader=characterPage.locator('.character-collection > .ant-card-head');
+  async function measureCharacterHeader(){
+    await characterPage.waitForFunction(()=>document.documentElement.scrollWidth<=innerWidth+1);
+    return collectionHeader.evaluate(head=>{
+      const title=head.querySelector('.ant-card-head-title').getBoundingClientRect();
+      const extra=head.querySelector('.ant-card-extra').getBoundingClientRect();
+      const controls=[...head.querySelectorAll('button,[role=combobox]')].map(control=>control.getBoundingClientRect());
+      return {stacked:extra.top>=title.bottom,hasTitle:title.width>80,
+        controlsFit:controls.length===4&&controls.every(rect=>rect.left>=0&&rect.right<=innerWidth+1),
+        pageFits:document.documentElement.scrollWidth<=innerWidth+1};
+    });
+  }
+  const activeHeader=await measureCharacterHeader();
+  if(Object.values(activeHeader).some(value=>!value))
+    throw new Error('Compact character library header clips title or controls: '+JSON.stringify(activeHeader));
   await characterPage.getByRole('button',{name:'Đã lưu trữ (1)',exact:true}).click();
   await characterPage.getByText('Hồ sơ lưu trữ · 0',{exact:true}).waitFor();
   await characterPage.getByRole('combobox',{name:'Lọc loại hồ sơ',exact:true}).click();
   await characterPage.locator('.ant-select-dropdown:visible').getByText('Tất cả loại',{exact:true}).click();
   await characterPage.getByText('Hồ sơ lưu trữ · 1',{exact:true}).waitFor();
+  const archivedHeader=await measureCharacterHeader();
+  if(Object.values(archivedHeader).some(value=>!value))
+    throw new Error('Compact character archive clips title or controls: '+JSON.stringify(archivedHeader));
+  await characterPage.getByRole('button',{name:'Về thư viện',exact:true}).click();
+  await characterPage.getByText('Hồ sơ phim · 2',{exact:true}).waitFor();
   await characterPage.close();
   console.log('Character Library multi-view import, explicit vision and atomic save UI: PASS');
 
-  const releasePage=await browser.newPage({viewport:{width:390,height:844}});
+  const releasePage=await browser.newPage({viewport:{width:320,height:720}});
   const releaseId='a'.repeat(32), releaseSha='b'.repeat(64);
   const releaseFixture={release_id:releaseId,release_sha256:releaseSha,title:'Release fixture',
     status:'READY_FOR_MANUAL_HANDOFF',film_slug:'fixture',episode_id:'one',video_sha256:'c'.repeat(64)};
   const releasePath='/api/publishing/'+releaseId+'/'+releaseSha+'/preview';
-  let releaseLoads=0, releaseMutations=0, resolveFirstReleaseSource;
+  let releaseLoads=0, releaseMutations=0, resolveFirstReleaseSource, releasesUnavailable=true;
   const firstSourceGate=new Promise(resolve=>{resolveFirstReleaseSource=resolve;});
   const sources=['first','second'].map((name,index)=>({id:String(index+1).repeat(32),status:'APPROVED',
     receipt_sha:'d'.repeat(64),board:{title:'Bản '+name},film_slug:name,episode_id:'one',
@@ -1765,6 +1801,11 @@ try {
   await releasePage.route('**/api/**',async route=>{
     const req=route.request(), path=new URL(req.url()).pathname;
     if(req.method()!=='GET'){releaseMutations++;return route.fulfill({status:403,json:{}});}
+    if(path==='/api/publishing'&&releasesUnavailable)
+      return route.fulfill({status:503,json:{error:'storage_unavailable',message:'Không đọc được hồ sơ thử: '+('chi_tiết_quá_dài_'.repeat(16))}});
+    if(path==='/api/publishing/'+releaseId+'/handoff')
+      return route.fulfill({json:{video_file:'D:/AgentForge/'+('long_fixture_folder_'.repeat(16))+'/Bao_cao_ban_dung.mp4',
+        srt_file:'D:/AgentForge/'+('long_fixture_folder_'.repeat(16))+'/Phu_de.srt'}});
     if(path===releasePath){releaseLoads++;return route.fulfill({contentType:'video/webm',body:landscapeFixture});}
     const source=sources.find(item=>path===sourcePath(item));
     if(source){
@@ -1778,6 +1819,14 @@ try {
       path==='/api/film/drafts'?{drafts:sources}:{}});
   });
   await releasePage.goto(origin+'/dashboard/#/channels');
+  const publishingFailure=releasePage.getByRole('alert').filter({hasText:'Không đọc được dữ liệu phát hành'});
+  await publishingFailure.waitFor();
+  if(await releasePage.getByRole('table').count())throw new Error('Failed release list looks like an empty ledger');
+  if(await publishingFailure.evaluate(node=>node.scrollWidth>node.clientWidth+1))
+    throw new Error('Long publishing error overflows a narrow screen');
+  releasesUnavailable=false;
+  await releasePage.getByRole('button',{name:'Làm mới',exact:true}).click();
+  await publishingFailure.waitFor({state:'hidden'});
   const chooseSource=async source=>{
     await releasePage.getByRole('combobox',{name:'Chọn video đã hoàn thành'}).click();
     await releasePage.locator('.ant-select-dropdown:visible').getByText(source.board.title+' · Studio đã duyệt',{exact:true}).click();
@@ -1804,7 +1853,22 @@ try {
   await releasePage.getByText('Xác nhận đã xem và có quyền dùng video này trước.',{exact:true}).waitFor();
   console.log('Latest release source wins, and per-video confirmations are reset: PASS');
   await releasePage.getByRole('button',{name:'Inspect SHA',exact:true}).click();
-  await releasePage.getByRole('button',{name:'Xem MP4 của bản phát hành',exact:true}).click();
+  const releaseDetail=releasePage.getByRole('region',{name:'Chi tiết bản phát hành',exact:true});
+  await releasePage.waitForFunction(()=>{
+    const detail=document.querySelector('.publishing-release')?.getBoundingClientRect();
+    return detail&&detail.top>=document.querySelector('.app-header').getBoundingClientRect().bottom-1&&detail.top<innerHeight/2;
+  });
+  await releaseDetail.getByRole('button',{name:'Xem tệp và metadata YouTube',exact:true}).click();
+  await releaseDetail.getByText(/Bao_cao_ban_dung\.mp4$/).waitFor();
+  const releaseWidth=await releaseDetail.evaluate(section=>{
+    const r=section.getBoundingClientRect();
+    const buttons=[...section.querySelectorAll('button')].filter(node=>node.getBoundingClientRect().width);
+    return {page:document.documentElement.scrollWidth,viewport:innerWidth,region:section.scrollWidth,panel:section.clientWidth,
+      buttonsInside:buttons.every(button=>{const b=button.getBoundingClientRect();return b.left>=r.left-1&&b.right<=r.right+1;})};
+  });
+  if(releaseWidth.page>releaseWidth.viewport+1||releaseWidth.region>releaseWidth.panel+1||!releaseWidth.buttonsInside)
+    throw new Error('Narrow release details or handoff path overflows: '+JSON.stringify(releaseWidth));
+  await releaseDetail.getByRole('button',{name:'Xem MP4 của bản phát hành',exact:true}).click();
   const releaseVideo=releasePage.locator('video[aria-label="Xem MP4 của bản phát hành"]');
   await releasePage.waitForFunction(()=>document.querySelector('video[aria-label="Xem MP4 của bản phát hành"]')?.readyState>=2);
   if(new URL(await releaseVideo.evaluate(video=>video.currentSrc)).pathname!==releasePath)
