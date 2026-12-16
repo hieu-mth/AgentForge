@@ -88,7 +88,9 @@ def _filter(modes, frames, fps, captions):
         y = str((len(ends)-1)*CAPTION_HEIGHT)
         for i, end in reversed(list(enumerate(ends[:-1]))):
             y = f"if(lt(n,{end}),{i*CAPTION_HEIGHT},{y})"
-        graph += (f";[1:v:0]loop=loop=-1:size=1:start=0,{pts},"
+        # Give both overlay inputs the same finite frame count. An infinite
+        # atlas can keep the graph live after the paced output stops consuming.
+        graph += (f";[1:v:0]tpad=stop_mode=clone:stop={index-1},{pts},"
                   f"crop={CAPTION_WIDTH}:{CAPTION_HEIGHT}:x=0:y='{y}'[letters];"
                   f"[framed][letters]overlay=x=(W-w)/2:y=H-h-235:shortest=1[out]")
     return graph
@@ -252,7 +254,7 @@ def export(job, request):
                           f"trim=end_frame={output_count}[paced]")
                 output = "[paced]"
                 if audio:
-                    audio_args = ["-af", f"atempo=1.25,apad,atrim=duration={seconds:.9f},asetpts=N/SR/TB",
+                    audio_args = ["-af", f"atempo=1.25,apad=whole_dur={seconds:.9f},atrim=duration={seconds:.9f},asetpts=N/SR/TB",
                                   "-c:a", "aac", "-b:a", "160k"]
             render._run_process(
                 [ffmpeg, "-nostdin", "-n", "-v", "error", "-xerror", "-i", str(source), *caption_input,
