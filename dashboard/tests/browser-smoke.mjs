@@ -99,13 +99,14 @@ try {
     {film_slug:'prepared-demo',episode_id:'ep04',state:'PREPARED_NOT_RENDERED',
       episode_sha256:'example-prepared',shot_count:2,runtime_seconds:8},
   ];
-  let studioReadError=false;
+  let studioReadError=false, modelHubReadError=false;
   let service={state:'RUNNING',managed:false,configured:true,can_manage:true,
     endpoint:'http://127.0.0.1:8192',devices:[]};
   const serviceActions=[];
   await page2.route('**/api/**',async route=>{
     const p=new URL(route.request().url()).pathname;
     if(p==='/api/ops/discovery')environmentRequests++;
+    if(p==='/api/model-hub'&&modelHubReadError)return route.fulfill({status:503,json:{error:'fixture offline'}});
     if(p==='/api/ops/comfyui/control'){
       const request=route.request().postDataJSON();
       serviceActions.push(request.action);
@@ -405,7 +406,28 @@ try {
   const compactHeader=workbench.locator('.studio-composer .ant-card-head-title');
   if(await compactHeader.evaluate(el=>el.scrollWidth>el.clientWidth+1))
     throw new Error('Composer heading is clipped at 320px');
-  await page2.setViewportSize({width:1440,height:900});
+  modelHubReadError=true;
+  await page2.reload({waitUntil:'networkidle'});
+  const composerNotice=workbench.getByRole('alert').filter({hasText:'Chưa đọc được giới hạn sản xuất'});
+  await composerNotice.waitFor();
+  for(const width of [320,390,1440]){
+    await page2.setViewportSize({width,height:900});
+    const layout=await composerNotice.evaluate(el=>{
+      const notice=el.getBoundingClientRect(), previous=el.previousElementSibling.getBoundingClientRect();
+      const next=el.nextElementSibling.getBoundingClientRect();
+      const title=el.querySelector('.ant-alert-section').getBoundingClientRect();
+      const button=el.querySelector('button').getBoundingClientRect();
+      return {before:notice.top-previous.bottom,after:next.top-notice.bottom,
+        fits:button.right<=notice.right+1&&el.scrollWidth<=el.clientWidth+1,
+        stacked:button.top>=title.bottom+6};
+    });
+    if(layout.before<10||layout.after<10||!layout.fits||layout.stacked!==(width<=480))
+      throw new Error('Production-limit alert spacing at '+width+': '+JSON.stringify(layout));
+  }
+  modelHubReadError=false;
+  await composerNotice.getByRole('button',{name:'Thử lại',exact:true}).click();
+  await composerNotice.waitFor({state:'hidden'});
+  console.log('Production alert has vertical spacing, a wrapped retry and successful recovery: PASS');
   overviewDrafts=[{id:'d'.repeat(32),board:{title:'Video đã duyệt'},status:'APPROVED',video_sha:'fixture'}];
   await page2.goto(origin+'/dashboard/#/overview',{waitUntil:'networkidle'});
   await overview.getByText('Video đã duyệt',{exact:true}).waitFor();
@@ -1486,6 +1508,9 @@ try {
   await fluxPage.goto(origin+'/dashboard/#/models');
   await fluxPage.getByRole('button',{name:'Chạy thử',exact:true}).click();
   const fluxDialog=fluxPage.getByRole('dialog',{name:'Chạy thử · fixture_flux'});
+  const probeNotice=fluxDialog.getByRole('alert').filter({hasText:'Một lượt chạy local sử dụng GPU/RAM.'});
+  if(await probeNotice.evaluate(el=>el.nextElementSibling.getBoundingClientRect().top-el.getBoundingClientRect().bottom)<10)
+    throw new Error('Local GPU warning touches the next field in the model probe dialog');
   await fluxDialog.getByLabel('Prompt',{exact:true}).fill('An image fixture');
   const createImage=fluxDialog.locator('button[type="submit"]');
   await createImage.click();

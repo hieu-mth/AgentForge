@@ -71,7 +71,7 @@ export function MediaProbeDialog({profile,revision,mutate,onCancel}){
     submitted.current=Object.fromEntries(Object.entries(values).filter(([,value])=>value!=null));
     void invoke('RUN_MEDIA_MODEL_PROBE',ident,submitted.current);
   }
-  return <Modal open title={'Chạy thử · '+profile.id} footer={null}
+  return <Modal open className="notice-flow-dialog" title={'Chạy thử · '+profile.id} footer={null}
     onCancel={pending?undefined:onCancel} closable={!pending} keyboard={!pending} mask={{closable:false}}>
     <Alert type="warning" showIcon message={local?"Một lượt chạy local sử dụng GPU/RAM.":"Một lượt gọi Cloud có thể phát sinh phí."}
       description={video?'Tạo một video thử ngắn. Kiểm tra kết quả không gửi lại yêu cầu tạo video.':

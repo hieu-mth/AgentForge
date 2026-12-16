@@ -37,7 +37,7 @@ export function StudioBlockingEditor({scene,options,busy,error,onClose,onSave}){
   const changedCells=new Set([...Object.keys(cells),...Object.keys(scene.blocking_map??{})]);
   const dirty=ids.length!==1||ids[0]!==scene.shot_id||[...changedCells].some(
     key=>(cells[key]?.trim()??'')!==(scene.blocking_map?.[key]??''));
-  return <Modal open centered title="Sơ đồ bối cảnh" width={600}
+  return <Modal open centered className="notice-flow-dialog" title="Sơ đồ bối cảnh" width={600}
     maskClosable={false} closable={!busy} keyboard={!busy} cancelButtonProps={{disabled:busy}}
     onCancel={()=>closeStudioEditor(modal,{dirty,busy,onClose})}
     okText={entries.length?'Lưu cho shot đã chọn':'Xóa sơ đồ ở shot đã chọn'} cancelText="Đóng"
