@@ -152,3 +152,17 @@ theo thứ tự dự kiến. Nếu xảy ra sai thứ tự, ghi `FAIL`; nếu b�
 Không suy ra PASS từ một tấm ảnh. Công cụ kiểm tra mốc do người xem ghi, không
 tự nhận diện chúng. Bản `v1` còn đọc được báo cáo cũ nhưng không thay cho
 nghiệm thu hành động ở bản `v2`.
+
+### Bản dọc MP4 để xem trước khi đăng
+
+Trong **Video Studio**, mở một video đã dựng có biên nhận, chọn **Xuất clip
+dọc 9:16**. Từng cảnh có thể giữ trọn khung (thêm viền) hoặc cắt sang trái,
+giữa hay phải. Nếu bản dựng có SRT đã xác minh, có thể chọn **In phụ đề lên
+bản dọc**. Chọn **Tạo bản dọc để xem**, xem đúng file vừa xuất rồi tải MP4.
+Phụ đề dọc dùng chính lời trong timeline; hãy xem cả có tiếng và tắt tiếng
+để kiểm tra chữ, hành động, khung cắt và nhịp ở điểm nối.
+
+Cần chế độ công cụ local và FFmpeg/ffprobe; in chữ cần gói media (Pillow)
+và font Arial hoặc DejaVu Sans có dấu tiếng Việt. Không cần GPU/model, không thay bản MP4 gốc, SRT hay
+trạng thái duyệt, và không tự đăng. Bản dọc được lưu riêng cho từng video
+và biên nhận nguồn; cùng cấu hình đã xuất thì dùng lại đúng bản đó.

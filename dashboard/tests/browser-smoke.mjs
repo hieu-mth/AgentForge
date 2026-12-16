@@ -896,7 +896,7 @@ try {
   const portraitViewport=settings.viewportSize();
   await settings.setViewportSize({width:320,height:650});
   await settings.getByRole('button',{name:'Xem video',exact:true}).click();
-  const draftVideo=draftPreview.locator('video');
+  const draftVideo=draftPreview.locator('video[aria-label="Xem bản nháp MP4"]');
   await settings.waitForFunction(()=>document.querySelector('video[aria-label="Xem bản nháp MP4"]')?.readyState>=2);
   if(!await draftPreview.getByRole('button',{name:'Duyệt bản nháp'}).isEnabled())
     throw new Error('Playable draft does not enable editorial review');
@@ -947,6 +947,29 @@ try {
   await draftPreview.getByText('Khung gốc',{exact:true}).click();
   if(await draftVideo.evaluate(video=>video.currentSrc)!==original||cropPreviewLoads!==beforeCropLoads)
     throw new Error('Portrait preview must not reload or replace the source clip');
+  const exportRoute='/api/film/drafts/'+draftFixture.id+'/portrait';
+  const derived=exportRoute+'-fixture-derivative';
+  let portraitPosts=0;
+  await settings.route('**'+exportRoute,route=>{
+    const request=route.request(), data=request.postDataJSON();
+    if(request.method()!=='POST'||!request.headers()['x-csrf-token']||data.ack!=='EXPORT_LOCAL_PORTRAIT'
+        ||data.video_sha!==draftFixture.video_sha||data.receipt_sha!==draftFixture.receipt_sha
+        ||data.framing[0]!=='crop-right'||data.framing[1]!=='pad'||data.burn_captions!==true)
+      throw new Error('Incorrect portrait export request: '+JSON.stringify({data,method:request.method(),csrf:!!request.headers()['x-csrf-token']}));
+    portraitPosts++;
+    return route.fulfill({json:{url:derived,source_sha:draftFixture.video_sha,video_sha:'portrait-fixture',burn_captions:true}});
+  });
+  await settings.route('**'+derived,route=>route.fulfill({contentType:'video/webm',body:landscapeFixture}));
+  await draftPreview.getByText('Xuất clip dọc 9:16',{exact:true}).click();
+  await draftPreview.getByRole('combobox',{name:'Khung dọc cảnh 1',exact:true}).selectOption('crop-right');
+  await draftPreview.getByRole('checkbox',{name:'In phụ đề lên bản dọc'}).check();
+  if(portraitPosts)throw new Error('Adjusting crop must not automatically render');
+  await draftPreview.getByRole('button',{name:'Tạo bản dọc để xem',exact:true}).click();
+  const derivative=draftPreview.getByRole('region',{name:'Bản dọc đã xuất'});
+  await settings.waitForFunction(()=>document.querySelector('video[aria-label="Xem bản dọc đã xuất"]')?.readyState>=2);
+  if(await derivative.getByRole('link',{name:'Tải MP4'}).getAttribute('href')!==derived
+      ||await draftVideo.evaluate(video=>video.currentSrc)!==original||portraitPosts!==1)
+    throw new Error('Portrait download must match the playable derivative and keep the master intact');
   await settings.keyboard.press('Escape');
   await draftPreview.waitFor({state:'hidden'});
   if(portraitViewport)await settings.setViewportSize(portraitViewport);

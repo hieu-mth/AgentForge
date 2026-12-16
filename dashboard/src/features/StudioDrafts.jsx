@@ -8,6 +8,7 @@ import {useResource,ResourceStatus} from '../use_resource.jsx';
 import {api,requestError} from '../api.js';
 import {formatMemory,formatVram} from '../environment_format.js';
 import {StudioPreview} from './StudioPreview.jsx';
+import {StudioPortrait} from './StudioPortrait.jsx';
 import {closeStudioEditor} from './studioDiscard.js';
 import {referenceRoleLabels} from './studioReferences.js';
 import {StoryboardReview} from './StoryboardReview.jsx';
@@ -482,6 +483,7 @@ export function StudioDrafts({mutate,onCharacters}) {
       {preview.status==='REVIEW'&&preview.storyboard_version&&preview.board?.scenes.length>0&&
         !preview.board.scenes.some(scene=>Object.hasOwn(scene,'edit_window'))&&<Button disabled={pending||running}
           onClick={()=>{setPreviewId(null);openStoryboard(preview,0,'source');}}>Chỉnh âm thanh</Button>}
+      <StudioPortrait key={preview.video_sha+':'+preview.receipt_sha} draft={preview} mutate={mutate}/>
       {preview.receipt_sha&&<Space wrap>
         <Tag>Kỹ thuật đã xác minh</Tag>
         <Tag>{preview.status==='APPROVED'?'Chủ dự án đã duyệt':preview.status==='REJECTED'?'Đã từ chối':'Nội dung chưa được duyệt'}</Tag>

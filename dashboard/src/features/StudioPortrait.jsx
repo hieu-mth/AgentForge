@@ -1,0 +1,65 @@
+import {useRef,useState} from 'react';
+import {Alert,Button,Checkbox,Space} from 'antd';
+import {StudioPreview} from './StudioPreview.jsx';
+
+const choices=[
+  {value:'pad',label:'Giữ trọn khung (có viền)'},
+  {value:'crop-left',label:'Cắt dọc · Trái'},
+  {value:'crop-center',label:'Cắt dọc · Giữa'},
+  {value:'crop-right',label:'Cắt dọc · Phải'},
+];
+
+export function StudioPortrait({draft,mutate}){
+  const scenes=draft.board?.scenes??[];
+  const [framing,setFraming]=useState(()=>scenes.map(()=> 'pad'));
+  const [captions,setCaptions]=useState(false);
+  const [busy,setBusy]=useState(false);
+  const [result,setResult]=useState(null);
+  const [error,setError]=useState('');
+  const active=useRef(false);
+  const path='/api/film/drafts/'+draft.id+'/portrait';
+  async function create(){
+    if(active.current)return;
+    active.current=true;
+    setBusy(true);setError('');setResult(null);
+    try{
+      const next=await mutate(path,{ack:'EXPORT_LOCAL_PORTRAIT',video_sha:draft.video_sha,
+        receipt_sha:draft.receipt_sha,framing,burn_captions:captions},{inlineError:true});
+      if(!next||next.source_sha!==draft.video_sha||!next.url?.startsWith(path+'-'))
+        throw new Error('Không nhận được bản xuất khớp video này.');
+      setResult(next);
+    }catch(e){setError(e.message||'Không xuất được MP4 dọc.');}
+    finally{active.current=false;setBusy(false);}
+  }
+  function setMode(index,mode){
+    setFraming(framing.map((current,i)=>i===index?mode:current));
+    setResult(null);setError('');
+  }
+  if(!scenes.length||!draft.receipt_sha||!['REVIEW','APPROVED'].includes(draft.status))return null;
+  return <details className="studio-portrait-editor notice-flow">
+    <summary>Xuất clip dọc 9:16</summary>
+    <p className="env-muted">Chọn khung cho từng cảnh, rồi xem đúng file sẽ tải. FFmpeg chạy trên máy, không tạo lại cảnh hoặc đổi bản gốc.</p>
+    <div className="studio-portrait-grid">
+      {scenes.map((scene,index)=><div className="studio-portrait-choice" key={scene.shot_id??index}>
+        <span>Cảnh {index+1}{scene.description?' · '+scene.description.slice(0,80):''}</span>
+        <select aria-label={'Khung dọc cảnh '+(index+1)} value={framing[index]}
+          onChange={event=>setMode(index,event.target.value)} disabled={busy}>
+          {choices.map(({value,label})=><option key={value} value={value}>{label}</option>)}
+        </select>
+      </div>)}
+    </div>
+    <Space wrap>
+      {draft.subtitle_sha&&<Checkbox checked={captions} disabled={busy}
+        onChange={event=>{setCaptions(event.target.checked);setResult(null);setError('');}}>
+        In phụ đề lên bản dọc
+      </Checkbox>}
+      <Button loading={busy} onClick={create}>Tạo bản dọc để xem</Button>
+    </Space>
+    {error&&<Alert type="error" showIcon message={error}/>}
+    {result&&<section aria-label="Bản dọc đã xuất">
+      <p className="env-muted">MP4 1080 × 1920 · {result.burn_captions?'Có phụ đề trên hình':'Không in phụ đề'} · Chưa đăng</p>
+      <StudioPreview key={result.video_sha} url={result.url} filename="clip-doc.mp4"
+        label="Xem bản dọc đã xuất" initiallyOpen/>
+    </section>}
+  </details>;
+}

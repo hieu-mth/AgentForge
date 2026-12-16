@@ -36,6 +36,10 @@ def dispatch(self, route):
         if parts[5] == "receipt":
             return self._reply(200, draft_pipeline.verified_receipt(job), mime="application/json",
                                headers=(("Content-Disposition", 'attachment; filename="draft.receipt.json"'),))
+        if parts[5].startswith("portrait-"):
+            from agentforge.features.film_studio import draft_portrait
+            path, verify = draft_portrait.download(job, parts[5].removeprefix("portrait-"))
+            return _serve(self, path, draft_pipeline.MAX_VIDEO, "clip-doc.mp4", verify)
         subtitle_sha = job.get("subtitle_sha")
         if subtitle_sha and parts[5] in {"captions", "caption-preview-" + subtitle_sha}:
             from agentforge.features.film_studio import draft_timeline
