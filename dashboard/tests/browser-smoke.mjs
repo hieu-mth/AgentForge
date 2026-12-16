@@ -1411,7 +1411,7 @@ try {
   await openOptions.filter({hasText:/^Chỉ ảnh$/}).click();
   await registerDialog.getByRole('button',{name:'Xem lại cấu hình'}).click();
   await registerDialog.getByText('vendor/custom-video:v1',{exact:true}).waitFor();
-  await registerDialog.getByText('Chỉ ảnh',{exact:true}).waitFor();
+  await registerDialog.locator('.model-dialog-summary').getByText('Chỉ ảnh',{exact:true}).waitFor();
   await registerDialog.getByRole('button',{name:'Quay lại'}).click();
   await registerDialog.getByRole('button',{name:'Hủy',exact:true}).click();
   await registerDialog.waitFor({state:'hidden'});
