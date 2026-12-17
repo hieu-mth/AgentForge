@@ -8,6 +8,7 @@ import {useResource,ResourceStatus} from '../use_resource.jsx';
 import {api,requestError} from '../api.js';
 import {formatMemory,formatVram} from '../environment_format.js';
 import {StudioPreview} from './StudioPreview.jsx';
+import {StudioAudioCheck} from './StudioAudioCheck.jsx';
 import {StudioPortrait} from './StudioPortrait.jsx';
 import {StudioStillUpload} from './StudioStillUpload.jsx';
 import {closeStudioEditor} from './studioDiscard.js';
@@ -143,6 +144,9 @@ export function StudioDrafts({mutate,onCharacters}) {
   const sceneCount=reviewing?.board.scenes.length;
   const [minScenes,maxScenes]=storyboardShotLimits(reviewing);
   const running=!listError&&Boolean(active);
+  const repairSound=preview?.status==='REVIEW'&&preview.storyboard_version&&preview.board?.scenes.length>0&&
+    !pending&&!running&&!preview.board.scenes.some(scene=>Object.hasOwn(scene,'edit_window'))
+    ?()=>{setPreviewId(null);openStoryboard(preview,0,'source');}:undefined;
   const queued=drafts.filter(job=>job.status==='QUEUED').length;
   const waiting=drafts.filter(job=>['WAITING_RESOURCES','WAITING_CLOUD_RESOURCES'].includes(job.status)).length;
   useEffect(()=>{
@@ -502,15 +506,13 @@ export function StudioDrafts({mutate,onCharacters}) {
         <Button danger disabled={pending}
           onClick={()=>run('/'+preview.id+'/reject',{sha256:preview.video_sha},()=>setPreviewId(null))}>Từ chối</Button>
       </>:null}/>
-      {preview.status==='REVIEW'&&preview.storyboard_version&&preview.board?.scenes.length>0&&
-        !preview.board.scenes.some(scene=>Object.hasOwn(scene,'edit_window'))&&<Button disabled={pending||running}
-          onClick={()=>{setPreviewId(null);openStoryboard(preview,0,'source');}}>Chỉnh âm thanh</Button>}
-      <StudioPortrait key={preview.video_sha+':'+preview.receipt_sha} draft={preview} mutate={mutate}/>
+      <StudioAudioCheck key={preview.video_sha+':'+preview.receipt_sha} draft={preview} mutate={mutate}
+        trackPresent={audioTrack} onRepair={repairSound}/>
+      <StudioPortrait key={preview.video_sha+':'+preview.receipt_sha} draft={preview} mutate={mutate}
+        onRepair={repairSound}/>
       {preview.receipt_sha&&<Space wrap>
         <Tag>Kỹ thuật đã xác minh</Tag>
         <Tag>{preview.status==='APPROVED'?'Chủ dự án đã duyệt':preview.status==='REJECTED'?'Đã từ chối':'Nội dung chưa được duyệt'}</Tag>
-        <Tag color={audioTrack===false?'warning':undefined}>{audioTrack===true?'Có track âm thanh':
-          audioTrack===false?'MP4 không có track âm thanh':'Chưa xác minh track âm thanh'}</Tag>
         <a href={API+'/'+preview.id+'/receipt'}>Tải biên nhận</a>
         {preview.subtitle_sha&&<a href={API+'/'+preview.id+'/captions'}>Tải phụ đề SRT riêng</a>}
       </Space>}

@@ -156,9 +156,9 @@ def _caption_atlas(scenes, path):
     atlas.save(path)
 
 
-def _report(job, plan, digest, frames, captions, speed, fps, windows):
+def _report(job, plan, digest, frames, captions, speed, fps, windows, audio):
     return {"url": f"/api/film/drafts/{job['id']}/portrait-{plan}-{digest}",
-            "video_sha": digest, "source_sha": job["video_sha"], "frames": frames,
+            "video_sha": digest, "source_sha": job["video_sha"], "frames": frames, "audio_track_present": audio,
             "width": short_export.WIDTH, "height": short_export.HEIGHT, "burn_captions": captions,
             **({"source_windows": windows} if windows else {}),
             "speed_percent": speed, "seconds": round(frames / fps, 3)}
@@ -229,7 +229,13 @@ def export(job, request):
             digest = _hex(prior.stem.split("-")[-1])
             with ensure_local_root(prior).open("rb") as stream:
                 _verify_output(stream, digest)
-            return _report(job, plan, digest, output_count, captions, speed, fps, windows)
+            # Bind the track warning to this cached MP4, not another edition.
+            from agentforge.features.film_studio import draft_sound_check
+            try:
+                audio = draft_sound_check.has_track(prior)
+            except (ValueError, OSError, KeyError, RuntimeError, subprocess.TimeoutExpired):
+                audio = None  # MP4 is still verified; do not infer silence.
+            return _report(job, plan, digest, output_count, captions, speed, fps, windows, audio)
         if sum(1 for _ in root.glob("*.mp4")) >= MAX_VARIANTS:
             raise ValueError("Bản dựng này đã có 12 bản dọc. Dọn tệp hậu kỳ cũ trên máy trước khi xuất thêm.")
         ffprobe = render.find_media_tool("ffprobe")
@@ -304,7 +310,7 @@ def export(job, request):
                 raise ValueError("Clip nguồn đã thay đổi khi xuất.")
             digest = short_export._sha(temporary)
             os.link(temporary, ensure_local_root(root / f"{plan}-{digest}.mp4"))
-        return _report(job, plan, digest, output_count, captions, speed, fps, windows)
+        return _report(job, plan, digest, output_count, captions, speed, fps, windows, output_audio)
     except (OSError, RuntimeError, subprocess.TimeoutExpired) as error:
         raise ValueError("Không xuất được MP4 dọc. Kiểm tra FFmpeg, dung lượng đĩa và bộ lọc phụ đề.") from error
     finally:

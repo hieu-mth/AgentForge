@@ -1,6 +1,7 @@
 import {useRef,useState} from 'react';
 import {Alert,Button,Checkbox,Space} from 'antd';
 import {StudioSourceWindow} from './StudioSourceWindow.jsx';
+import {StudioAudioCheck} from './StudioAudioCheck.jsx';
 import {StudioPreview} from './StudioPreview.jsx';
 
 const choices=[
@@ -10,7 +11,7 @@ const choices=[
   {value:'crop-right',label:'Cắt dọc · Phải'},
 ];
 
-export function StudioPortrait({draft,mutate}){
+export function StudioPortrait({draft,mutate,onRepair}){
   const scenes=draft.board?.scenes??[];
   const [framing,setFraming]=useState(()=>scenes.map(()=> 'pad'));
   const [captions,setCaptions]=useState(false);
@@ -71,7 +72,7 @@ export function StudioPortrait({draft,mutate}){
         onChange={event=>{setCaptions(event.target.checked);setResult(null);setError('');}}>
         In phụ đề lên bản dọc
       </Checkbox>}
-      <Button loading={busy} onClick={create}>Tạo bản dọc để xem</Button>
+      <Button loading={busy} aria-label="Tạo bản dọc để xem" aria-busy={busy} onClick={create}>Tạo bản dọc để xem</Button>
     </Space>
     {error&&<Alert type="error" showIcon message={error}/>}
     {result&&<section aria-label="Bản dọc đã xuất">
@@ -79,6 +80,8 @@ export function StudioPortrait({draft,mutate}){
       {windows.length>0&&<p>Đã đổi đoạn cảnh {windows.map(w=>w.index+1).join(', ')}. Kiểm tra lại điểm cắt và tiếng trước khi dùng.</p>}
       <StudioPreview key={result.video_sha} url={result.url} filename="clip-doc.mp4"
         label="Xem bản dọc đã xuất" initiallyOpen/>
+      <StudioAudioCheck key={'audio:'+result.video_sha} draft={draft} mutate={mutate} derivative={result}
+        trackPresent={result.audio_track_present} onRepair={onRepair}/>
     </section>}
   </details>;
 }
