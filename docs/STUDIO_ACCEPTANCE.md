@@ -171,6 +171,18 @@ và font Arial hoặc DejaVu Sans có dấu tiếng Việt. Không cần GPU/mod
 trạng thái duyệt, và không tự đăng. Bản dọc được lưu riêng cho từng video
 và biên nhận nguồn; cùng cấu hình đã xuất thì dùng lại đúng bản đó.
 
+**Nếu Bắp quay đầu muộn:** mở **Chọn đoạn từ clip nguồn** trong phần xuất
+dọc, chọn cảnh và xem clip đầy đủ ở tốc độ thường. Ví dụ cảnh dài 2 giây
+đang lấy 0–2 giây đầu từ clip 5 giây, nhưng Bắp quay đầu ở giây 2,5. Kéo
+**Điểm đầu** tới giây 2 để lấy 2–4 giây, hoặc tạm dừng ở vị trí muốn lấy rồi
+bấm **Chọn từ đây**. Chọn **Tạo bản dọc để xem** và kiểm tra đoạn nối cùng tiếng
+“soạt”. Mốc phụ đề và hiệu ứng không tự dời theo hành động. **Về đầu clip**
+bỏ thay đổi của cảnh đó. Đóng trình xem không thay đổi bản dựng gốc.
+
+Có thể đổi tối đa 4 cảnh mỗi bản dọc. Cần clip nguồn đã xác minh, còn đủ
+khung hình và không thuộc cặp cảnh nối tiếp. Không cho đổi đoạn khi bản dựng
+dùng tiếng gốc của model video. Không cần gọi lại model để chọn đoạn.
+
 ### Pilot Bắp: tách lỗi ảnh nguồn khỏi nhịp chuyển động
 
 Dùng kịch bản 12 giây có các dòng đánh số như `Cảnh 1 (0–2 giây): …`,
@@ -182,7 +194,8 @@ shot: kiểm tra storyboard trước khi duyệt.
    kiểm tra Bắp, chân ghế và hai túi trước khi chạy model video. Nếu ảnh sai,
    sửa hoặc tạo lại đúng cảnh đó. Có thể dùng ảnh ngang từ máy; kiểm tra ảnh
    đã chuẩn hóa trước lần duyệt mới.
-2. Chỉ thử một cảnh Bắp quay đầu với cùng ảnh và chỉ dẫn: một lần quay rõ,
+2. Tập trung kiểm tra một cảnh Bắp quay đầu trong bản dựng (nếu tạo bản mới,
+   tối thiểu 4 giây và 2 cảnh chuyển động). Giữ cùng ảnh và chỉ dẫn: một lần quay rõ,
    máy quay đứng yên. Trong **Chi tiết AI**, xem model được ghi theo đúng ảnh/clip của cảnh; bản cũ có thể chưa có ghi nhận. Xem ở **1×** trước để kiểm tra mặt, tai, chân và đạo cụ.
    **Tốc độ xem** giúp thử nhịp nhanh hơn, nhưng không đổi file xuất.
 3. Kiểm tra tiếng “soạt” đến trước lúc Bắp quay đầu, không bị nhạc che.

@@ -981,8 +981,9 @@ try {
   cancelledDraft={...draftFixture,id:'c'.repeat(32),status:'CANCELLED',worker_active:false,board:null,
     brief:{...draftFixture.brief,idea:'Bản nháp đã hủy'}};
   draftFixture={...draftFixture,status:'REVIEW',worker_active:false,error:null,failed_scene:null,
-    board:{...draftFixture.board,scenes:draftFixture.board.scenes.map(shot=>({...shot,frames:48}))},
-    brief:{...draftFixture.brief,ratio:'16:9'},created_at:'2026-06-20T03:00:00Z',video_sha:'fixture-video',receipt_sha:'fixture-receipt',
+    board:{...draftFixture.board,scenes:draftFixture.board.scenes.map((shot,i)=>({...shot,frames:48,
+      ...(i===1?{shot_id:'a'.repeat(32),motion_sha:'b'.repeat(64)}:{})}))},
+    brief:{...draftFixture.brief,mode:'motion',ratio:'16:9'},created_at:'2026-06-20T03:00:00Z',video_sha:'fixture-video',receipt_sha:'fixture-receipt',
     draft_output_audio:{video_sha:'fixture-video',track_present:false},subtitle_sha:'fixture-srt'};
   await settings.locator('.studio-drafts-list').getByRole('button',{name:'Làm mới',exact:false}).click();
   await settings.locator('.production-header').getByText('Bản dựng · chờ duyệt nội dung',{exact:true}).waitFor();
@@ -1101,6 +1102,42 @@ try {
   await exportPace.selectOption('100');
   await derivative.waitFor({state:'hidden'});
   if(portraitPosts!==1)throw new Error('Returning to original pace must not start another export');
+  // A separate five-second source, not the master. Select a later two-second slot.
+  const rawWindow=Buffer.from('GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQJChYECGFOAZwEAAAAAAALHEU2bdLpNu4tTq4QVSalmU6yBoU27i1OrhBZUrmtTrIHWTbuMU6uEElTDZ1OsggEjTbuMU6uEHFO7a1OsggKx7AEAAAAAAABZAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVSalmsCrXsYMPQkBNgIxMYXZmNjEuNy4xMDNXQYxMYXZmNjEuNy4xMDNEiYhAs4gAAAAAABZUrmvIrgEAAAAAAAA/14EBc8WIw4yTyih9NKCcgQAitZyDdW5kiIEAhoVWX1ZQOIOBASPjg4Q7msoA4JCwgSC6gRKagQJVsIRVuYEBElTDZ/tzc59jwIBnyJlFo4dFTkNPREVSRIeMTGF2ZjYxLjcuMTAzc3PWY8CLY8WIw4yTyih9NKBnyKFFo4dFTkNPREVSRIeUTGF2YzYxLjE5LjEwMSBsaWJ2cHhnyKFFo4hEVVJBVElPTkSHkzAwOjAwOjA1LjAwMDAwMDAwMAAfQ7Z1QQjngQCjvoEAAIAQAwCdASogABIAAEcIhYWImYSIAgICdaoD+AP6AghZLpBw/v1u8//kb+PnRv/I4//8Sp7jieP//EaAo7CBA+gA8QEABRCsABgM0M+Q25RwQ3sA/u1N3/c3PPwPQDvf/638l/b+S/uA/mH3kACjr4EH0ADRAQAFEKwAGAAqV/QMALXMAP7tTd/3Nzz8D0A73/+t/Jf2/kv7gP5h95AAo6+BC7gA0QEABRCsABgAKlf0DAC1zAD+7U3f9zc8/A9AO9//rfyX9v5L+4D+YfeQAKOvgQ+gANEBAAUQrAAYACpX9AwAtcwA/u1N3/c3PPwPQDvf/638l/b+S/uA/mH3kAAcU7trkbuPs4EAt4r3gQHxggGj8IED','base64');
+  const rawPath='/api/film/drafts/'+draftFixture.id+'/motion-1-'+'b'.repeat(64);
+  await settings.route('**'+rawPath,route=>route.fulfill({contentType:'video/webm',body:rawWindow}));
+  await draftPreview.getByText('Chọn đoạn từ clip nguồn',{exact:true}).click();
+  const offsetSlider=draftPreview.getByRole('slider',{name:'Điểm đầu cảnh 2',exact:true});
+  await offsetSlider.waitFor();
+  if(await offsetSlider.getAttribute('max')!=='72')throw new Error('Start must fit the full two-second slot');
+  await offsetSlider.press('End');
+  await draftPreview.getByText('Giữ 3 s → 5 s',{exact:true}).waitFor();
+  if(portraitPosts!==1||await draftPreview.locator('.source-window-controls').evaluate(node=>node.scrollWidth>node.clientWidth+1))
+    throw new Error('Shot selection should be local and fit a 320px screen');
+  if(process.env.AGENTFORGE_WINDOW_SCREENSHOT)
+    await draftPreview.locator('.studio-source-window').screenshot({path:process.env.AGENTFORGE_WINDOW_SCREENSHOT});
+  await settings.unroute('**'+exportRoute);
+  const recut=exportRoute+'-window';
+  await settings.route('**'+recut,route=>route.fulfill({contentType:'video/webm',body:landscapeFixture}));
+  await settings.route('**'+exportRoute,route=>{
+    const {source_windows:windows}=route.request().postDataJSON();
+    if(windows?.length!==1||windows[0].index!==1||windows[0].start_frame!==72||
+      windows[0].motion_sha!=='b'.repeat(64)||windows[0].shot_id!=='a'.repeat(32))
+      throw new Error('Recut must pin the precise approved clip with its source offset');
+    portraitPosts++;
+    return route.fulfill({json:{url:recut,source_sha:draftFixture.video_sha,video_sha:'window-fixture',
+      burn_captions:true,source_windows:windows,speed_percent:100}});
+  });
+  await draftPreview.getByRole('button',{name:'Tạo bản dọc để xem',exact:true}).click();
+  await derivative.getByText(/Đã đổi đoạn cảnh 2/).waitFor();
+  if(await derivative.getByRole('link',{name:'Tải MP4'}).getAttribute('href')!==recut||
+      await draftVideo.evaluate(video=>video.currentSrc)!==original||portraitPosts!==2)
+    throw new Error('Shot window replaced the master or exposed the wrong file');
+  await draftPreview.getByRole('button',{name:'Về đầu clip',exact:true}).click();
+  await derivative.waitFor({state:'hidden'});
+  if(await offsetSlider.inputValue()!=='0'||portraitPosts!==2)
+    throw new Error('Resetting the source window must not submit an edit');
+
   await settings.keyboard.press('Escape');
   await draftPreview.waitFor({state:'hidden'});
   if(portraitViewport)await settings.setViewportSize(portraitViewport);

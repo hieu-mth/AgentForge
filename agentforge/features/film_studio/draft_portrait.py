@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 from threading import Lock
 
 from agentforge import ops_control
-from agentforge.features.film_studio import draft_pipeline, draft_timeline, short_export
+from agentforge.features.film_studio import draft_pipeline, draft_source_windows, draft_timeline, short_export
 from agentforge.features.media import render
 from agentforge.paths import ensure_local_root
 
@@ -55,7 +55,7 @@ def _timeline(job):
     return scenes, frames, fps, receipt
 
 
-def _filter(modes, frames, fps, captions):
+def _filter(modes, frames, fps, captions, video="[0:v:0]"):
     """One crop branch with frame-resolved x; optional padded view selected by PTS."""
     width, height = short_export.WIDTH, short_export.HEIGHT
     pts = f"setpts=N/({fps}*TB)"
@@ -70,7 +70,7 @@ def _filter(modes, frames, fps, captions):
         ends.append(index)
     label = "framed" if captions else "out"
     if all(mode == "pad" for mode in modes):
-        graph = f"[0:v:0]{pts},{short_export._FILTER}[{label}]"
+        graph = f"{video}{pts},{short_export._FILTER}[{label}]"
     else:
         x = "(iw-ow)/2"
         for mode, end in reversed(list(zip(modes, ends, strict=True))):
@@ -79,10 +79,10 @@ def _filter(modes, frames, fps, captions):
         cropped = (f"scale={width}:{height}:force_original_aspect_ratio=increase:force_divisible_by=2,"
                    f"crop={width}:{height}:x='{x}':y=(ih-oh)/2,setsar=1")
         if not pad_windows:
-            graph = f"[0:v:0]{pts},{cropped}[{label}]"
+            graph = f"{video}{pts},{cropped}[{label}]"
         else:
             mask = "+".join(pad_windows)
-            graph = (f"[0:v:0]{pts},split[wide][full];[wide]{cropped}[crop];[full]{short_export._FILTER}[pad];"
+            graph = (f"{video}{pts},split[wide][full];[wide]{cropped}[crop];[full]{short_export._FILTER}[pad];"
                      f"[crop][pad]overlay=shortest=1:enable='{mask}'[{label}]")
     if captions:
         y = str((len(ends)-1)*CAPTION_HEIGHT)
@@ -156,10 +156,11 @@ def _caption_atlas(scenes, path):
     atlas.save(path)
 
 
-def _report(job, plan, digest, frames, captions, speed, fps):
+def _report(job, plan, digest, frames, captions, speed, fps, windows):
     return {"url": f"/api/film/drafts/{job['id']}/portrait-{plan}-{digest}",
             "video_sha": digest, "source_sha": job["video_sha"], "frames": frames,
             "width": short_export.WIDTH, "height": short_export.HEIGHT, "burn_captions": captions,
+            **({"source_windows": windows} if windows else {}),
             "speed_percent": speed, "seconds": round(frames / fps, 3)}
 
 
@@ -190,7 +191,7 @@ def _faster_audio(ffprobe, path, seconds, fps):
 
 def export(job, request):
     required = {"ack", "video_sha", "receipt_sha", "framing", "burn_captions"}
-    if not required <= request.keys() <= required | {"speed_percent"}:
+    if not required <= request.keys() <= required | {"speed_percent", "source_windows"}:
         raise ValueError("Yêu cầu xuất dọc không hợp lệ.")
     speed = request.get("speed_percent", 100)
     if type(speed) is not int or speed not in SPEEDS:
@@ -201,6 +202,7 @@ def export(job, request):
         raise ValueError("Bản dựng đã đổi. Mở lại video để xuất đúng phiên bản.")
     root = _directory(job)
     scenes, frames, fps, receipt = _timeline(job)
+    windows = draft_source_windows.validate(job, receipt, request.get("source_windows", []))
     modes, captions = request["framing"], request["burn_captions"]
     source_count = sum(frames)
     output_count = source_count if speed == 100 else (source_count * 4 + 2) // 5
@@ -218,13 +220,16 @@ def export(job, request):
         with source.open("rb") as stream:
             draft_pipeline.verify_video(job, stream)
         plan_key = [2, modes, captions] if speed == 100 else [3, modes, captions, speed]
+        paths = draft_source_windows.verified_paths(job, windows)
+        if windows:
+            plan_key = [4, modes, captions, speed, windows]
         plan = draft_pipeline._sha(json.dumps(plan_key).encode())[:24]
         root.mkdir(parents=True, exist_ok=True)
         for prior in root.glob(plan + "-*.mp4"):
             digest = _hex(prior.stem.split("-")[-1])
             with ensure_local_root(prior).open("rb") as stream:
                 _verify_output(stream, digest)
-            return _report(job, plan, digest, output_count, captions, speed, fps)
+            return _report(job, plan, digest, output_count, captions, speed, fps, windows)
         if sum(1 for _ in root.glob("*.mp4")) >= MAX_VARIANTS:
             raise ValueError("Bản dựng này đã có 12 bản dọc. Dọn tệp hậu kỳ cũ trên máy trước khi xuất thêm.")
         ffprobe = render.find_media_tool("ffprobe")
@@ -244,7 +249,6 @@ def export(job, request):
                 atlas = folder / "captions.png"
                 _caption_atlas(scenes, atlas)
                 caption_input = ["-framerate", str(fps), "-i", str(atlas)]
-            graph = _filter(modes, frames, fps, captions)
             output = "[out]"
             audio_input = []
             audio_map = "0:a:0?"
@@ -252,7 +256,7 @@ def export(job, request):
                 # Keep four out of every five source frames, with a centered drop.
                 # Count = round(4N/5) even for an incomplete final group. The
                 # filters drain through natural EOF instead of cutting a live overlay.
-                graph += f";[out]select='not(eq(mod(n,5),2))',setpts=N/({fps}*TB)[paced]"
+                pace = f";[out]select='not(eq(mod(n,5),2))',setpts=N/({fps}*TB)[paced]"
                 output = "[paced]"
                 if audio:
                     # Finish the audio filter in its own bounded process. FFmpeg
@@ -268,8 +272,18 @@ def export(job, request):
                         cwd=folder, timeout=60)
                     audio_input = ["-i", str(paced_audio)]
                     audio_map = f"{2 if captions else 1}:a:0"
+            inserts, prefix, video = [], "", "[0:v:0]"
+            if windows:
+                if audio and not job.get("audio_plan"):
+                    raise ValueError("Không đổi đoạn hình khi chưa xác định được nguồn tiếng.")
+                inserts, prefix, video = draft_source_windows.overlay(
+                    windows, paths, 1 + int(captions) + int(bool(audio_input)), ffprobe, before, frames, fps)
+            graph = prefix + _filter(modes, frames, fps, captions, video)
+            if speed == 125:
+                graph += pace
             render._run_process(
-                [ffmpeg, "-nostdin", "-n", "-v", "error", "-xerror", "-i", str(source), *caption_input, *audio_input,
+                [ffmpeg, "-nostdin", "-n", "-v", "error", "-xerror", "-i", str(source),
+                 *caption_input, *audio_input, *inserts,
                  "-filter_complex_threads", "1", "-filter_complex", graph,
                  "-map", output, "-map", audio_map, "-map_metadata", "-1", "-map_chapters", "-1",
                  "-c:v", "libx264", "-preset", "fast", "-threads", "2", "-crf", "19", "-pix_fmt", "yuv420p",
@@ -286,9 +300,11 @@ def export(job, request):
                                  "-map", "0:v:0", "-map", "0:a:0?", "-f", "null", "-"], cwd=folder, timeout=120)
             with source.open("rb") as stream:
                 draft_pipeline.verify_video(job, stream)
+            if paths != draft_source_windows.verified_paths(job, windows):
+                raise ValueError("Clip nguồn đã thay đổi khi xuất.")
             digest = short_export._sha(temporary)
             os.link(temporary, ensure_local_root(root / f"{plan}-{digest}.mp4"))
-        return _report(job, plan, digest, output_count, captions, speed, fps)
+        return _report(job, plan, digest, output_count, captions, speed, fps, windows)
     except (OSError, RuntimeError, subprocess.TimeoutExpired) as error:
         raise ValueError("Không xuất được MP4 dọc. Kiểm tra FFmpeg, dung lượng đĩa và bộ lọc phụ đề.") from error
     finally:
