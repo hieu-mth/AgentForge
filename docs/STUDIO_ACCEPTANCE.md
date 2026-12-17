@@ -184,14 +184,14 @@ khung hình và không thuộc cặp cảnh nối tiếp. Không cho đổi đo�
 dùng tiếng gốc của model video. Không cần gọi lại model để chọn đoạn.
 
 **Nếu video không nghe thấy tiếng:** xem cảnh báo ngay dưới trình phát.
-+Bản dọc kiểm tra đúng MP4 sẽ tải. Nếu có track nhưng chưa chắc có tiếng,
-+bấm **Kiểm tra tiếng bản dọc** (hoặc **Kiểm tra tín hiệu âm thanh** ở bản
-+dựng). Công cụ chạy FFmpeg cục bộ và chỉ phân biệt không có track, tín hiệu
-+không vượt −50 dBFS hoặc có tín hiệu trên ngưỡng. Kết quả _có tín hiệu_ không
-+chứng minh tiếng “soạt” đến đúng lúc hay thoại rõ. Không đổi tệp, không gọi AI.
-+Với bản đang chờ duyệt, dùng **Chỉnh âm thanh** để thêm WAV cục bộ rồi nghe
-+lại ở 1×. Có thể xuất video im lặng nếu đó là chủ ý.
-+
+Bản dọc kiểm tra đúng MP4 sẽ tải. Nếu có track nhưng chưa chắc có tiếng,
+bấm **Kiểm tra tiếng bản dọc** (hoặc **Kiểm tra tín hiệu âm thanh** ở bản
+dựng). Công cụ chạy FFmpeg cục bộ và chỉ phân biệt không có track, tín hiệu
+không vượt −50 dBFS hoặc có tín hiệu trên ngưỡng. Kết quả _có tín hiệu_ không
+chứng minh tiếng “soạt” đến đúng lúc hay thoại rõ. Không đổi tệp, không gọi AI.
+Với bản đang chờ duyệt, dùng **Chỉnh âm thanh** để thêm WAV cục bộ rồi nghe
+lại ở 1×. Có thể xuất video im lặng nếu đó là chủ ý.
+
 ### Pilot Bắp: tách lỗi ảnh nguồn khỏi nhịp chuyển động
 
 Dùng kịch bản 12 giây có các dòng đánh số như `Cảnh 1 (0–2 giây): …`,
