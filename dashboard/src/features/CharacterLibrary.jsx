@@ -1,5 +1,5 @@
 import './CharacterLibrary.css';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Alert, Button, Card, Col, Collapse, Empty, Form, Image, Input, Modal, Popconfirm, Row, Select, Space, Tag, Typography } from 'antd';
 import { useResource, ResourceStatus } from '../use_resource.jsx';
 
@@ -27,6 +27,7 @@ const ASSET_VIEWS = {
   location: [['primary','Góc chính của bối cảnh','Không gian, bố cục và điểm mốc'],
     ['full_body','Toàn cảnh','Vị trí các vật thể và hướng nhìn']],
 };
+const initializedValues = fields => Object.hasOwn(fields,'kind') ? fields : undefined;
 const MAX_FILE = 1024*1024;
 const MAX_SOURCE = 20*1024*1024;
 const readURL = file => new Promise((resolve,reject)=>{
@@ -67,7 +68,7 @@ function field([key,label,max]){
   </Form.Item>;
 }
 
-export function CharacterLibrary({mutate,onNavigate}) {
+export function CharacterLibrary({mutate,onNavigate,setPending}) {
   const registry=useResource('/api/characters');
   const [editing,setEditing]=useState(null);
   const [archived,setArchived]=useState(false);
@@ -130,9 +131,9 @@ export function CharacterLibrary({mutate,onNavigate}) {
       })}</Row>
     </Card>
     <Button onClick={()=>onNavigate('media-studio')}>Mở Studio video</Button>
-    {editing&&(editing.id?<ExistingEditor key={editing.id} character={editing} subjects={all} mutate={mutate}
+    {editing&&(editing.id?<ExistingEditor key={editing.id} character={editing} subjects={all} mutate={mutate} setPending={setPending}
       onClose={()=>setEditing(null)} onSaved={async()=>{setEditing(null);await registry.reload();}}/>:
-      <CharacterEditor character={editing} subjects={all} mutate={mutate} onClose={()=>setEditing(null)}
+      <CharacterEditor character={editing} subjects={all} mutate={mutate} setPending={setPending} onClose={()=>setEditing(null)}
         onSaved={async()=>{setEditing(null);await registry.reload();}}/>)}
   </Space>;
 }
@@ -143,15 +144,17 @@ function ExistingEditor(props){
     footer={null} onCancel={props.onClose}><ResourceStatus resource={resource} label="bộ ảnh nhận diện"/></Modal>;
   return <CharacterEditor {...props} resource={resource.data}/>;
 }
-function CharacterEditor({character,subjects,resource,mutate,onClose,onSaved}){
+function CharacterEditor({character,subjects,resource,mutate,setPending,onClose,onSaved}){
   const [form]=Form.useForm();
-  const kind=Form.useWatch('kind',form)||character.kind||'unspecified';
+  const initial={...Object.fromEntries(FIELDS.map(([key])=>[key,character[key]||''])),
+    kind:character.kind||'unspecified',relationships:character.relationships||[]};
+  const values=Form.useWatch(initializedValues,{form,preserve:true})??initial;
+  const kind=values.kind??initial.kind;
   const assetViews=[...(ASSET_VIEWS[kind]||ROLES.slice(0,2)),...ROLES.slice(2)];
   const relationOptions=subjects.filter(item=>item.id!==character.id)
     .map(item=>({value:item.id,label:item.name+(item.archived?' (lưu trữ)':'')}));
   const [files,setFiles]=useState({});
   const [removed,setRemoved]=useState([]);
-  const [formChanged,setFormChanged]=useState(false);
   const [discard,setDiscard]=useState(false);
   const [processing,setProcessing]=useState(false);
   const [saving,setSaving]=useState(false);
@@ -165,9 +168,15 @@ function CharacterEditor({character,subjects,resource,mutate,onClose,onSaved}){
   const has=role=>Boolean(files[role]||existing(role));
   const changed=Object.keys(files).length>0||removed.length>0;
   const busy=processing||saving||analyzing;
+  const relations=values.relationships??[];
+  const dirty=changed||kind!==initial.kind||FIELDS.some(([key])=>values[key]!==initial[key])||
+    relations.length!==initial.relationships.length||relations.some((row,index)=>
+      row?.target_id!==initial.relationships[index]?.target_id||row?.label!==initial.relationships[index]?.label);
+  useEffect(()=>{setPending(busy?'busy':dirty?'dirty':null);},[busy,dirty,setPending]);
+  useEffect(()=>()=>setPending(null),[setPending]);
   function requestClose(){
     if(busy)return;
-    if(formChanged||changed)setDiscard(true);
+    if(dirty)setDiscard(true);
     else onClose();
   }
   async function choose(role,file){
@@ -233,7 +242,7 @@ function CharacterEditor({character,subjects,resource,mutate,onClose,onSaved}){
           </Card></Col>;
         })}</Row>
   );
-  return <Modal open centered width={720} styles={{body:{maxHeight:'calc(100dvh - 160px)',overflowY:'auto',paddingInlineEnd:8}}} title={character.id?'Chỉnh sửa nhân vật':'Tạo nhân vật'} footer={discard?
+  return <Modal open centered width={720} className="character-editor-dialog" title={character.id?'Chỉnh sửa nhân vật':'Tạo nhân vật'} footer={discard?
       <Space direction="vertical" align="end">
         <Typography.Text role="alert">Bạn có thay đổi chưa lưu.</Typography.Text>
         <Space wrap>
@@ -242,10 +251,9 @@ function CharacterEditor({character,subjects,resource,mutate,onClose,onSaved}){
         </Space>
       </Space>:
       <Space><Button disabled={busy} onClick={requestClose}>Hủy</Button><Button type="primary" form="character-editor" htmlType="submit" loading={saving} disabled={processing||analyzing}>Lưu nhân vật</Button></Space>}
-    onCancel={requestClose} closable={!busy} maskClosable={false}>
-    <Form id="character-editor" scrollToFirstError form={form} layout="vertical" onFinish={save} onValuesChange={()=>{setFormChanged(true);setDiscard(false);}}
-      initialValues={{...Object.fromEntries(FIELDS.map(([key])=>[key,character[key]||''])),
-        kind:character.kind||'unspecified',relationships:character.relationships||[]}}>
+    onCancel={requestClose} closable={!busy} keyboard={!busy} mask={{closable:false}}>
+    <Form id="character-editor" scrollToFirstError form={form} layout="vertical" onFinish={save}
+      onValuesChange={()=>setDiscard(false)} initialValues={initial}>
       <Space direction="vertical" size="middle" style={{width:'100%'}}>
         <Row gutter={12}>
           <Col xs={24} sm={8}>{field(FIELDS[0])}</Col>
@@ -253,7 +261,7 @@ function CharacterEditor({character,subjects,resource,mutate,onClose,onSaved}){
             <Select aria-label="Loại hồ sơ" options={KIND_OPTIONS}/></Form.Item></Col>
           <Col xs={24} sm={8}>{field(FIELDS[1])}</Col>
         </Row>
-        <Collapse items={[{key:'relationships',label:'Quan hệ trong phim',children:
+        <Collapse items={[{key:'relationships',label:'Quan hệ trong phim',forceRender:true,children:
           <Form.List name="relationships">{(fields,{add,remove})=><Space direction="vertical" style={{width:'100%'}}>
             <Text type="secondary">Ví dụ: Mèo thường giấu điện thoại của người trong nhà. Tạo hồ sơ liên quan trước khi chọn.</Text>
             {fields.map(({key,name})=><Row key={key} gutter={[8,0]} align="bottom">
@@ -279,7 +287,7 @@ function CharacterEditor({character,subjects,resource,mutate,onClose,onSaved}){
           description={<Space direction="vertical">
             <Text>{suggestion.appearance}</Text>
             {suggestion.uncertainties&&<Text type="secondary">{suggestion.uncertainties}</Text>}
-            <Button onClick={()=>{form.setFieldValue('appearance',suggestion.appearance);setFormChanged(true);setDiscard(false);}}>Dùng mô tả này</Button>
+            <Button onClick={()=>{form.setFieldValue('appearance',suggestion.appearance);setDiscard(false);}}>Dùng mô tả này</Button>
           </Space>}/>}
 
         {FIELDS.slice(2,4).map(field)}

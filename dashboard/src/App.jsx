@@ -81,7 +81,7 @@ function Login({onLogin,error,busy}){
 }
 
 export default function App(){
-  const {modal}=AntApp.useApp();
+  const {modal,message}=AntApp.useApp();
   const [section,setSection]=useState(()=>parseSection(window.location.hash));
   const [session,setSession]=useState(null);
   const [status,setStatus]=useState('loading');
@@ -89,7 +89,9 @@ export default function App(){
   const [busy,setBusy]=useState(false);
   const [mobileNavOpen,setMobileNavOpen]=useState(false);
   const [draftDirty,setDraftDirty]=useState(false);
-  const discardOpen=useRef(false);
+  const [characterWork,setCharacterWork]=useState(null);
+  const pending=section==='characters'?characterWork:section==='orchestrator'&&draftDirty?'dirty':null;
+  const discardDialog=useRef(null);
   const {mode,toggle}=useThemeMode();
   const refresh=useCallback(async(afterLogin=false)=>{
     setStatus('loading');
@@ -104,27 +106,40 @@ export default function App(){
   useEffect(()=>{
     refresh();
     return onAuthExpired(()=>{
-      setDraftDirty(false);setError(null);setSession(null);setStatus('login');
+      discardDialog.current?.destroy();
+      discardDialog.current=null;
+      setDraftDirty(false);setCharacterWork(null);setError(null);setSession(null);setStatus('login');
     });
   },[refresh]);
+  useEffect(()=>{
+    if(!pending)return;
+    const protect=event=>{event.preventDefault();event.returnValue='';};
+    window.addEventListener('beforeunload',protect);
+    return ()=>window.removeEventListener('beforeunload',protect);
+  },[pending]);
   const confirmDiscard=useCallback(action=>{
-    if(!draftDirty){action();return;}
-    if(discardOpen.current)return;
-    discardOpen.current=true;
-    modal.confirm({
+    if(!pending){action();return;}
+    if(pending==='busy'){message.info('Hãy chờ thao tác trên hồ sơ hoàn tất.');return;}
+    if(discardDialog.current)return;
+    discardDialog.current=modal.confirm({
       title:'Bỏ thay đổi chưa lưu?',
-      content:'Bạn đang có bản nháp trong AI điều phối tác vụ.',
+      content:section==='characters'?'Các chỉnh sửa và ảnh mới nhập của hồ sơ này chưa được lưu.':
+        'Bạn đang có bản nháp trong AI điều phối tác vụ.',
       okText:'Bỏ thay đổi',cancelText:'Ở lại chỉnh sửa',
       okButtonProps:{danger:true},autoFocusButton:'cancel',
-      onOk:()=>{setDraftDirty(false);action();},
-      afterClose:()=>{discardOpen.current=false;},
+      onOk:()=>{
+        if(section==='characters')setCharacterWork(null);
+        else setDraftDirty(false);
+        action();
+      },
+      afterClose:()=>{discardDialog.current=null;},
     });
-  },[draftDirty,modal]);
+  },[message,modal,pending,section]);
   useEffect(()=>{
     const update=()=>{
       const next=parseSection(window.location.hash);
       if(next===section)return;
-      if(!draftDirty){setSection(next);return;}
+      if(!pending){setSection(next);return;}
       window.history.replaceState(null,'',hashFor(section));
       confirmDiscard(()=>{
         window.history.replaceState(null,'',hashFor(next));
@@ -133,7 +148,7 @@ export default function App(){
     };
     window.addEventListener('hashchange',update);
     return ()=>window.removeEventListener('hashchange',update);
-  },[section,draftDirty,confirmDiscard]);
+  },[section,pending,confirmDiscard]);
   const navigate=next=>{
     setMobileNavOpen(false);
     if(next===section)return;
@@ -170,7 +185,7 @@ export default function App(){
   let page;
   switch(section){
     case 'media-studio':page=<MediaStudio onNavigate={navigate} mutate={mutate}/>;break;
-    case 'characters':page=<CharacterLibrary mutate={mutate} onNavigate={navigate}/>;break;
+    case 'characters':page=<CharacterLibrary mutate={mutate} onNavigate={navigate} setPending={setCharacterWork}/>;break;
     case 'projects':page=<Projects/>;break;
     case 'models':page=<ModelHub mutate={mutate}/>;break;
     case 'orchestrator':page=<Orchestrator mutate={mutate} dirty={draftDirty} setDirty={setDraftDirty}/>;break;

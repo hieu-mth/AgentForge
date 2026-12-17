@@ -69,13 +69,6 @@ function PolicyEditor({snapshot,mutate,dirty,setDirty,accept}){
     trackChanges(next);
   }
 
-  useEffect(()=>{
-    if(!dirty)return;
-    const protect=event=>{event.preventDefault();event.returnValue='';};
-    window.addEventListener('beforeunload',protect);
-    return ()=>window.removeEventListener('beforeunload',protect);
-  },[dirty]);
-
   function save(values){
     // Ant removes hidden fields from onFinish. Preserve the selected tools
     // even when their execution permission was subsequently switched off.

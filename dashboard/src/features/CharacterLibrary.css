@@ -31,3 +31,18 @@
   .character-collection > .ant-card-head .ant-card-head-title { white-space:normal; overflow-wrap:anywhere; }
   .character-collection > .ant-card-head .ant-space { max-width:100%; row-gap:8px; }
 }
+
+.character-editor-dialog .ant-modal-container {
+  display:flex;
+  flex-direction:column;
+  max-height:calc(100dvh - 32px);
+}
+.character-editor-dialog .ant-modal-body {
+  overflow:auto;
+  min-height:0;
+  padding-inline-end:8px;
+  overflow-wrap:anywhere;
+}
+@media (max-width:480px) {
+  .character-editor-dialog .ant-modal-container { padding:16px; }
+}
