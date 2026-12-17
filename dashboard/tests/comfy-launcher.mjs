@@ -14,13 +14,16 @@ export async function testComfyLauncher(browser,origin){
     const initial={state:'STOPPED',configured:true,managed:false,can_manage:true,profile_id:stale,install_root:'D:/Portable-old'};
     let status=initial,reads=0,mode='error';
     const writes=[];
-    let respond;
+    let respond,releaseRetry;
     const firstRead=new Promise(resolve=>{respond=resolve;});
+    const heldRetry=new Promise(resolve=>{releaseRetry=resolve;});
     await page.route('**/api/**',async route=>{
       const {pathname}=new URL(route.request().url());
       if(pathname==='/api/session')return route.fulfill({json:{csrf:'fixture'}});
       if(pathname==='/api/model-hub'){
-        if(++reads===1)await firstRead;
+        const read=++reads;
+        if(read===1)await firstRead;
+        if(read===3)await heldRetry;
         return mode==='error'?route.fulfill({status:503,json:{error:'unavailable'}}):
           route.fulfill({json:{profiles:mode==='ready'?[alternate,valid,...ineligible]:ineligible}});
       }
@@ -41,8 +44,10 @@ export async function testComfyLauncher(browser,origin){
     const select=dialog.getByRole('combobox',{name:'Hồ sơ ComfyUI trong Model Hub'});
     const retry=dialog.getByRole('button',{name:'Tải lại hồ sơ',exact:true});
     const save=dialog.getByRole('button',{name:'Lưu',exact:true});
+    const enabledSave=save.and(page.locator(':enabled'));
+    const loading=dialog.getByText('Đang đọc hồ sơ ComfyUI…',{exact:true});
     await open();
-    await dialog.getByText('Đang đọc hồ sơ ComfyUI…',{exact:true}).waitFor();
+    await loading.waitFor();
     assert.ok(await save.isDisabled());
     await path.fill('F:/ComfyUI Portable');
     respond();
@@ -70,18 +75,23 @@ export async function testComfyLauncher(browser,origin){
     if(await options.filter({hasText:/comfy_ipv6|comfy_disabled|not_comfy/}).count())
       throw new Error('Launcher offered a profile the Portable backend cannot use');
     await options.filter({hasText:alternate.id}).click();
-    assert.ok(await save.isEnabled());
-    await retry.click();
-    await dialog.getByText('Đang đọc hồ sơ ComfyUI…',{exact:true}).waitFor({state:'hidden'});
-    assert.ok(await save.isEnabled(),'A valid explicit choice was lost during retry');
+    // The controlled Select and the separate modal footer update after Form.useWatch.
+    await enabledSave.waitFor();
+    try{
+      await retry.click();
+      await loading.waitFor();
+      assert.ok(await save.isDisabled(),'A selected profile was saveable during the read-only retry');
+      assert.equal(await path.inputValue(),'F:/ComfyUI Portable','Loading cleared the typed path');
+      assert.equal(writes.length,0,'Starting a retry wrote launcher configuration');
+    }finally{releaseRetry();}
+    await enabledSave.waitFor();
     assert.equal(await path.inputValue(),'F:/ComfyUI Portable');
     assert.equal(writes.length,0,'Retry or selecting a profile changed the launcher');
     await save.click();
     await dialog.waitFor({state:'hidden'});
     assert.deepEqual(writes,[{profile_id:alternate.id,install_root:'F:/ComfyUI Portable'}]);
     await open();
-    await save.waitFor();
-    await page.waitForFunction(()=>!document.querySelector('.comfy-launcher-dialog .ant-btn-primary')?.disabled);
+    await enabledSave.waitFor();
     assert.equal(await path.inputValue(),'F:/ComfyUI Portable','Valid saved launcher path was not restored');
     await dialog.getByRole('button',{name:'Hủy',exact:true}).click();
     await dialog.waitFor({state:'hidden'});
