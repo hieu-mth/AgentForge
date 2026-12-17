@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { chromium } from 'playwright-core';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { testCharacterDraft } from './character-draft.mjs';
 
 const port = 5197;
 const origin = 'http://127.0.0.1:' + port;
@@ -486,10 +487,11 @@ try {
   const ownerCode='fixture-orchestrator-owner';
   const policyDb=join(policyTemp,'hub.sqlite3');
   policyServer=spawn('python',['-u','-c',[
-    'import sys', 'from pathlib import Path', 'from functools import partial',
+    'import os, sys', 'from pathlib import Path', 'from functools import partial',
     'from agentforge.ai import model_hub', 'from agentforge.api.server import create_server',
     'from agentforge.features.film_studio import production, draft_pipeline',
     'model_hub.DB_PATH = Path(sys.argv[1])',
+    'os.environ["AGENTFORGE_CHARACTER_DB"] = str(Path(sys.argv[1]).with_name("characters.sqlite3"))',
     'draft_pipeline.DB = Path(sys.argv[1]).parent / "drafts.sqlite3"',
     'production.list_episodes = partial(production.list_episodes, film_root=Path(sys.argv[1]).parent / "films")',
     'server = create_server(0, owner_code=sys.argv[2])',
@@ -1940,6 +1942,7 @@ try {
   await characterPage.getByText('Hồ sơ phim · 2',{exact:true}).waitFor();
   await characterPage.close();
   console.log('Character Library multi-view import, explicit vision and atomic save UI: PASS');
+  await testCharacterDraft(browser,policyOrigin,ownerCode);
 
   const releasePage=await browser.newPage({viewport:{width:320,height:720}});
   const releaseId='a'.repeat(32), releaseSha='b'.repeat(64);
@@ -2045,6 +2048,7 @@ try {
   }
   if(policyTemp){
     await rm(join(policyTemp,'hub.sqlite3'),{force:true});
+    await rm(join(policyTemp,'characters.sqlite3'),{force:true});
     await rmdir(policyTemp);
   }
 }

@@ -72,7 +72,7 @@ export function StudioPortrait({draft,mutate,onRepair}){
         onChange={event=>{setCaptions(event.target.checked);setResult(null);setError('');}}>
         In phụ đề lên bản dọc
       </Checkbox>}
-      <Button loading={busy} onClick={create}>Tạo bản dọc để xem</Button>
+      <Button loading={busy} aria-label="Tạo bản dọc để xem" aria-busy={busy} onClick={create}>Tạo bản dọc để xem</Button>
     </Space>
     {error&&<Alert type="error" showIcon message={error}/>}
     {result&&<section aria-label="Bản dọc đã xuất">
