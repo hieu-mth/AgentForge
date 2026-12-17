@@ -498,7 +498,8 @@ try {
   const output=createInterface({input:policyServer.stdout});
   const [policyPort]=await once(output,'line',{signal:AbortSignal.timeout(10000)});
   const policyOrigin='http://127.0.0.1:'+policyPort;
-  const settings=await browser.newPage({viewport:{width:390,height:850}});
+  const ownerContext=await browser.newContext({viewport:{width:390,height:850}});
+  const settings=await ownerContext.newPage();
   const settingsErrors=[];
   settings.on('pageerror',error=>settingsErrors.push(error.message));
   const postOptions={headers:{Origin:policyOrigin},
@@ -1246,6 +1247,12 @@ try {
   const planToggle=settings.getByRole('switch',{name:'Lập kế hoạch',exact:true});
   await planToggle.click();
   await settings.getByText('Có thay đổi chưa lưu',{exact:true}).waitFor();
+  if(await settings.getByRole('button',{name:'Đặt lại mặc định'}).isEnabled())
+    throw new Error('Policy reset could discard an unsaved draft');
+  await planToggle.click();
+  await settings.getByText('Không có thay đổi',{exact:true}).waitFor();
+  if(await savePolicy.isEnabled())throw new Error('Reverted permission left a false dirty state');
+  await planToggle.click();
   if(!await motionModel.isEnabled())throw new Error('Combined policy draft must allow model assignment');
   await settings.setViewportSize({width:1280,height:850});
   const tabs=settings.locator('.af-section-tabs');
@@ -1438,9 +1445,33 @@ try {
   await toolsSelect.press('Escape');
   await toolsToggle.click();
   await toolsSelect.waitFor({state:'hidden'});
+  await settings.setViewportSize({width:320,height:568});
+  await settings.evaluate(()=>window.scrollTo(0,document.documentElement.scrollHeight));
+  await settings.waitForFunction(()=>{
+    const bar=document.querySelector('.orchestrator-header')?.getBoundingClientRect();
+    return bar&&bar.top>=document.querySelector('.app-header').getBoundingClientRect().bottom&&bar.bottom<=innerHeight;
+  });
+  await savePolicy.click();
+  const policyReview=settings.getByRole('dialog',{name:'Xem lại thay đổi'});
+  await policyReview.getByText('Model cho Lập kế hoạch',{exact:true}).waitFor();
+  if(await policyReview.locator('dl > div').count()!==5||
+    await policyReview.getByText('Bật',{exact:true}).count()!==2||
+    !await policyReview.getByText(/local_primary/).count()||!await policyReview.getByText('FFmpeg',{exact:true}).count()||
+    !await policyReview.getByText('64',{exact:true}).count()||!await policyReview.getByText('12',{exact:true}).count())
+    throw new Error('Review omitted a route, permission, call limit or hidden tool selection');
+  await policyReview.evaluate(dialog=>{
+    const body=dialog.querySelector('.ant-modal-body'), footer=dialog.querySelector('.ant-modal-footer').getBoundingClientRect();
+    if(body.scrollWidth>body.clientWidth+1||footer.right>innerWidth||footer.bottom>innerHeight)
+      throw new Error('Mobile policy review clipped the comparison or save action');
+  });
+  await policyReview.getByRole('button',{name:'Quay lại'}).click();
+  await policyReview.waitFor({state:'hidden'});
+  if(await cloudLimit.inputValue()!=='12'||(await (await settings.request.get(policyOrigin+'/api/model-hub')).json()).revision!==1)
+    throw new Error('Cancelling the review lost the draft or committed its changes');
   await savePolicy.click();
   await settings.getByRole('dialog').getByRole('button',{name:'Lưu cấu hình'}).click();
   await settings.getByText('Owner tùy chỉnh · Phiên bản 2',{exact:true}).waitFor();
+  await settings.setViewportSize({width:390,height:850});
   await settings.reload();
   await settings.getByText('Owner tùy chỉnh · Phiên bản 2',{exact:true}).waitFor();
   if((await planToggle.getAttribute('aria-checked'))!=='true')
@@ -1470,11 +1501,29 @@ try {
     data:{ack:'DELETE_MODEL_PROFILE',expected_revision:2,profile_id:'local_primary'},
   });
   if(assignedDelete.status()!==400)throw new Error('API deleted assigned AI model');
+  // A real second Owner tab keeps revision 2 while the first one resets the policy.
+  const olderTab=await ownerContext.newPage();
+  await olderTab.setViewportSize({width:320,height:568});
+  await olderTab.goto(policyOrigin+'/dashboard/#/orchestrator');
+  await olderTab.getByText('Owner tùy chỉnh · Phiên bản 2',{exact:true}).waitFor();
+  await olderTab.getByRole('spinbutton').fill('18');
   await settings.getByRole('button',{name:'Đặt lại mặc định'}).click();
   await settings.getByRole('dialog').getByRole('button',{name:'Đặt lại',exact:true}).click();
   await settings.getByText('Mặc định · Phiên bản 3',{exact:true}).waitFor();
   if((await planToggle.getAttribute('aria-checked'))==='true'||(await cloudToggle.getAttribute('aria-checked'))==='true')
     throw new Error('Reset did not restore defaults');
+  await olderTab.locator('.orchestrator-header').getByRole('button',{name:'Lưu cấu hình'}).click();
+  const staleReview=olderTab.getByRole('dialog',{name:'Xem lại thay đổi'});
+  await staleReview.getByRole('button',{name:'Lưu cấu hình'}).click();
+  await staleReview.getByText('Cấu hình đã thay đổi ở phiên khác.',{exact:true}).waitFor();
+  if(await olderTab.getByRole('spinbutton').inputValue()!=='18'||await staleReview.getByRole('button',{name:'Lưu cấu hình'}).count())
+    throw new Error('Stale policy was discarded or offered a blind retry');
+  await staleReview.getByRole('button',{name:'Bỏ nháp và tải lại'}).click();
+  await olderTab.getByText('Mặc định · Phiên bản 3',{exact:true}).waitFor();
+  if(await olderTab.getByRole('spinbutton').inputValue()!=='64')
+    throw new Error('Explicit stale-draft discard did not load the current policy');
+  await olderTab.close();
+  console.log('Mobile policy review and multi-tab conflict recovery: PASS');
   for(const width of [390,900,1440]){
     await settings.setViewportSize({width,height:850});
     await settings.waitForFunction(()=>document.documentElement.scrollWidth<=window.innerWidth+2);

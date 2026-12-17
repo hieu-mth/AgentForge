@@ -363,11 +363,8 @@ code{font-family:ui-monospace,"Cascadia Code",Consolas,monospace;font-size:.88em
 @media(width < 680px){
   .studio-page .env-panel .ant-card-head-wrapper{flex-wrap:wrap;row-gap:8px}
 }
-.model-history{display:flex;justify-content:flex-end}
 .env-status.tone-neutral{color:var(--muted);background:var(--env-raised)}
 .orchestrator-page > .ant-form{display:grid;gap:18px;min-width:0}
-.orchestrator-edit-status{display:block;margin-top:8px}
-.orchestrator-header .orchestrator-cancel-idle{visibility:hidden}
 .orchestrator-meta{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px}
 .orchestrator-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 20px}
 .orchestrator-fields .ant-form-item{margin-bottom:0}
