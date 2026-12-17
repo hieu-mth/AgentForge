@@ -4,6 +4,9 @@ from agentforge.features.film_studio import publishing
 
 
 def handle(server, path, request, session=None):
+    if path == "/api/publishing/local-portraits":
+        from agentforge.features.film_studio import local_portrait_editions
+        return local_portrait_editions.save(request, session)
     if path == "/api/publishing/prepare-draft":
         if set(request) != {"ack", "draft_id", "episode_sha", "render_sha", "metadata"} or request["ack"] != "PREPARE_DRAFT_RELEASE":
             raise PermissionError("Explicit approved Studio release preparation required")

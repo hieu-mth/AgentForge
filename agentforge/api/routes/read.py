@@ -37,9 +37,15 @@ def dispatch(self, route):
             return self._reply(200, draft_pipeline.verified_receipt(job), mime="application/json",
                                headers=(("Content-Disposition", 'attachment; filename="draft.receipt.json"'),))
         if parts[5].startswith("portrait-"):
-            from agentforge.features.film_studio import draft_portrait
-            path, verify = draft_portrait.download(job, parts[5].removeprefix("portrait-"))
-            return _serve(self, path, draft_pipeline.MAX_VIDEO, "clip-doc.mp4", verify)
+            from agentforge.features.film_studio import draft_portrait, local_portrait_editions
+            asset = parts[5].removeprefix("portrait-")
+            path, verify = draft_portrait.download(job, asset)
+
+            def verify_portrait(stream):
+                verify(stream)
+                local_portrait_editions.remember_preview(self._session(), job, path, asset)
+
+            return _serve(self, path, draft_pipeline.MAX_VIDEO, "clip-doc.mp4", verify_portrait)
         subtitle_sha = job.get("subtitle_sha")
         if subtitle_sha and parts[5] in {"captions", "caption-preview-" + subtitle_sha}:
             from agentforge.features.film_studio import draft_timeline
@@ -88,6 +94,21 @@ def dispatch(self, route):
     if route == "/api/publishing":
         from agentforge.features.film_studio.publishing import summary
         return self._reply(200, summary())
+    if route == "/api/publishing/local-portraits" or route.startswith("/api/publishing/local-portraits/"):
+        from agentforge.api.routes.film_preview import _serve
+        from agentforge.features.film_studio import draft_pipeline, local_portrait_editions
+        parts = route.split("/")
+        if len(parts) == 4:
+            return self._reply(200, {"editions": local_portrait_editions.list_local()})
+        if len(parts) == 5:
+            return self._reply(200, local_portrait_editions.inspect(parts[4]))
+        if len(parts) == 6 and parts[5] in {"preview", "source"}:
+            try:
+                path, verify, filename = local_portrait_editions.media(parts[4], parts[5] == "source")
+            except (OSError, KeyError, ValueError, PermissionError):
+                return self._blocked(404, "film_preview_unavailable")
+            return _serve(self, path, draft_pipeline.MAX_VIDEO, filename, verify)
+        raise ValueError("Unknown local portrait path")
     if route.startswith("/api/publishing/draft/"):
         from agentforge.features.film_studio import publishing
         parts = route.split("/")

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, App as AntApp, Button, Card, Checkbox, Descriptions, Form,
   Input, Select, Space, Table, Tag, Typography } from 'antd';
 import {NumberField} from '../components/NumberField.jsx';
+import {PublishingLocalPortraits} from './PublishingLocalPortraits.jsx';
 import {StudioPreview} from './StudioPreview.jsx';
 import { api } from '../api.js';
 import {useReadSequence} from '../use_resource.jsx';
@@ -204,6 +205,7 @@ export function Publishing({mutate,data}) {
               loading={inspection?.id===r.release_id&&!inspection.error}>Inspect SHA</Button>},
         ]}/>}
     </Card>
+    <PublishingLocalPortraits/>
     <Card title="Chuẩn bị hồ sơ upload từ phim đã qua FFmpeg QA">
       <Form form={prepareForm} layout="vertical" onFinish={prepare}
         initialValues={{rights_attested:false,owner_watched:false,

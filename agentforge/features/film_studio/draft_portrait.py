@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 from threading import Lock
 
 from agentforge import ops_control
-from agentforge.features.film_studio import draft_pipeline, draft_source_windows, draft_timeline, short_export
+from agentforge.features.film_studio import draft_pipeline, draft_source_windows, draft_timeline, local_portrait_editions, short_export
 from agentforge.features.media import render
 from agentforge.paths import ensure_local_root
 
@@ -156,6 +156,14 @@ def _caption_atlas(scenes, path):
     atlas.save(path)
 
 
+def _plan_id(modes, captions, speed, windows):
+    # Preserve established cache keys, including the source-window field order.
+    ordered = [{key: item[key] for key in ("index", "shot_id", "motion_sha", "start_frame")} for item in windows]
+    key = [4, modes, captions, speed, ordered] if ordered else (
+        [2, modes, captions] if speed == 100 else [3, modes, captions, speed])
+    return draft_pipeline._sha(json.dumps(key).encode())[:24]
+
+
 def _report(job, plan, digest, frames, captions, speed, fps, windows, audio):
     return {"url": f"/api/film/drafts/{job['id']}/portrait-{plan}-{digest}",
             "video_sha": digest, "source_sha": job["video_sha"], "frames": frames, "audio_track_present": audio,
@@ -219,11 +227,8 @@ def export(job, request):
         source = draft_pipeline.video_path(job)
         with source.open("rb") as stream:
             draft_pipeline.verify_video(job, stream)
-        plan_key = [2, modes, captions] if speed == 100 else [3, modes, captions, speed]
         paths = draft_source_windows.verified_paths(job, windows)
-        if windows:
-            plan_key = [4, modes, captions, speed, windows]
-        plan = draft_pipeline._sha(json.dumps(plan_key).encode())[:24]
+        plan = _plan_id(modes, captions, speed, windows)
         root.mkdir(parents=True, exist_ok=True)
         for prior in root.glob(plan + "-*.mp4"):
             digest = _hex(prior.stem.split("-")[-1])
@@ -235,7 +240,9 @@ def export(job, request):
                 audio = draft_sound_check.has_track(prior)
             except (ValueError, OSError, KeyError, RuntimeError, subprocess.TimeoutExpired):
                 audio = None  # MP4 is still verified; do not infer silence.
-            return _report(job, plan, digest, output_count, captions, speed, fps, windows, audio)
+            report = _report(job, plan, digest, output_count, captions, speed, fps, windows, audio)
+            token = local_portrait_editions.export_token(prior, job, prior.stem)
+            return {**report, **({"portrait_receipt_sha": token} if token else {})}
         if sum(1 for _ in root.glob("*.mp4")) >= MAX_VARIANTS:
             raise ValueError("Bản dựng này đã có 12 bản dọc. Dọn tệp hậu kỳ cũ trên máy trước khi xuất thêm.")
         ffprobe = render.find_media_tool("ffprobe")
@@ -309,8 +316,16 @@ def export(job, request):
             if paths != draft_source_windows.verified_paths(job, windows):
                 raise ValueError("Clip nguồn đã thay đổi khi xuất.")
             digest = short_export._sha(temporary)
-            os.link(temporary, ensure_local_root(root / f"{plan}-{digest}.mp4"))
-        return _report(job, plan, digest, output_count, captions, speed, fps, windows, output_audio)
+            target = ensure_local_root(root / f"{plan}-{digest}.mp4")
+            os.link(temporary, target)
+            report = _report(job, plan, digest, output_count, captions, speed, fps, windows, output_audio)
+            try:
+                report["portrait_receipt_sha"] = local_portrait_editions.capture_export(
+                    target, job, report, modes, fps, after["duration"])
+            except (KeyError, OSError, TypeError, ValueError):
+                # A finished MP4 is usable even if its optional edition record cannot be saved.
+                pass
+        return report
     except (OSError, RuntimeError, subprocess.TimeoutExpired) as error:
         raise ValueError("Không xuất được MP4 dọc. Kiểm tra FFmpeg, dung lượng đĩa và bộ lọc phụ đề.") from error
     finally:
