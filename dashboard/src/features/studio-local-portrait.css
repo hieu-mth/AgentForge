@@ -1,0 +1,5 @@
+.studio-local-portrait { margin-block:12px; padding:10px 12px; border:1px solid var(--line); border-radius:8px; }
+.studio-local-portrait > summary { cursor:pointer; color:var(--primary); overflow-wrap:anywhere; }
+.studio-local-portrait-fields { display:grid; gap:10px; padding-top:12px; min-width:0; }
+.studio-local-portrait-fields p { margin:0; }
+.studio-local-portrait-fields .ant-btn { max-width:100%; min-height:32px; height:auto; white-space:normal; }

@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { chromium } from 'playwright-core';
 import { setTimeout as sleep } from 'node:timers/promises';
+import {checkLocalPortraitEdition} from './local-portrait-edition.mjs';
 import { testCharacterDraft } from './character-draft.mjs';
 import { testComfyLauncher } from './comfy-launcher.mjs';
 
@@ -2041,6 +2042,7 @@ try {
     throw new Error('Release portrait mode must be a local preview without mutations or replacing the source');
   await releasePage.close();
   console.log('SHA-bound release preview and local-only portrait crop: PASS');
+  await checkLocalPortraitEdition(browser,origin,landscapeFixture);
 } finally {
   if (browser) await browser.close();
   vite.kill();

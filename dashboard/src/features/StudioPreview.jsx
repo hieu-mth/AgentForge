@@ -5,7 +5,7 @@ import {DownloadOutlined} from '@ant-design/icons';
 
 const previewRates=[0.5,0.75,1,1.25,1.5,1.75,2];
 
-export function StudioPreview({url,filename,label,reviewActions,initiallyOpen=false,portraitPreview=false,captionsUrl,pacingPreview=false}){
+export function StudioPreview({url,filename,label,reviewActions,initiallyOpen=false,portraitPreview=false,captionsUrl,pacingPreview=false,onPlayable}){
   const [preview,setPreview]=useState(initiallyOpen?'open':'idle');
   const [playable,setPlayable]=useState(false);
   const [captionError,setCaptionError]=useState(false);
@@ -52,10 +52,10 @@ export function StudioPreview({url,filename,label,reviewActions,initiallyOpen=fa
     </div>}
     {preview==='open'&&<video ref={videoRef} className={'studio-preview'+(portrait?' studio-preview-portrait':'')}
       style={portrait?{objectPosition:position+' center'}:undefined} controls playsInline preload={reviewActions?"auto":"metadata"}
-      aria-label={label} src={url} onLoadedData={()=>setPlayable(true)}
+      aria-label={label} src={url} onLoadedData={()=>{setPlayable(true);onPlayable?.(true);}}
       onLoadedMetadata={pacingPreview?event=>{event.currentTarget.playbackRate=rate;}:undefined}
       onRateChange={pacingPreview?event=>setRate(event.currentTarget.playbackRate):undefined}
-      onError={()=>{setPlayable(false);setPreview('error');}}>
+      onError={()=>{setPlayable(false);onPlayable?.(false);setPreview('error');}}>
       {captionsUrl&&<track kind="subtitles" srcLang="vi" label="Phụ đề bản dựng" src={captionsUrl}
         default onError={()=>setCaptionError(true)}/>}
     </video>}

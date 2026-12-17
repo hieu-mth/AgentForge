@@ -192,6 +192,15 @@ chứng minh tiếng “soạt” đến đúng lúc hay thoại rõ. Không đ�
 Với bản đang chờ duyệt, dùng **Chỉnh âm thanh** để thêm WAV cục bộ rồi nghe
 lại ở 1×. Có thể xuất video im lặng nếu đó là chủ ý.
 
+**Lưu đúng phiên bản dọc để dùng sau:** với bản dựng gốc đã duyệt, xem clip 9:16,
+mở **Lưu hồ sơ bản dọc trên máy** và xác nhận đã xem đúng MP4 và có quyền
+dùng hình/tiếng. Clip và bản dựng gốc vẫn tách riêng. Trong **Kênh xuất
+bản → Hồ sơ bản dọc trên máy**, mở lại đúng file sẽ tải hoặc xem bản dựng gốc.
+Hồ sơ này không phải lần đăng hay hồ sơ upload YouTube; không có phụ đề SRT
+gốc đính kèm vào bản dọc. Clip đã xuất trước khi có biên nhận dọc vẫn tải được,
+nhưng không tự nhận hồ sơ. Nếu byte MP4 hoặc biên nhận đã đổi, mở lại bản
+dựng và xuất đúng phiên bản trước khi lưu.
+
 ### Pilot Bắp: tách lỗi ảnh nguồn khỏi nhịp chuyển động
 
 Dùng kịch bản 12 giây có các dòng đánh số như `Cảnh 1 (0–2 giây): …`,

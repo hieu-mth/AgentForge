@@ -2,6 +2,7 @@ import {useRef,useState} from 'react';
 import {Alert,Button,Checkbox,Space} from 'antd';
 import {StudioSourceWindow} from './StudioSourceWindow.jsx';
 import {StudioAudioCheck} from './StudioAudioCheck.jsx';
+import {StudioLocalPortrait} from './StudioLocalPortrait.jsx';
 import {StudioPreview} from './StudioPreview.jsx';
 
 const choices=[
@@ -10,6 +11,19 @@ const choices=[
   {value:'crop-center',label:'Cắt dọc · Giữa'},
   {value:'crop-right',label:'Cắt dọc · Phải'},
 ];
+
+function PortraitResult({draft,result,windows,mutate,onRepair}){
+  const [playable,setPlayable]=useState(false);
+  return <section aria-label="Bản dọc đã xuất" className="notice-flow">
+    <p className="env-muted">MP4 1080 × 1920 · {result.burn_captions?'Có phụ đề trên hình':'Không in phụ đề'} · {result.speed_percent===125?'1,25× · ':''}Chưa đăng</p>
+    {windows.length>0&&<p>Đã đổi đoạn cảnh {windows.map(w=>w.index+1).join(', ')}. Kiểm tra lại điểm cắt và tiếng trước khi dùng.</p>}
+    <StudioPreview url={result.url} filename="clip-doc.mp4"
+      label="Xem bản dọc đã xuất" initiallyOpen onPlayable={setPlayable}/>
+    <StudioAudioCheck draft={draft} mutate={mutate} derivative={result}
+      trackPresent={result.audio_track_present} onRepair={onRepair}/>
+    <StudioLocalPortrait draft={draft} result={result} playable={playable} mutate={mutate}/>
+  </section>;
+}
 
 export function StudioPortrait({draft,mutate,onRepair}){
   const scenes=draft.board?.scenes??[];
@@ -75,13 +89,7 @@ export function StudioPortrait({draft,mutate,onRepair}){
       <Button loading={busy} aria-label="Tạo bản dọc để xem" aria-busy={busy} onClick={create}>Tạo bản dọc để xem</Button>
     </Space>
     {error&&<Alert type="error" showIcon message={error}/>}
-    {result&&<section aria-label="Bản dọc đã xuất">
-      <p className="env-muted">MP4 1080 × 1920 · {result.burn_captions?'Có phụ đề trên hình':'Không in phụ đề'} · {result.speed_percent===125?'1,25× · ':''}Chưa đăng</p>
-      {windows.length>0&&<p>Đã đổi đoạn cảnh {windows.map(w=>w.index+1).join(', ')}. Kiểm tra lại điểm cắt và tiếng trước khi dùng.</p>}
-      <StudioPreview key={result.video_sha} url={result.url} filename="clip-doc.mp4"
-        label="Xem bản dọc đã xuất" initiallyOpen/>
-      <StudioAudioCheck key={'audio:'+result.video_sha} draft={draft} mutate={mutate} derivative={result}
-        trackPresent={result.audio_track_present} onRepair={onRepair}/>
-    </section>}
+    {result&&<PortraitResult key={result.video_sha} draft={draft} result={result}
+      windows={windows} mutate={mutate} onRepair={onRepair}/>}
   </details>;
 }
