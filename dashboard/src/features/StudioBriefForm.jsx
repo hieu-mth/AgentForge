@@ -22,7 +22,7 @@ function savedBrief(){
   }
 }
 
-export function StudioBriefForm({hub,pending,waiting,onCharacters,onSubmit,scriptRef}){
+export function StudioBriefForm({hub,blocked,submitting,waiting,onCharacters,onSubmit,scriptRef}){
   const [form]=Form.useForm();
   const [initialBrief]=useState(savedBrief);
   const [saveFailed,setSaveFailed]=useState(false);
@@ -166,7 +166,8 @@ export function StudioBriefForm({hub,pending,waiting,onCharacters,onSubmit,scrip
       {moving&&ready===false&&<p className="env-muted">Bạn vẫn có thể lập storyboard. Kiểm tra model và quyền sản xuất trước khi duyệt.</p>}
       <Space wrap style={{marginTop:12}}>
         <Button className="draft-submit" type="primary" htmlType="submit"
-          loading={pending} disabled={waiting>0||!Number.isInteger(limit)||characterCount>limit||(manual&&!targetBounds)}>Tạo storyboard</Button>
+          aria-label="Tạo storyboard" aria-busy={submitting} loading={submitting}
+          disabled={blocked||waiting>0||!Number.isInteger(limit)||characterCount>limit||(manual&&!targetBounds)}>Tạo storyboard</Button>
         <span className="env-muted">AI lập kế hoạch; chỉ sinh media sau khi bạn duyệt storyboard.</span>
       </Space>
     </Form>

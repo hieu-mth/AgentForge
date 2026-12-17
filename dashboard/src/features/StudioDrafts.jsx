@@ -97,9 +97,11 @@ export function StudioDrafts({mutate,onCharacters}) {
   const request=useRef(null);
   const filmsRef=useRef(null);
   const scriptRef=useRef(null);
-  const [pending,setPending]=useState(false);
+  const [pendingPath,setPendingPath]=useState(null);
+  const pending=pendingPath!==null;
+  const creating=pendingPath==='/start';
+  const starting=creating||Boolean(pendingPath?.endsWith('/resume'));
   const [scenePreview,setScenePreview]=useState(null);
-  const [starting,setStarting]=useState(false);
   const [error,setError]=useState(null);
   const [editor,setEditor]=useState(null);
   const [stillUpload,setStillUpload]=useState(null);
@@ -163,8 +165,7 @@ export function StudioDrafts({mutate,onCharacters}) {
   async function run(path,body,done) {
     if(busy.current)return;
     busy.current=true;
-    setPending(true);
-    setStarting(path==='/start'||path.endsWith('/resume'));
+    setPendingPath(path);
     setError(null);
     try {
       const result=await mutate(API+path,body,{inlineError:true});
@@ -191,8 +192,7 @@ export function StudioDrafts({mutate,onCharacters}) {
           ((path.includes('/storyboard-')||/\/images-(?:approve|replace)$/.test(path))&&[400,409].includes(failure.status)))await reload();
     } finally {
       busy.current=false;
-      setPending(false);
-      setStarting(false);
+      setPendingPath(null);
     }
   }
 
@@ -249,6 +249,7 @@ export function StudioDrafts({mutate,onCharacters}) {
   }
 
   function submit(values,onAccepted) {
+    if(busy.current)return;
     const motion=values.mode==='motion';
     const payload={idea:values.idea,mode:values.mode,duration_mode:values.durationMode,
       seconds:values.durationMode==='manual'?values.targetSeconds:null,scene_count:null,
@@ -304,7 +305,8 @@ export function StudioDrafts({mutate,onCharacters}) {
         onWrite={()=>scriptRef.current?.focus()}
         onFailure={job=>{setSelectedId(job.id);filmsRef.current?.scrollIntoView({block:'nearest'});}}
         onStoryboard={openStoryboard} onVideo={job=>setPreviewId(job.id)}/>
-      <StudioBriefForm hub={hub} pending={pending} waiting={waiting} onCharacters={onCharacters} onSubmit={submit} scriptRef={scriptRef}/>
+      <StudioBriefForm hub={hub} blocked={pending} submitting={creating} waiting={waiting}
+        onCharacters={onCharacters} onSubmit={submit} scriptRef={scriptRef}/>
     </div>
     <Card ref={filmsRef} className="env-panel studio-drafts-list notice-flow-card" title="Video của bạn"
       extra={!listError&&<Button icon={<ReloadOutlined/>} onClick={()=>{reload();refreshCapacity();}}
@@ -334,7 +336,8 @@ export function StudioDrafts({mutate,onCharacters}) {
           {['QUEUED','WAITING_RESOURCES','WAITING_CLOUD_RESOURCES','INTERRUPTED','NEEDS_RECONCILIATION','FAILED'].includes(job.status)&&
             <AppTooltip title="Tiếp tục từ checkpoint"><Button size="small" type="text" className="draft-icon-action"
               disabled={pending||running} icon={<CaretRightFilled/>}
-              aria-label="Tiếp tục từ checkpoint"
+              loading={pendingPath==='/'+job.id+'/resume'}
+              aria-busy={pendingPath==='/'+job.id+'/resume'} aria-label="Tiếp tục từ checkpoint"
               onKeyDown={event=>event.stopPropagation()}
               onClick={event=>{
                 event.stopPropagation();
