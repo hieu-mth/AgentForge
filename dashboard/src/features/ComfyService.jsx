@@ -2,6 +2,7 @@ import {useEffect,useState} from 'react';
 import {Alert,Button,Card,Form,Input,Modal,Select,Space,Spin,Tag} from 'antd';
 import {useResource} from '../use_resource.jsx';
 import {requestError} from '../api.js';
+import './comfy-launcher.css';
 
 const statusPath='/api/ops/comfyui';
 const states={
@@ -19,7 +20,6 @@ export function ComfyService({mutate}){
   const [dialog,setDialog]=useState(false);
   const [pending,setPending]=useState(null);
   const [failure,setFailure]=useState(null);
-  const [form]=Form.useForm();
   const transitioning=['STARTING','STOPPING'].includes(data?.state);
   const managed=data?.managed;
   useEffect(()=>{
@@ -79,26 +79,54 @@ export function ComfyService({mutate}){
         }}>Cấu hình launcher</Button>
       </Space>}
     </Space>
-    <Modal className="notice-flow-dialog" title="Cấu hình ComfyUI Portable" open={dialog}
-      onCancel={()=>{if(!pending){setDialog(false);setFailure(null);}}}
-      onOk={()=>form.submit()} confirmLoading={pending==='config'} okText="Lưu" cancelText="Hủy">
-      {dialog&&<LauncherSettings form={form} initialValues={{profile_id:data?.profile_id,install_root:data?.install_root}} submit={body=>submit('config',body)}/>}
-      {dialog&&failure&&<Alert type="error" showIcon message={failure}/>}
-    </Modal>
+    {dialog&&<LauncherSettings initialValues={{profile_id:data?.profile_id,install_root:data?.install_root}}
+      pending={pending==='config'} failure={failure} submit={body=>submit('config',body)}
+      onClose={()=>{setDialog(false);setFailure(null);}}/>}
   </Card>;
 }
 
-function LauncherSettings({form,initialValues,submit}){
+function launcherProfile(profile){
+  if(!profile.enabled||profile.provider!=='comfyui')return false;
+  // The Portable launcher binds IPv4. Other ComfyUI profiles remain usable in Model AI.
+  try{return ['127.0.0.1','localhost'].includes(new URL(profile.base_url).hostname);}
+  catch{return false;}
+}
+
+function LauncherSettings({initialValues,pending,failure,submit,onClose}){
+  const [form]=Form.useForm();
   const hub=useResource('/api/model-hub');
-  const profiles=(hub.data?.profiles||[]).filter(profile=>profile.enabled&&profile.provider==='comfyui');
-  return <Form className="notice-flow" form={form} layout="vertical" initialValues={initialValues} preserve={false} onFinish={submit}>
-    {hub.error&&<Alert type="error" showIcon message={requestError(hub.error)}/>}
-    <Form.Item name="profile_id" label="Hồ sơ ComfyUI trong Model Hub" rules={[{required:true}]}>
-      <Select loading={hub.loading} options={profiles.map(p=>({value:p.id,label:p.id+' · '+p.base_url}))}/>
-    </Form.Item>
-    <Form.Item name="install_root" label="Thư mục ComfyUI Windows Portable"
-      rules={[{required:true}]} extra="AgentForge xác minh Python Portable và khởi chạy với --cache-none.">
-      <Input maxLength={500}/>
-    </Form.Item>
-  </Form>;
+  const selected=Form.useWatch('profile_id',form)??initialValues.profile_id;
+  const profiles=(hub.data?.profiles||[]).filter(launcherProfile);
+  const checked=Boolean(hub.data&&!hub.loading&&!hub.error);
+  const valid=id=>checked&&profiles.some(profile=>profile.id===id);
+  const stale=checked&&Boolean(selected)&&!valid(selected);
+  const options=profiles.map(profile=>({value:profile.id,label:profile.id+' · '+profile.base_url}));
+  if(selected&&!options.some(option=>option.value===selected))
+    options.unshift({value:selected,label:selected+(stale?' · Không còn khả dụng':''),disabled:true});
+  return <Modal open centered className="notice-flow-dialog comfy-launcher-dialog" title="Cấu hình ComfyUI Portable"
+    onCancel={onClose} closable={!pending} keyboard={!pending} mask={{closable:false}}
+    onOk={()=>form.submit()} confirmLoading={pending} okButtonProps={{disabled:!valid(selected)||pending}}
+    okText="Lưu" cancelText="Hủy" cancelButtonProps={{disabled:pending}}>
+    <Form className="notice-flow" form={form} layout="vertical" initialValues={initialValues}
+      disabled={pending} onFinish={values=>{if(!pending&&valid(values.profile_id))submit(values);}}>
+      {hub.loading&&<div role="status"><Spin size="small"/> Đang đọc hồ sơ ComfyUI…</div>}
+      {hub.error&&<Alert type="error" showIcon message="Không đọc được hồ sơ ComfyUI"
+        description={requestError(hub.error)}/>}
+      {stale&&<Alert type="warning" showIcon message="Hồ sơ ComfyUI đã lưu không còn khả dụng"
+        description={profiles.length?'Chọn một hồ sơ đang bật bên dưới. AgentForge không tự đổi hồ sơ.':
+          'Mở Cài đặt → Model AI để đăng ký hoặc bật ComfyUI tại localhost hay 127.0.0.1.'}/>}
+      {checked&&!stale&&!profiles.length&&<Alert type="info" showIcon message="Chưa có hồ sơ dùng được cho launcher"
+        description="Mở Cài đặt → Model AI để đăng ký hoặc bật ComfyUI tại localhost hay 127.0.0.1."/>}
+      <Form.Item name="profile_id" label="Hồ sơ ComfyUI trong Model Hub" rules={[{required:true}]}>
+        <Select virtual={false} options={options} disabled={!checked||!profiles.length||pending} loading={hub.loading}
+          placeholder="Chọn hồ sơ ComfyUI đang bật"/>
+      </Form.Item>
+      <Form.Item name="install_root" label="Thư mục ComfyUI Windows Portable"
+        rules={[{required:true,whitespace:true}]} extra="AgentForge xác minh Python Portable và khởi chạy với --cache-none.">
+        <Input maxLength={500}/>
+      </Form.Item>
+      <Button onClick={hub.reload} loading={hub.loading} disabled={pending}>Tải lại hồ sơ</Button>
+      {failure&&<Alert type="error" showIcon message={failure}/>}
+    </Form>
+  </Modal>;
 }
