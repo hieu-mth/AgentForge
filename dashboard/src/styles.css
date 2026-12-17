@@ -608,6 +608,8 @@ code{font-family:ui-monospace,"Cascadia Code",Consolas,monospace;font-size:.88em
   }
 }
 
+.studio-sound-check {margin-block:12px;display:grid;gap:10px}
+.studio-sound-check p {margin:0}
 .studio-portrait-editor {margin:14px 0;padding:12px;border:1px solid var(--line);border-radius:8px}
 .studio-portrait-editor summary {cursor:pointer;font-weight:600}
 .studio-portrait-grid {display:grid;gap:10px;margin:12px 0;max-height:250px;overflow:auto;padding:2px}

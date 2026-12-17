@@ -1088,7 +1088,7 @@ try {
         ||data.framing[0]!=='crop-right'||data.framing[1]!=='pad'||data.burn_captions!==true||data.speed_percent!==125)
       throw new Error('Incorrect portrait export request: '+JSON.stringify({data,method:request.method(),csrf:!!request.headers()['x-csrf-token']}));
     portraitPosts++;
-    return route.fulfill({json:{url:derived,source_sha:draftFixture.video_sha,video_sha:'portrait-fixture',burn_captions:true,speed_percent:125}});
+    return route.fulfill({json:{url:derived,source_sha:draftFixture.video_sha,video_sha:'portrait-fixture',burn_captions:true,speed_percent:125,audio_track_present:false}});
   });
   await settings.route('**'+derived,route=>route.fulfill({contentType:'video/webm',body:landscapeFixture}));
   await draftPreview.getByText('Xuất clip dọc 9:16',{exact:true}).click();
@@ -1104,6 +1104,11 @@ try {
       ||await draftVideo.evaluate(video=>video.currentSrc)!==original||portraitPosts!==1)
     throw new Error('Portrait download must match the playable derivative and keep the master intact');
   await derivative.getByText(/1,25× · Chưa đăng/).waitFor();
+  const sound=draftPreview.getByRole('region',{name:'Âm thanh bản dọc',exact:true});
+  await sound.getByText('MP4 dọc không có track âm thanh',{exact:true}).waitFor();
+  await sound.getByRole('button',{name:'Bổ sung âm thanh bản dựng',exact:true}).waitFor();
+  if(await sound.getByRole('button',{name:'Kiểm tra tiếng bản dọc',exact:true}).count())
+    throw new Error('Track absence should be shown without another media process');
   await exportPace.selectOption('100');
   await derivative.waitFor({state:'hidden'});
   if(portraitPosts!==1)throw new Error('Returning to original pace must not start another export');
@@ -1131,13 +1136,32 @@ try {
       throw new Error('Recut must pin the precise approved clip with its source offset');
     portraitPosts++;
     return route.fulfill({json:{url:recut,source_sha:draftFixture.video_sha,video_sha:'window-fixture',
-      burn_captions:true,source_windows:windows,speed_percent:100}});
+      burn_captions:true,source_windows:windows,speed_percent:100,audio_track_present:true}});
   });
   await draftPreview.getByRole('button',{name:'Tạo bản dọc để xem',exact:true}).click();
   await derivative.getByText(/Đã đổi đoạn cảnh 2/).waitFor();
   if(await derivative.getByRole('link',{name:'Tải MP4'}).getAttribute('href')!==recut||
       await draftVideo.evaluate(video=>video.currentSrc)!==original||portraitPosts!==2)
     throw new Error('Shot window replaced the master or exposed the wrong file');
+  let soundChecks=0;
+  await settings.route('**/api/film/drafts/'+draftFixture.id+'/audio-check',route=>{
+    const request=route.request(), data=request.postDataJSON();
+    if(request.method()!=='POST'||!request.headers()['x-csrf-token']||data.ack!=='CHECK_LOCAL_SOUND'||
+        data.video_sha!=='window-fixture'||data.receipt_sha!==draftFixture.receipt_sha||data.portrait_asset!=='window')
+      throw new Error('The sound check must pin the exact derivative (not the master)');
+    soundChecks++;
+    if(soundChecks===1)return route.fulfill({json:{video_sha:draftFixture.video_sha,status:'SIGNAL',threshold_dbfs:-50}});
+    return route.fulfill({json:{video_sha:'window-fixture',status:'BELOW_THRESHOLD',threshold_dbfs:-50}});
+  });
+  if(soundChecks)throw new Error('Do not launch FFmpeg analysis just by opening the preview');
+  const checkSound=sound.getByRole('button',{name:'Kiểm tra tiếng bản dọc',exact:true});
+  await checkSound.click();
+  await sound.getByText('Kết quả không khớp video đang xem. Hãy kiểm tra lại.',{exact:true}).waitFor();
+  await checkSound.click();
+  await sound.getByText('Có track nhưng tín hiệu rất nhỏ hoặc im lặng',{exact:true}).waitFor();
+  if(soundChecks!==2||await sound.evaluate(node=>node.scrollWidth>node.clientWidth+1))
+    throw new Error('The quiet-track warning should be readable at 320px');
+  console.log('Exact-file local sound warning and opt-in derivative probe: PASS');
   await draftPreview.getByRole('button',{name:'Về đầu clip',exact:true}).click();
   await derivative.waitFor({state:'hidden'});
   if(await offsetSlider.inputValue()!=='0'||portraitPosts!==2)
