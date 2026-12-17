@@ -103,6 +103,98 @@ class FilmBenchmarkTests(unittest.TestCase):
         self.assertEqual(report["shots"]["reverse"][0]["human_result"], "REJECT")
         self.assertEqual(report["gate"], "SHOT_TRIAL_NOT_PASSED")
 
+    def use_lead_only(self):
+        self.data["trial"] = film.LEAD_ONLY_EVIDENCE_TRIAL
+        self.data["references"].pop("second_cat")
+
+    @staticmethod
+    def mark_actions(attempt):
+        events = film.ACTION_EVENTS[attempt["shot"]]
+        attempt["review"]["action_evidence"] = {
+            "verdict": "PASS",
+            "observed_seconds": {event: index + 1 for index, event in enumerate(events)},
+            "note": "Synthetic fixture, not a film review",
+        }
+
+    def test_lead_only_is_opt_in_and_requires_two_distinct_references(self):
+        self.use_lead_only()
+        self.add("approach")
+        for legacy in (film.TRIAL, film.EVIDENCE_TRIAL):
+            self.data["trial"] = legacy
+            with self.subTest(trial=legacy), self.assertRaisesRegex(ValueError, "lead, second_cat, blue_phone"):
+                self.evaluate()
+        self.data["trial"] = film.LEAD_ONLY_EVIDENCE_TRIAL
+        self.data["references"]["second_cat"] = "second_cat.png"
+        with self.assertRaisesRegex(ValueError, "lead, blue_phone"):
+            self.evaluate()
+        self.data["references"].pop("second_cat")
+        phone = self.root / self.data["references"].pop("blue_phone")
+        with self.assertRaisesRegex(ValueError, "lead, blue_phone"):
+            self.evaluate()
+        self.data["references"]["blue_phone"] = phone.name
+        phone.write_bytes((self.root / self.data["references"]["lead"]).read_bytes())
+        with self.assertRaisesRegex(ValueError, "distinct reference"):
+            self.evaluate()
+
+    def test_lead_only_keeps_v2_review_thresholds_and_action_order(self):
+        self.use_lead_only()
+        for shot in film.SHOTS:
+            self.add(shot)
+        with self.assertRaisesRegex(ValueError, "action_evidence"):
+            self.evaluate()
+        for attempt in self.data["attempts"]:
+            self.mark_actions(attempt)
+        report = self.evaluate()
+        self.assertEqual(report["gate"], "SHOT_TRIAL_PASS")
+        self.assertEqual(report["sequence_quality"], "NOT_VERIFIED")
+        self.assertEqual(set(report["reference_sha256"]), {"lead", "blue_phone"})
+        self.assertEqual(report["action_verification"], "HUMAN_REPORTED_FROM_WHOLE_SHOT")
+        self.assertEqual(report["shots"]["reverse"][0]["required_action_events"],
+                         ("phone_still", "paw_contact", "phone_slides"))
+
+        review = self.data["attempts"][-1]["review"]
+        review["scores"]["continuity"] = 3
+        self.assertEqual(self.evaluate()["gate"], "SHOT_TRIAL_NOT_PASSED")
+        review["scores"]["continuity"] = 4
+        evidence = review["action_evidence"]
+        evidence["observed_seconds"]["phone_slides"] = 1.5
+        with self.assertRaisesRegex(ValueError, "expected action order"):
+            self.evaluate()
+        evidence["observed_seconds"]["phone_slides"] = 6
+        with self.assertRaisesRegex(ValueError, "outside"):
+            self.evaluate()
+        evidence.update(verdict="UNSEEN", observed_seconds={}, note="Contact not visible in the fixture")
+        self.assertEqual(self.evaluate()["gate"], "SHOT_TRIAL_NOT_PASSED")
+        self.mark_actions(self.data["attempts"][-1])
+        review["sha256"] = "0" * 64
+        with self.assertRaisesRegex(ValueError, "Review SHA"):
+            self.evaluate()
+
+    def test_lead_only_decodes_three_distinct_synthetic_mp4s(self):
+        if not film.render.find_media_tool("ffprobe") or not film.render.find_media_tool("ffmpeg"):
+            self.skipTest("FFmpeg/ffprobe unavailable")
+        self.use_lead_only()
+        ffmpeg = film.render._ffmpeg()
+        for shot, color in zip(film.SHOTS, ("red", "green", "blue"), strict=True):
+            path = self.root / f"{shot}.mp4"
+            film.render._run_process(
+                [ffmpeg, "-nostdin", "-v", "error", "-f", "lavfi", "-i", f"color={color}:s=320x180:r=24",
+                 "-t", "6", "-threads", "1", "-c:v", "libx264", str(path)],
+                cwd=self.root,
+            )
+            attempt = {"shot": shot, "clip": path.name, "model": "synthetic / ffmpeg",
+                       "review": {"sha256": film._sha(path), "scores": dict.fromkeys(film.RUBRIC, 4),
+                                  "critical": False, "note": "Synthetic fixture, not a film review"}}
+            self.mark_actions(attempt)
+            self.data["attempts"].append(attempt)
+        self.manifest.write_text(json.dumps(self.data), encoding="utf-8")
+        report = film.benchmark(self.manifest)
+        self.assertEqual(report["gate"], "SHOT_TRIAL_PASS")
+        self.assertEqual(Decimal(report["accepted_seconds"]), Decimal(18))
+        self.assertEqual(report["sequence_quality"], "NOT_VERIFIED")
+        for entries in report["shots"].values():
+            self.assertEqual((entries[0]["decode"], entries[0]["technical"]), ("PASS", "PASS"))
+
     def test_real_ffmpeg_verification_rejects_invalid_video(self):
         if not film.render.find_media_tool("ffprobe"):
             self.skipTest("ffprobe unavailable")

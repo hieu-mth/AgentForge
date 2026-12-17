@@ -11,6 +11,7 @@ from agentforge.features.media import render
 
 TRIAL = "studio-occlusion-v1"
 EVIDENCE_TRIAL = "studio-occlusion-v2"
+LEAD_ONLY_EVIDENCE_TRIAL = "studio-occlusion-v2-lead-only"
 ACTION_EVENTS = {
     "approach": ("cat_arrives", "looks_at_phone"),
     "occlusion": ("cat_hidden", "same_cat_reappears"),
@@ -18,6 +19,7 @@ ACTION_EVENTS = {
 }
 SHOTS = ("approach", "occlusion", "reverse")
 REFERENCES = {"lead", "second_cat", "blue_phone"}
+LEAD_ONLY_REFERENCES = {"lead", "blue_phone"}
 RUBRIC = {"identity", "motion", "continuity", "framing", "audio"}
 
 
@@ -116,14 +118,18 @@ def benchmark(manifest):
     manifest = manifest.resolve()
     root = manifest.parent
     data = json.loads(manifest.read_text(encoding="utf-8"))
-    if not isinstance(data, dict) or data.get("trial") not in (TRIAL, EVIDENCE_TRIAL):
-        raise ValueError(f"Expected benchmark trial {TRIAL} or {EVIDENCE_TRIAL}")
-    require_action = data["trial"] == EVIDENCE_TRIAL
+    trial = data.get("trial") if isinstance(data, dict) else None
+    if trial not in (TRIAL, EVIDENCE_TRIAL, LEAD_ONLY_EVIDENCE_TRIAL):
+        raise ValueError(f"Expected benchmark trial {TRIAL}, {EVIDENCE_TRIAL} or {LEAD_ONLY_EVIDENCE_TRIAL}")
+    lead_only = trial == LEAD_ONLY_EVIDENCE_TRIAL
+    require_action = trial in (EVIDENCE_TRIAL, LEAD_ONLY_EVIDENCE_TRIAL)
+    reference_roles = LEAD_ONLY_REFERENCES if lead_only else REFERENCES
     refs = data.get("references")
-    if not isinstance(refs, dict) or refs.keys() != REFERENCES:
-        raise ValueError("Reference files required: lead, second_cat, blue_phone")
+    if not isinstance(refs, dict) or refs.keys() != reference_roles:
+        required = "lead, blue_phone" if lead_only else "lead, second_cat, blue_phone"
+        raise ValueError(f"Reference files required: {required}")
     refs = {role: _sha(_local(root, path)) for role, path in refs.items()}
-    if len(set(refs.values())) != len(REFERENCES):
+    if len(set(refs.values())) != len(reference_roles):
         raise ValueError("Use distinct reference files")
     aspect = data.get("aspect")
     if aspect not in ("9:16", "16:9"):
