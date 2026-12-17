@@ -27,7 +27,6 @@ const ASSET_VIEWS = {
   location: [['primary','Góc chính của bối cảnh','Không gian, bố cục và điểm mốc'],
     ['full_body','Toàn cảnh','Vị trí các vật thể và hướng nhìn']],
 };
-const initializedValues = fields => Object.hasOwn(fields,'kind') ? fields : undefined;
 const MAX_FILE = 1024*1024;
 const MAX_SOURCE = 20*1024*1024;
 const readURL = file => new Promise((resolve,reject)=>{
@@ -148,13 +147,13 @@ function CharacterEditor({character,subjects,resource,mutate,setPending,onClose,
   const [form]=Form.useForm();
   const initial={...Object.fromEntries(FIELDS.map(([key])=>[key,character[key]||''])),
     kind:character.kind||'unspecified',relationships:character.relationships||[]};
-  const values=Form.useWatch(initializedValues,{form,preserve:true})??initial;
-  const kind=values.kind??initial.kind;
+  const kind=Form.useWatch('kind',form)??initial.kind;
   const assetViews=[...(ASSET_VIEWS[kind]||ROLES.slice(0,2)),...ROLES.slice(2)];
   const relationOptions=subjects.filter(item=>item.id!==character.id)
     .map(item=>({value:item.id,label:item.name+(item.archived?' (lưu trữ)':'')}));
   const [files,setFiles]=useState({});
   const [removed,setRemoved]=useState([]);
+  const [profileDirty,setProfileDirty]=useState(false);
   const [discard,setDiscard]=useState(false);
   const [processing,setProcessing]=useState(false);
   const [saving,setSaving]=useState(false);
@@ -168,15 +167,24 @@ function CharacterEditor({character,subjects,resource,mutate,setPending,onClose,
   const has=role=>Boolean(files[role]||existing(role));
   const changed=Object.keys(files).length>0||removed.length>0;
   const busy=processing||saving||analyzing;
-  const relations=values.relationships??[];
-  const dirty=changed||kind!==initial.kind||FIELDS.some(([key])=>values[key]!==initial[key])||
-    relations.length!==initial.relationships.length||relations.some((row,index)=>
-      row?.target_id!==initial.relationships[index]?.target_id||row?.label!==initial.relationships[index]?.label);
+  const dirty=changed||profileDirty;
   useEffect(()=>{setPending(busy?'busy':dirty?'dirty':null);},[busy,dirty,setPending]);
   useEffect(()=>()=>setPending(null),[setPending]);
+  function profileChanged(){
+    const values=form.getFieldsValue(true);
+    const relations=values.relationships??[];
+    return values.kind!==initial.kind||FIELDS.some(([key])=>values[key]!==initial[key])||
+      relations.length!==initial.relationships.length||relations.some((row,index)=>
+        row?.target_id!==initial.relationships[index]?.target_id||row?.label!==initial.relationships[index]?.label);
+  }
+  function trackProfile(){
+    setProfileDirty(profileChanged());
+    setDiscard(false);
+  }
   function requestClose(){
     if(busy)return;
-    if(dirty)setDiscard(true);
+    // Check the current fields even if Escape arrives before a render commits the dirty flag.
+    if(changed||profileChanged())setDiscard(true);
     else onClose();
   }
   async function choose(role,file){
@@ -253,7 +261,7 @@ function CharacterEditor({character,subjects,resource,mutate,setPending,onClose,
       <Space><Button disabled={busy} onClick={requestClose}>Hủy</Button><Button type="primary" form="character-editor" htmlType="submit" loading={saving} disabled={processing||analyzing}>Lưu nhân vật</Button></Space>}
     onCancel={requestClose} closable={!busy} keyboard={!busy} mask={{closable:false}}>
     <Form id="character-editor" scrollToFirstError form={form} layout="vertical" onFinish={save}
-      onValuesChange={()=>setDiscard(false)} initialValues={initial}>
+      onValuesChange={trackProfile} initialValues={initial}>
       <Space direction="vertical" size="middle" style={{width:'100%'}}>
         <Row gutter={12}>
           <Col xs={24} sm={8}>{field(FIELDS[0])}</Col>
@@ -287,7 +295,7 @@ function CharacterEditor({character,subjects,resource,mutate,setPending,onClose,
           description={<Space direction="vertical">
             <Text>{suggestion.appearance}</Text>
             {suggestion.uncertainties&&<Text type="secondary">{suggestion.uncertainties}</Text>}
-            <Button onClick={()=>{form.setFieldValue('appearance',suggestion.appearance);setDiscard(false);}}>Dùng mô tả này</Button>
+            <Button onClick={()=>{form.setFieldValue('appearance',suggestion.appearance);trackProfile();}}>Dùng mô tả này</Button>
           </Space>}/>}
 
         {FIELDS.slice(2,4).map(field)}

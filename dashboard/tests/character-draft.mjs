@@ -90,7 +90,14 @@ export async function testCharacterDraft(browser, origin, ownerCode){
     // An untouched create form can be left without a meaningless prompt.
     await page.evaluate(()=>{location.hash='#/characters';});
     await page.getByRole('button',{name:'Tạo nhân vật',exact:true}).click();
-    await page.getByRole('dialog',{name:'Tạo nhân vật',exact:true}).waitFor();
+    const create=page.getByRole('dialog',{name:'Tạo nhân vật',exact:true});
+    const newName=create.getByLabel('Tên nhân vật',{exact:true});
+    await newName.fill('Hồ sơ mới chưa lưu');
+    await page.keyboard.press('Escape');
+    await create.getByText('Bạn có thay đổi chưa lưu.',{exact:true}).waitFor();
+    await create.getByRole('button',{name:'Tiếp tục chỉnh',exact:true}).click();
+    assert.equal(await newName.inputValue(),'Hồ sơ mới chưa lưu','Immediate Escape lost a new name');
+    await newName.clear();
     await page.evaluate(()=>{location.hash='#/projects';});
     await page.waitForURL('**/#/projects');
     await page.getByRole('dialog',{name:'Tạo nhân vật',exact:true}).waitFor({state:'hidden'});
