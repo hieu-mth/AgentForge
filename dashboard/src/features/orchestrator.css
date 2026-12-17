@@ -1,0 +1,51 @@
+.orchestrator-header,.orchestrator-actions,.orchestrator-reset {
+  display:flex;align-items:center;flex-wrap:wrap;gap:8px;
+}
+.orchestrator-header {
+  justify-content:space-between;align-self:start;
+  padding:10px 12px;border:1px solid var(--line);border-radius:12px;
+  background:var(--surface);
+}
+.orchestrator-header.is-dirty {
+  background:linear-gradient(110deg,var(--env-hero),var(--surface));
+  border-color:color-mix(in srgb,var(--primary) 48%,var(--line));
+}
+.orchestrator-actions,.orchestrator-reset {justify-content:flex-end}
+@media (min-height:500px) {
+  .orchestrator-header.is-dirty {position:sticky;top:66px;z-index:5}
+  .orchestrator-page :is(input,button,[tabindex]) {scroll-margin-block-start:180px}
+}
+@media (max-width:520px) {
+  .orchestrator-header {padding:8px}
+  .orchestrator-header.is-dirty .orchestrator-actions {width:100%}
+  .orchestrator-header .ant-btn {padding-inline:10px}
+}
+.orchestrator-review .ant-modal-container {
+  display:flex;flex-direction:column;max-height:calc(100dvh - 32px);
+}
+.orchestrator-review .ant-modal-body {overflow:auto;overflow-wrap:anywhere}
+.orchestrator-review .ant-modal-footer {display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.orchestrator-review .ant-modal-footer .ant-btn + .ant-btn {margin-inline-start:0}
+.orchestrator-review .ant-alert {margin-bottom:12px}
+.orchestrator-review .ant-alert .ant-btn {display:flex;margin-top:10px}
+.orchestrator-review p {margin:0}
+.policy-summary {font-size:13px;color:var(--muted)}
+.policy-cloud {
+  color:var(--warn);background:var(--warn-bg);margin-top:12px;
+  border-radius:10px;padding:10px 12px;font-size:13px;
+}
+.policy-changes {margin:14px 0 0}
+.policy-changes > div {padding-block:12px;border-top:1px solid var(--line)}
+.policy-changes dt {font-weight:600}
+.policy-changes dd {
+  display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);
+  align-items:center;gap:12px;margin:6px 0 0;font-size:13px;color:var(--muted);
+}
+.policy-changes dd strong {color:var(--primary)}
+@media (max-width:480px) {
+  .orchestrator-review .ant-modal-container {padding:16px}
+  .orchestrator-review .ant-modal-footer .ant-btn {padding-inline:10px}
+  .policy-changes dd {gap:8px}
+  .policy-changes dd.policy-long {grid-template-columns:minmax(0,1fr);gap:4px}
+  .policy-long .anticon {justify-self:start;transform:rotate(90deg)}
+}
