@@ -1,5 +1,6 @@
 import {useRef,useState} from 'react';
 import {Alert,Button,Checkbox,Space} from 'antd';
+import {StudioSourceWindow} from './StudioSourceWindow.jsx';
 import {StudioPreview} from './StudioPreview.jsx';
 
 const choices=[
@@ -13,6 +14,7 @@ export function StudioPortrait({draft,mutate}){
   const scenes=draft.board?.scenes??[];
   const [framing,setFraming]=useState(()=>scenes.map(()=> 'pad'));
   const [captions,setCaptions]=useState(false);
+  const [windows,setWindows]=useState([]);
   const [speed,setSpeed]=useState(100);
   const [busy,setBusy]=useState(false);
   const [result,setResult]=useState(null);
@@ -25,9 +27,13 @@ export function StudioPortrait({draft,mutate}){
     setBusy(true);setError('');setResult(null);
     try{
       const next=await mutate(path,{ack:'EXPORT_LOCAL_PORTRAIT',video_sha:draft.video_sha,
-        receipt_sha:draft.receipt_sha,framing,burn_captions:captions,...(speed===125?{speed_percent:speed}:{})},{inlineError:true});
+        receipt_sha:draft.receipt_sha,framing,burn_captions:captions,...(speed===125?{speed_percent:speed}:{}),
+        ...(windows.length?{source_windows:windows}:{})},{inlineError:true});
       if(!next||next.source_sha!==draft.video_sha||!next.url?.startsWith(path+'-')||(next.speed_percent??100)!==speed)
         throw new Error('Không nhận được bản xuất khớp video này.');
+      const applied=next.source_windows??[];
+      if(applied.length!==windows.length||windows.some((w,i)=>Object.keys(w).some(key=>applied[i]?.[key]!==w[key])))
+        throw new Error('Các đoạn nguồn không khớp với lựa chọn. Hãy tải lại bản dựng.');
       setResult(next);
     }catch(e){setError(e.message||'Không xuất được MP4 dọc.');}
     finally{active.current=false;setBusy(false);}
@@ -49,6 +55,8 @@ export function StudioPortrait({draft,mutate}){
         </select>
       </div>)}
     </div>
+    <StudioSourceWindow draft={draft} busy={busy} windows={windows}
+      onChange={next=>{setWindows(next);setResult(null);setError('');}}/>
     <label className="studio-portrait-choice">Nhịp bản xuất
       <select aria-label="Nhịp bản xuất" value={speed} onChange={event=>{
         setSpeed(Number(event.target.value));setResult(null);setError('');
@@ -68,6 +76,7 @@ export function StudioPortrait({draft,mutate}){
     {error&&<Alert type="error" showIcon message={error}/>}
     {result&&<section aria-label="Bản dọc đã xuất">
       <p className="env-muted">MP4 1080 × 1920 · {result.burn_captions?'Có phụ đề trên hình':'Không in phụ đề'} · {result.speed_percent===125?'1,25× · ':''}Chưa đăng</p>
+      {windows.length>0&&<p>Đã đổi đoạn cảnh {windows.map(w=>w.index+1).join(', ')}. Kiểm tra lại điểm cắt và tiếng trước khi dùng.</p>}
       <StudioPreview key={result.video_sha} url={result.url} filename="clip-doc.mp4"
         label="Xem bản dọc đã xuất" initiallyOpen/>
     </section>}
