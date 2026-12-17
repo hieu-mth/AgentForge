@@ -1,0 +1,24 @@
+.studio-source-window {
+  margin-block: 14px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--env-raised);
+  overflow-wrap: anywhere;
+}
+.studio-source-window summary { color: var(--primary); }
+.source-window-controls {
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+  gap: 10px;
+  padding-top: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.source-window-controls p { margin: 0; }
+.source-window-controls video { width: 100%; max-height: 220px; background: #111; border-radius: 8px; }
+.source-window-controls input[type="range"] {
+  display: block;
+  width: 100%;
+  min-height: 28px;
+  margin: 0;
+  accent-color: var(--primary);
+}

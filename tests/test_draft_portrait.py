@@ -160,6 +160,113 @@ class DraftPortraitTests(unittest.TestCase):
             self.assertGreater(sum(min(then[i:i+3])>210 for i in range(0, block, 3)), 150)
             self.assertEqual(portrait.short_export._sha(source), job["video_sha"])
 
+    def test_late_reaction_only_replaces_selected_frames_and_preserves_master_audio(self):
+        from contextlib import closing
+        from agentforge.features.film_studio import draft_motion_cloud as cloud
+        from tests.owner_http_fixture import OwnerHttpFixture
+
+        if not render.find_media_tool("ffprobe"):
+            self.skipTest("ffprobe unavailable")
+        ffmpeg = render._ffmpeg()
+        owner = OwnerHttpFixture()
+        owner.setUp()
+        self.addCleanup(owner.doCleanups)
+        owner.login()
+        root = owner.root
+        with patch.object(draft, "WORKSPACE_DIR", root), patch.object(cloud, "DB", root / "motion.sqlite3"), \
+                patch.object(portrait.ops_control, "require_active"):
+            fps = 24
+            scenes = [{"shot_id": str(i)*32, "frames": count} for i, count in enumerate((24, 48, 24))]
+            job = {"id": "c"*32, "status": "REVIEW", "storyboard_version": 1,
+                   "brief": {"ratio": "16:9", "mode": "motion", "seconds": 4},
+                   "board": {"title": "Late action", "continuity": "", "scenes": scenes},
+                   "audio_plan": {"format": "directed.v1", "cues": []},
+                   "motion_plan": {"adapter": cloud.ADAPTER_ID, "output": {
+                       "fps": fps, "max_frames": 120, "resolution": [320, 180]}}}
+            source = draft._video_file(job)
+            source.parent.mkdir(parents=True)
+            # Red cut, with a separately mixed track. The original shot turns
+            # from red to green at 2.5 seconds and blue at exactly 4 seconds.
+            render._run_process([ffmpeg, "-v", "error", "-f", "lavfi", "-i", "color=red:s=320x180:r=24:d=4",
+                "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=4",
+                "-threads", "1", "-c:v", "libx264", "-c:a", "aac", str(source)], cwd=root)
+            scene = scenes[1]
+            scene.update(motion_job="d"*32, caption="Bắp quay đầu")
+            clip = source.parent / ("cloud-" + scene["motion_job"] + ".mp4")
+            render._run_process([ffmpeg, "-v", "error", "-f", "lavfi", "-i",
+                "color=red:s=320x180:r=24:d=5,drawbox=w=iw:h=ih:color=lime:t=fill:enable='gte(n,60)',"
+                "drawbox=w=iw:h=ih:color=blue:t=fill:enable='gte(n,96)'",
+                "-threads", "1", "-c:v", "libx264", str(clip)], cwd=root)
+            scene["motion_sha"] = portrait.short_export._sha(clip)
+            with closing(cloud._db(True)) as db, db:
+                db.execute("INSERT INTO jobs (id, production, state, output_sha, seconds) VALUES (?, ?, 'VERIFIED', ?, 5)",
+                           (scene["motion_job"], job["id"], scene["motion_sha"]))
+                scenes[2].update(motion_job="e"*32, motion_sha=scene["motion_sha"])
+                another = source.parent / ("cloud-" + scenes[2]["motion_job"] + ".mp4")
+                another.write_bytes(clip.read_bytes())
+                db.execute("INSERT INTO jobs (id, production, state, output_sha, seconds) VALUES (?, ?, 'VERIFIED', ?, 5)",
+                           (scenes[2]["motion_job"], job["id"], scene["motion_sha"]))
+            job["video_sha"] = portrait.short_export._sha(source)
+            job["approved_storyboard_sha"] = draft_timeline.digest(job)
+            job["subtitle_sha"] = draft._sha(draft_timeline.captions(scenes, fps))
+            receipt = {"video_sha": job["video_sha"], "version": 1, "shots": scenes, "subtitle_sha": job["subtitle_sha"],
+                       "storyboard_sha": job["approved_storyboard_sha"], "technical": {"frames_decoded": 96, "fps": fps}}
+            record = source.with_suffix(".receipt.json")
+            record.write_text(json.dumps(receipt), encoding="utf-8")
+            job["receipt_sha"] = draft._sha(record.read_bytes())
+            window = {"index": 1, "shot_id": scene["shot_id"], "motion_sha": scene["motion_sha"], "start_frame": 60}
+            request = {"ack": "EXPORT_LOCAL_PORTRAIT", "video_sha": job["video_sha"], "receipt_sha": job["receipt_sha"],
+                       "framing": ["pad", "crop-right", "pad"], "burn_captions": True}
+            edited = dict(request, source_windows=[window])
+            endpoint = "/api/film/drafts/" + job["id"] + "/motion-1-"
+            with patch.object(draft, "_read", return_value=job):
+                self.assertEqual(owner.req("GET", endpoint+"a"*64)[0], 404)
+                self.assertEqual(owner.req("GET", endpoint+scene["motion_sha"], range_header="bytes=0-31")[0], 206)
+                self.assertEqual(owner.req("GET", endpoint[:-1], range_header="bytes=0-31")[0], 206)
+            for invalid in ([dict(window, start_frame=True)], [dict(window, start_frame=-1)], [window, window],
+                            [dict(window, start_frame=73)], [dict(window, motion_sha="f"*64)], [dict(window, path="x")]):
+                with self.assertRaises(ValueError):
+                    portrait.export(job, dict(request, source_windows=invalid))
+            with self.assertRaisesRegex(ValueError, "nối tiếp"):
+                portrait.draft_source_windows.validate(job, dict(receipt, shots=[*scenes[:2],
+                    dict(scenes[2], motion_source={"previous_job": scene["motion_job"]})]), [window])
+            with self.assertRaisesRegex(ValueError, "tiếng gốc"):
+                portrait.draft_source_windows.validate(job, dict(receipt, audio={"mode":"CLOUD_NATIVE"}), [window])
+
+            default = portrait.export(job, request)
+            changed = portrait.export(job, edited)
+            self.assertEqual((changed["frames"], changed["seconds"], changed["source_windows"]), (96, 4, [window]))
+            self.assertNotEqual(changed["url"], default["url"])
+            self.assertEqual(changed, portrait.export(job, edited))
+            self.assertEqual(default, portrait.export(job, dict(request, source_windows=[])))
+
+            def pixels(result):
+                path, _ = portrait.download(job, result["url"].split("/portrait-")[-1])
+                raw = root / (result["video_sha"] + ".rgb")
+                render._run_process([ffmpeg, "-v", "error", "-i", str(path), "-an", "-vf",
+                    "crop=2:2:538:958,format=rgb24", "-threads", "1", "-f", "rawvideo", str(raw)], cwd=root)
+                data = raw.read_bytes()
+                return [max(range(3), key=data[i:i+3].__getitem__) for i in range(0, len(data), 12)]
+
+            self.assertEqual(pixels(default), [0]*96)
+            expected = [0]*24 + [1]*36 + [2]*12 + [0]*24
+            self.assertEqual(pixels(changed), expected)
+            last = dict(window, index=2, shot_id=scenes[2]["shot_id"], start_frame=96)
+            adjusted = portrait.export(job, dict(edited, source_windows=[window, last], speed_percent=125))
+            multi = expected[:72] + [2]*24
+            self.assertEqual(pixels(adjusted), [color for i, color in enumerate(multi) if i % 5 != 2])
+            path, _ = portrait.download(job, changed["url"].split("/portrait-")[-1])
+            for name, file in (("cut", source), ("new", path)):
+                render._run_process([ffmpeg, "-v", "error", "-i", str(file), "-map", "0:a:0", "-c:a",
+                                     "copy", "-f", "adts", str(root / (name+".aac"))], cwd=root)
+            self.assertEqual((root/"cut.aac").read_bytes(), (root/"new.aac").read_bytes())
+            self.assertEqual(portrait.short_export._sha(source), job["video_sha"])
+            self.assertEqual(portrait.short_export._sha(clip), scene["motion_sha"])
+            self.assertEqual(draft._sha(record.read_bytes()), job["receipt_sha"])
+            clip.write_bytes(b"stale source")
+            with self.assertRaisesRegex(ValueError, "xác minh"):
+                portrait.export(job, edited)  # cached result still checks pins
+
     def test_owner_api_only_allows_confirmed_local_post_and_serves_exact_bytes(self):
         from tests.owner_http_fixture import OwnerHttpFixture
 

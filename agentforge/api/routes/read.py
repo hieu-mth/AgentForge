@@ -54,12 +54,15 @@ def dispatch(self, route):
                                headers=(("Content-Disposition", 'attachment; filename="captions.srt"'),))
         if parts[5].startswith("scene-") and parts[5][6:].isascii() and parts[5][6:].isdecimal():
             return self._reply(200, draft_pipeline.image(job, int(parts[5][6:])), mime="image/png")
-        if parts[5].startswith("motion-") and parts[5][7:].isascii() and parts[5][7:].isdecimal():
+        if parts[5].startswith("motion-"):
             from agentforge.features.film_studio import studio_runtime
+            number, pinned, digest = parts[5][7:].partition("-")
+            if not number.isascii() or not number.isdecimal():
+                raise ValueError("Invalid motion index")
             scenes = job.get("board", {}).get("scenes", [])
-            index = draft_pipeline._number(int(parts[5][7:]), 0, len(scenes)-1)
+            index = draft_pipeline._number(int(number), 0, len(scenes)-1)
             scene = scenes[index]
-            if not scene.get("motion_sha"):
+            if not scene.get("motion_sha") or (pinned and digest != scene["motion_sha"]):
                 return self._blocked(404, "film_preview_unavailable")
 
             motion = studio_runtime.motion_artifacts(job)
