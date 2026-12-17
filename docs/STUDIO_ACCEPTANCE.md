@@ -153,6 +153,31 @@ Không suy ra PASS từ một tấm ảnh. Công cụ kiểm tra mốc do ngư�
 tự nhận diện chúng. Bản `v1` còn đọc được báo cáo cũ nhưng không thay cho
 nghiệm thu hành động ở bản `v2`.
 
+### Chỉ một nhân vật: Bắp và điện thoại xanh
+
+Nếu chỉ thử Bắp, dùng trial riêng `studio-occlusion-v2-lead-only`. Chỉ cần
+hai ảnh tham chiếu khác nhau: `lead` là ảnh Bắp, `blue_phone` là ảnh điện
+thoại xanh. Không thêm vai `second_cat`, cũng không lấy ảnh Bắp điền vào vai
+mèo thứ hai. Hai trial `studio-occlusion-v1` và `studio-occlusion-v2` vẫn
+bắt buộc đủ ba ảnh tham chiếu khác nhau.
+
+```json
+{
+  "trial": "studio-occlusion-v2-lead-only",
+  "aspect": "16:9",
+  "references": {"lead": "bap.png", "blue_phone": "phone.png"},
+  "attempts": [{"shot": "approach", "clip": "approach-1.mp4", "model": "provider / exact model version"}]
+}
+```
+
+Giữ Bắp là con mèo duy nhất trên cả ba shot khoảng 6 giây. Xem từng MP4
+và ghi cùng mốc `action_evidence` như V2: Bắp tới rồi nhìn điện thoại;
+Bắp khuất rồi chính Bắp xuất hiện lại; điện thoại đứng yên, chân Bắp chạm
+rõ, rồi điện thoại mới trượt. Nếu không nhìn thấy mốc chạm, ghi `UNSEEN`;
+nếu điện thoại trượt trước khi chạm, ghi `FAIL`. Vẫn chấm đủ năm mục,
+ghi lỗi nghiêm trọng và ghim SHA của đúng MP4 như V2. Lệnh chấm offline
+không tự nhận diện Bắp hoặc xác nhận chất lượng cả phim.
+
 ### Bản dọc MP4 để xem trước khi đăng
 
 Trong **Video Studio**, mở một video đã dựng có biên nhận, chọn **Xuất clip
