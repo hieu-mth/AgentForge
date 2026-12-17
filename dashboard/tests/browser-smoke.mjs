@@ -8,6 +8,7 @@ import { createInterface } from 'node:readline';
 import { chromium } from 'playwright-core';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { testCharacterDraft } from './character-draft.mjs';
+import { testComfyLauncher } from './comfy-launcher.mjs';
 
 const port = 5197;
 const origin = 'http://127.0.0.1:' + port;
@@ -306,6 +307,7 @@ try {
   service={...service,state:'STOPPED',managed:false,pid:null,busy:false};
   await comfyCard.getByText('Đã dừng',{exact:true}).waitFor({timeout:15000});
   console.log('ComfyUI controls, external ownership and active job protection: PASS');
+  await testComfyLauncher(browser,origin);
   if(await env.locator('.env-stat').count()!==4)throw new Error('Missing four resource tiles');
   await env.getByText('NVIDIA GeForce RTX 5070').first().waitFor();
   await env.getByText('8,47 GB').first().waitFor();
