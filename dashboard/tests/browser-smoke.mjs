@@ -561,13 +561,19 @@ try {
   await settings.getByText('Fixture SQLite unavailable',{exact:true}).waitFor();
   draftListStatus=200;
   const formattedBrief='**Tên phim: Chú mèo cam khám phá khu rừng** Phong cách: Hoạt hình. **Nhân vật:** Miu. **Kịch bản:** Miu thức dậy.\nMiu đi tìm bạn.';
-  await settings.route('**/api/film/drafts/start',route=>{
+  let releaseStart,startDispatched;
+  const heldStart=new Promise(resolve=>{releaseStart=resolve;});
+  const dispatchedStart=new Promise(resolve=>{startDispatched=resolve;});
+  let startWrites=0;
+  await settings.route('**/api/film/drafts/start',async route=>{
     const {id,...brief}=route.request().postDataJSON();
+    startWrites++;
     if(!/^[0-9a-f]{32}$/.test(id)||![formattedBrief,'Ý tưởng mới'].includes(brief.idea)||
         brief.seconds!==null||brief.scene_count!==null||brief.duration_mode!=='auto'||brief.ratio!=='16:9'||
         brief.mode!=='motion'||brief.route_strategy!=='assigned'||brief.review_images!==true||'max_cloud_seconds' in brief||'motion_approved' in brief)
       throw new Error('Unexpected draft submission');
     const hasProp=brief.idea===formattedBrief;
+    if(hasProp){startDispatched();await heldStart;}
     if(hasProp&&('character_ids' in brief||'character_reference_mode' in brief))
       throw new Error('Unselected cast and references were submitted');
     if(!hasProp&&(brief.character_ids?.join(',')!==[storyboardCast.id,otherCast.id].join(',')||
@@ -584,7 +590,13 @@ try {
   await settings.getByRole('combobox',{name:'Đạo cụ và bối cảnh',exact:true}).click();
   await settings.getByText('Điện thoại xanh · Đạo cụ',{exact:true}).click();
   await settings.getByLabel('Nội dung video',{exact:true}).fill(formattedBrief);
-  await settings.getByRole('button',{name:'Tạo storyboard',exact:true}).click();
+  const createStoryboard=settings.getByRole('button',{name:'Tạo storyboard',exact:true});
+  try{
+    await createStoryboard.click();
+    await Promise.race([dispatchedStart,sleep(10000,undefined,{ref:false}).then(()=>{throw new Error('Studio Start did not reach the fixture');})]);
+    await createStoryboard.and(settings.locator('.ant-btn-loading[aria-busy="true"]:disabled')).waitFor();
+    if(startWrites!==1)throw new Error('Start was submitted more than once');
+  }finally{releaseStart();}
   const draftProgress=settings.getByRole('region',{name:'Tiến độ tạo bản nháp'});
   await draftProgress.getByText('Đang lập kế hoạch',{exact:true}).waitFor();
   await settings.getByRole('button',{name:'Hủy tác vụ',exact:true}).waitFor();
@@ -632,7 +644,10 @@ try {
   const deletePosition=await draftActionPosition('Xóa bản nháp');
   if(cancelPosition.some((value,index)=>Math.abs(value-deletePosition[index])>1))
     throw new Error(`Draft controls do not align: cancel ${cancelPosition}; delete ${deletePosition}`);
-  await settings.route('**/api/film/drafts/*/resume',route=>{
+  let releaseResume;
+  const heldResume=new Promise(resolve=>{releaseResume=resolve;});
+  await settings.route('**/api/film/drafts/*/resume',async route=>{
+    await heldResume;
     draftFixture=null;
     draftListStatus=503;
     return route.fulfill({status:404,json:{error:'draft_not_found'}});
@@ -643,7 +658,14 @@ try {
   const resumeButton=failedDraftRow.getByRole('button',{name:'Tiếp tục từ checkpoint'});
   await resumeButton.hover();
   await settings.locator('.af-tooltip').getByRole('tooltip').getByText('Tiếp tục từ checkpoint',{exact:true}).waitFor();
-  await resumeButton.click();
+  try{
+    await Promise.all([
+      settings.waitForRequest(r=>r.method()==='POST'&&r.url().endsWith('/resume')),resumeButton.click(),
+    ]);
+    await resumeButton.and(settings.locator('.ant-btn-loading[aria-busy="true"]:disabled')).waitFor();
+    await createStoryboard.and(settings.locator(':disabled:not(.ant-btn-loading)[aria-busy="false"]')).waitFor();
+    if(startWrites!==1)throw new Error('Resume unexpectedly submitted the composer');
+  }finally{releaseResume();}
   await settings.getByText(/Bản nháp này không còn tồn tại/).waitFor();
   await settings.getByText('Fixture SQLite unavailable',{exact:true}).waitFor();
   await settings.getByRole('tab',{name:/^Chú mèo cam khám phá khu rừng/}).waitFor({state:'hidden'});
@@ -654,6 +676,8 @@ try {
   // Exercise explicit recovery after proving there were no automatic retries.
   await settings.getByRole('button',{name:'Thử lại bản nháp',exact:true}).click();
   await settings.getByText('Chưa có bản nháp',{exact:true}).waitFor();
+  await createStoryboard.and(settings.locator(':enabled[aria-busy="false"]')).waitFor();
+  console.log('Start and Resume show their own status; shared action guard recovers after failure: PASS');
   await settings.getByRole('combobox',{name:'Nhân vật',exact:true}).click();
   await settings.getByText('Chọn từ thư viện',{exact:true}).click();
   const castPicker=settings.getByRole('combobox',{name:'Nhân vật từ thư viện',exact:true});
