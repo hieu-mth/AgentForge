@@ -79,6 +79,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'FFmpeg/ffprobe verification failed' }
       - name: Run cloud and portrait integration with real media tools
         run: python -m unittest tests.test_v5_cloud_motion tests.test_studio_agnes tests.test_studio_video_gateway tests.test_short_export tests.test_draft_portrait tests.test_draft_sound_check tests.test_local_portrait_editions -v
+      - name: Run Studio benchmark with real local media tools
+        run: python -m unittest tests.test_studio_film_benchmark -v
       - name: Run no-inference Owner preflight wrapper
         shell: powershell
         run: .\scripts\agentforge_runtime_certify_windows.ps1

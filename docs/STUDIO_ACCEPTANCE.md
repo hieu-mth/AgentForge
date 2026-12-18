@@ -178,6 +178,71 @@ nếu điện thoại trượt trước khi chạm, ghi `FAIL`. Vẫn chấm đ�
 ghi lỗi nghiêm trọng và ghim SHA của đúng MP4 như V2. Lệnh chấm offline
 không tự nhận diện Bắp hoặc xác nhận chất lượng cả phim.
 
+### Bắp: thử ngắn trước, chấm ba clip 6 giây sau
+
+Trên máy chạy Studio, dùng Python của AgentForge (3.13 trở lên) và chạy từ
+thư mục AgentForge:
+
+```powershell
+python -m scripts.studio_film_benchmark --preflight
+python -m scripts.studio_film_benchmark --preflight --strategy auto
+```
+
+Lệnh đầu đọc tuyến **Theo model đã phân công**; lệnh sau chỉ liệt kê các phương
+án đã cấu hình, không tự chọn, đổi tuyến hay gọi model. Báo cáo phân biệt
+`short_probe` (một slot 2 giây) với `lead_only_benchmark` (một slot 6 giây,
+nguồn khoảng 6 giây). `declared_source_seconds` là thời lượng theo cấu hình,
+không phải MP4 đã tạo. Tuyến video trực tiếp từ chữ không tính là có đầu vào
+ảnh Bắp, kể cả khi cùng model có tuyến ảnh → video riêng. Nếu thiếu FFmpeg
+hoặc ffprobe, công cụ ghi rõ tên thiếu.
+
+`metadata_compatible` chỉ xét cấu hình tuyến/quyền hiện có, công cụ local và
+hợp đồng thời lượng/đầu vào. Không kiểm tra API key, máy chủ model, VRAM/tốc
+độ, chất lượng ảnh Bắp hay quyền gửi ảnh. Mã thoát preflight 0
+(`BENCHMARK_METADATA_COMPATIBLE`) nghĩa là có ít nhất một tuyến thỏa điều kiện
+cấu hình cho bài 6 giây. `runtime_status` vẫn là `NOT_CHECKED`: lần chạy thật
+có thể lỗi hoặc cho kết quả chưa đạt. Mã 1 là chưa có tuyến trong phạm vi thỏa
+cấu hình bài 6 giây (bài thử ngắn có thể vẫn phù hợp), 2 là đầu vào/cấu hình lỗi.
+
+- **CogVideoX-Flash:** adapter Studio hiện yêu cầu nguồn 5 giây; đủ phủ một
+  slot 2 giây nhưng không phải nguồn 6 giây. Đừng suy ra shot ngắn làm giảm
+  số giây nhà cung cấp tính phí.
+- **LTX preset local của Studio:** 49 frame ở 24 fps, khoảng 2,04 giây mỗi
+  nguồn. Các workflow ComfyUI cấu hình được hiện cũng bị giới hạn tối đa
+  5 giây trong Studio. Đó là giới hạn hợp đồng của AgentForge, không phải
+  bằng chứng về khả năng phần cứng hay model ngoài Studio.
+
+**Thử nhanh 12 giây:** vào **Video Studio → Bàn dựng → Tạo video mới**.
+Ở **Nhân vật → Chọn từ thư viện**, chỉ chọn Bắp. Dùng điện thoại xanh không
+logo và một phòng có chân ghế cố định; nếu đã đăng ký, chọn trong **Đạo cụ
+và bối cảnh**. Chọn **Có chuyển động**, **Nhập thủ công → 12 giây**, **Duyệt
+ảnh trước khi tạo chuyển động**. Chỉ dùng ảnh Bắp nếu tuyến hỗ trợ và bạn
+có quyền sử dụng.
+Các mốc dưới dùng cú pháp cảnh của Studio; khi duyệt kiểm tra thực tế đã ra
+sáu slot khoảng 2 giây, đúng vị trí điện thoại và không có mèo thứ hai:
+
+```text
+Cảnh 1 (0–2 giây): Ngang tầm Bắp. Bắp nằm cạnh chân ghế, liếc điện thoại xanh đứng yên.
+Cảnh 2 (2–4 giây): Máy cố định. Bắp bước một bước về phía chân ghế; điện thoại không di chuyển.
+Cảnh 3 (4–6 giây): Máy thấp. Bắp khuất sau chân ghế; điện thoại vẫn ở vị trí cũ.
+Cảnh 4 (6–8 giây): Bắp xuất hiện lại từ phía bên kia chân ghế, cùng diện mạo và hướng đi.
+Cảnh 5 (8–10 giây): Thấy rõ chân Bắp chạm mép điện thoại trước; điện thoại mới trượt nhẹ.
+Cảnh 6 (10–12 giây): Điện thoại dừng. Cận mặt Bắp nhìn theo, rồi cắt.
+```
+
+Xem đúng bản MP4 ở 1×: kiểm tra nhận diện, điện thoại chỉ trượt sau khi thấy
+chạm, các điểm nối không nhảy vị trí và tiếng động (nếu có) đúng mốc. Ghi
+là **thử luồng ngắn**, không chấm bằng manifest 3×6 giây. Một bản dựng Bắp
+đã có đủ hình và tiếng vẫn dùng được để xem và thử xuất dọc; không gọi lại
+model chỉ để chạy preflight.
+
+**Chấm 3×6 giây:** chỉ chuyển sang khi có tuyến ảnh → video được cấu hình
+cho nguồn gần 6 giây, ảnh và chi phí đã được phép, và mỗi clip thật đã giải
+mã được ở độ dài 6 ± 0,25 giây. Dùng ba clip nguồn cho `approach`,
+`occlusion`, `reverse` theo mục Bắp ở trên. Không ghép các clip 2 giây,
+lặp, chèn thêm khung hoặc đổi tốc độ để đủ thời lượng. Nếu chưa có nguồn
+đúng thì giữ kết quả thử ngắn, chưa đánh dấu đạt cổng.
+
 ### Bản dọc MP4 để xem trước khi đăng
 
 Trong **Video Studio**, mở một video đã dựng có biên nhận, chọn **Xuất clip
