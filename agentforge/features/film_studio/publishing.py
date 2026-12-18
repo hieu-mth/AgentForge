@@ -106,6 +106,13 @@ def _db(path=DB, *, create=False):
           comments INTEGER NOT NULL, watch_minutes INTEGER NOT NULL,
           entered_at TEXT NOT NULL,
           PRIMARY KEY(release_id,observation_date));
+        CREATE TABLE IF NOT EXISTS portrait_observations(
+          edition_id TEXT NOT NULL, video_sha TEXT NOT NULL,
+          platform TEXT NOT NULL, post_id TEXT NOT NULL, post_url TEXT NOT NULL,
+          observation_date TEXT NOT NULL, views INTEGER, entered_at TEXT NOT NULL,
+          PRIMARY KEY(platform,post_id,observation_date));
+        CREATE INDEX IF NOT EXISTS portrait_observations_edition
+          ON portrait_observations(edition_id,observation_date);
         CREATE TABLE IF NOT EXISTS events(
           id INTEGER PRIMARY KEY AUTOINCREMENT,
           release_id TEXT NOT NULL, type TEXT NOT NULL,
@@ -368,6 +375,21 @@ def owner_attest(release_id, release_sha, video_id, privacy, *,
     return inspect(release_id, db_path=db_path, film_root=film_root)
 
 
+def _observation_date(value):
+    try:
+        day = date.fromisoformat(value)
+    except (ValueError, TypeError) as exc:
+        raise PublishingError("Observation date must be YYYY-MM-DD") from exc
+    if day > datetime.now(timezone.utc).date():
+        raise PublishingError("Cannot report future platform statistics")
+    return day
+
+
+def _observation_count(value):
+    if type(value) is not int or not 0 <= value <= 10**12:
+        raise PublishingError("Observation must be a nonnegative integer")
+
+
 def observe(release_id, release_sha, snapshot, *, confirmed=False,
             db_path=DB, film_root=production.FILMS):
     if confirmed is not True:
@@ -380,16 +402,9 @@ def observe(release_id, release_sha, snapshot, *, confirmed=False,
     if not isinstance(snapshot, dict) or set(snapshot) != {
             "date", "views", "likes", "comments", "watch_minutes"}:
         raise PublishingError("Invalid observation schema")
-    try:
-        day = date.fromisoformat(snapshot["date"])
-    except (ValueError, TypeError) as exc:
-        raise PublishingError("Observation date must be YYYY-MM-DD") from exc
-    if day > datetime.now(timezone.utc).date():
-        raise PublishingError("Cannot report future platform statistics")
+    day = _observation_date(snapshot["date"])
     for field in ("views", "likes", "comments", "watch_minutes"):
-        value = snapshot[field]
-        if type(value) is not int or not 0 <= value <= 10**12:
-            raise PublishingError("Observation must be a nonnegative integer")
+        _observation_count(snapshot[field])
     with closing(_db(db_path, create=True)) as db, db:
         try:
             count = db.execute("SELECT COUNT(*) FROM observations WHERE release_id=?",

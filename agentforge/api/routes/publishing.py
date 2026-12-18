@@ -7,6 +7,15 @@ def handle(server, path, request, session=None):
     if path == "/api/publishing/local-portraits":
         from agentforge.features.film_studio import local_portrait_editions
         return local_portrait_editions.save(request, session)
+    if path.startswith("/api/publishing/local-portraits/") and path.endswith("/observations"):
+        from agentforge.features.film_studio import portrait_observations
+        parts = path.split("/")
+        if len(parts) != 6:
+            raise ValueError("Invalid local portrait observation path")
+        if (session is None or session.get("reviewed_portrait_observations", {}).get(parts[4])
+                != request.get("video_sha") or not request.get("video_sha")):
+            raise PermissionError("Mở lại đúng bản dọc để xác minh MP4 trước khi ghi.")
+        return portrait_observations.record(parts[4], request)
     if path == "/api/publishing/prepare-draft":
         if set(request) != {"ack", "draft_id", "episode_sha", "render_sha", "metadata"} or request["ack"] != "PREPARE_DRAFT_RELEASE":
             raise PermissionError("Explicit approved Studio release preparation required")

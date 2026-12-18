@@ -36,3 +36,12 @@
 .portrait-manual-content .portrait-manual-destinations { list-style:none; padding-inline-start:0; }
 .portrait-manual-destinations span { display:block; color:var(--muted); font-size:12px; }
 .portrait-sha code { display:block; padding-top:6px; overflow-wrap:anywhere; }
+
+.portrait-observations { overflow-wrap:anywhere; }
+.portrait-observations .ant-form-item { margin-bottom:12px; }
+.portrait-observations .ant-alert, .portrait-observations form > [role="status"] { margin-bottom:10px; }
+.portrait-manual-content .portrait-observation-list {
+  max-height:248px; overflow:auto; padding:0 6px 2px 0; list-style:none;
+}
+.portrait-observation-list li { display:grid; gap:4px; padding:8px; border:1px solid var(--line); border-radius:8px; }
+.portrait-observation-list code { font-size:12px; }

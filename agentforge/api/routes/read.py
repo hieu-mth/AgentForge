@@ -101,7 +101,17 @@ def dispatch(self, route):
         if len(parts) == 4:
             return self._reply(200, {"editions": local_portrait_editions.list_local()})
         if len(parts) == 5:
-            return self._reply(200, local_portrait_editions.inspect(parts[4]))
+            detail = local_portrait_editions.inspect(parts[4])
+            session = self._session()
+            if session is not None:
+                reviewed = session.setdefault("reviewed_portrait_observations", {})
+                reviewed[parts[4]] = detail["video_sha"]
+                if len(reviewed) > local_portrait_editions.MAX_RECORDS:
+                    reviewed.pop(next(iter(reviewed)))
+            return self._reply(200, detail)
+        if len(parts) == 6 and parts[5] == "observations":
+            from agentforge.features.film_studio import portrait_observations
+            return self._reply(200, portrait_observations.history(parts[4]))
         if len(parts) == 6 and parts[5] in {"preview", "source"}:
             try:
                 path, verify, filename = local_portrait_editions.media(parts[4], parts[5] == "source")

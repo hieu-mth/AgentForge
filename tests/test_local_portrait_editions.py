@@ -3,6 +3,7 @@ import hashlib
 import http.client
 import json
 import unittest
+from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
 from agentforge.features.film_studio import draft_pipeline as draft, draft_portrait, draft_timeline, publishing
@@ -88,6 +89,50 @@ class LocalPortraitEditionTests(unittest.TestCase):
             self.assertEqual(edition["status"], "LOCAL_ONLY")
             self.assertEqual(edition["download_filename"], "clip-doc-" + variant["video_sha"][:16] + ".mp4")
             self.assertEqual(owner.req("POST", endpoint, request)[:2], (200, edition))
+            # Exercise the actual authenticated observation API with FFmpeg output and a new SQLite DB.
+            details_route = endpoint + "/" + edition["edition_id"]
+            observations = details_route + "/observations"
+            today = datetime.now(timezone.utc).date()
+            payload = {"ack": "RECORD_OWNER_PORTRAIT_OBSERVATION", "owner_observed": True,
+                       "video_sha": variant["video_sha"], "platform": "tiktok",
+                       "post_url": "https://www.tiktok.com/@fixture/video/1234567890123456789?tracking=remove",
+                       "date": (today - timedelta(days=1)).isoformat(), "views": None}
+            ledger = owner.root / "portrait-publishing.sqlite3"
+            with patch.object(publishing, "DB", ledger):
+                self.assertEqual(owner.req("GET", observations, cookie=False)[0], 401)
+                self.assertEqual(owner.req("GET", observations)[:2], (200, {
+                    "edition_id": edition["edition_id"], "observations": []}))
+                self.assertFalse(ledger.exists(), "Read must not initialize a ledger")
+                self.assertEqual(owner.req("POST", observations, payload, cookie=False)[0], 401)
+                self.assertEqual(owner.req("POST", observations, payload, csrf=False)[0], 403)
+                self.assertNotEqual(owner.req("POST", observations, payload)[0], 200)
+                self.assertEqual(owner.req("GET", details_route)[0], 200)
+                for rejected in (
+                    {**payload, "video_sha": "a"*64},
+                    {**payload, "owner_observed": False},
+                    {**payload, "post_url": "https://www.tiktok.com.example.test/@fixture/video/123456789"},
+                    {**payload, "views": True},
+                ):
+                    self.assertNotEqual(owner.req("POST", observations, rejected)[0], 200)
+                self.assertFalse(ledger.exists(), "Unverified claims must not initialize a ledger")
+                status, unknown, _ = owner.req("POST", observations, payload)
+                self.assertEqual(status, 200, unknown)
+                self.assertEqual(unknown["post_url"], payload["post_url"].split("?")[0])
+                self.assertIsNone(unknown["views"])
+                self.assertTrue(unknown["owner_reported"])
+                self.assertFalse(unknown["platform_api_verified"])
+                self.assertFalse(unknown["revenue_verified"])
+                self.assertNotEqual(owner.req("POST", observations, {**payload, "views": 10})[0], 200)
+                status, zero, _ = owner.req("POST", observations, {**payload, "date": today.isoformat(), "views": 0})
+                self.assertEqual(status, 200, zero)
+                self.assertIs(type(zero["views"]), int)
+                self.assertEqual(zero["views"], 0)
+                self.assertEqual(owner.req("GET", observations)[1]["observations"], [zero, unknown])
+                path.write_bytes(poisoned)
+                self.assertNotEqual(owner.req("POST", observations, {**payload,
+                    "post_url": "https://www.tiktok.com/@fixture/video/9999999999999999999"})[0], 200)
+                self.assertEqual(owner.req("GET", observations)[1]["observations"], [zero, unknown])
+                path.write_bytes(intact)
             self.assertEqual(owner.req("GET", endpoint)[1]["editions"][0]["edition_id"], edition["edition_id"])
             self.assertEqual(owner.req("GET", edition["preview_url"], range_header="bytes=0-31")[2]["Content-Range"],
                              "bytes 0-31/" + str(len(intact)))

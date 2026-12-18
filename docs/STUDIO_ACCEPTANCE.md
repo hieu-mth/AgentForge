@@ -295,6 +295,15 @@ kèm bản dọc. Clip đã xuất trước khi có biên nhận dọc vẫn t�
 không tự nhận hồ sơ. Nếu byte MP4 hoặc biên nhận đã đổi, mở lại bản dựng
 và xuất đúng phiên bản trước khi lưu.
 
+**Sau khi tự đăng:** chọn lại đúng hồ sơ MP4 và mở **Ghi nhận bài đã đăng
+thủ công**. Chọn nền tảng, dán đường dẫn HTTPS đến bài đã đăng, nhập ngày
+quan sát UTC và lượt xem nếu đã thấy. Dùng URL đầy đủ thay vì đường dẫn
+chia sẻ rút gọn TikTok/Facebook. Ô trống là chưa biết, khác số 0. Mỗi bài
+có một mốc mỗi ngày UTC; không ghi đè hoặc chuyển bài sang SHA khác.
+Số liệu chỉ do bạn tự ghi, không phải thống kê API hoặc doanh thu đã xác
+minh. Nếu file dọc không còn xác minh được, lịch sử vẫn đọc được nhưng
+không ghi mốc mới cho file đó.
+
 ### Pilot Bắp: tách lỗi ảnh nguồn khỏi nhịp chuyển động
 
 Dùng kịch bản 12 giây có các dòng đánh số như `Cảnh 1 (0–2 giây): …`,

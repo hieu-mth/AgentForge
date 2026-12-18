@@ -9,6 +9,7 @@ import { chromium } from 'playwright-core';
 import { setTimeout as sleep } from 'node:timers/promises';
 import {checkLocalPortraitEdition} from './local-portrait-edition.mjs';
 import { checkPortraitManualHandoff } from './portrait-manual-handoff.mjs';
+import { checkPortraitObservations } from './portrait-observations.mjs';
 import { testCharacterDraft } from './character-draft.mjs';
 import { testComfyLauncher } from './comfy-launcher.mjs';
 import { motionFixtureSha, testPinnedMotionPreview } from './pinned-motion-preview.mjs';
@@ -2071,6 +2072,7 @@ try {
   await releasePage.close();
   console.log('SHA-bound release preview and local-only portrait crop: PASS');
   await checkPortraitManualHandoff(browser,origin);
+  await checkPortraitObservations(browser,origin);
   await checkLocalPortraitEdition(browser,origin,landscapeFixture);
 } finally {
   if (browser) await browser.close();
