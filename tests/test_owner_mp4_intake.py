@@ -7,6 +7,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
+from agentforge import ops_control
 from agentforge.api.routes import owner_mp4_intake as intake
 from agentforge.features.film_studio import draft_pipeline, owner_mp4, publishing
 from agentforge.features.media import render
@@ -20,10 +21,12 @@ class OwnerMP4IntakeTests(OwnerHttpFixture):
     def setUp(self):
         super().setUp()
         for target, name, value in [(draft_pipeline, "WORKSPACE_DIR", self.root / "workspace"),
-                                    (publishing, "DB", self.root / "publishing.sqlite3")]:
+                                    (publishing, "DB", self.root / "publishing.sqlite3"),
+                                    (ops_control, "STATE_FILE", self.root / "ops.json")]:
             scope = patch.object(target, name, value)
             scope.start()
             self.addCleanup(scope.stop)
+        self.server.allow_external_actions = True  # Explicitly opt in to running local test FFmpeg.
         self.login()
         self.addCleanup(lambda: self.req("POST", "/api/logout"))
 
@@ -82,6 +85,62 @@ class OwnerMP4IntakeTests(OwnerHttpFixture):
         self.assertEqual(list(owner_mp4.temp_root().iterdir()), [])
         self.assertEqual(self.req("GET", BASE)[1], {"stage": None})
         self.assertEqual(self.req("GET", SHELF)[1], {"editions": []})
+
+    def test_tools_and_ops_guards_reject_unread_body_and_pause_mid_receive(self):
+        with patch.object(owner_mp4, "probe", side_effect=AssertionError("Must not probe")) as probe:
+            # Content-Length promises bytes we never send. Denials must return without waiting.
+            self.server.allow_external_actions = False
+            status, body, _ = self.raw(length=2048, limit=1)
+            self.assertEqual((status, body["error"]), (403, "external_tools_disabled"))
+            self.assertIn("--allow-external-tools", body["message"])
+            self.server.allow_external_actions = True
+            ops_control.set_mode("PAUSED", confirm=True)
+            status, body, _ = self.raw(length=2048, limit=1)
+            self.assertEqual((status, body["error"]), (423, "operations_paused"))
+            ops_control.set_mode("ACTIVE", confirm=True)
+            client = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=4)
+            try:
+                client.putrequest("POST", BASE)
+                for key, value in {"Origin": "http://" + self.host, "Content-Type": "video/mp4",
+                                   "Content-Length": "2048", "Cookie": self.cookie,
+                                   "X-CSRF-Token": self.csrf}.items():
+                    client.putheader(key, value)
+                client.endheaders(b"0"*64)
+                deadline = time.monotonic() + 1
+                while not intake._SLOT.locked() and time.monotonic() < deadline:
+                    time.sleep(0.01)
+                self.assertTrue(intake._SLOT.locked(), "Expected a live body read before pausing")
+                ops_control.set_mode("PAUSED", confirm=True)
+                client.send(b"0"*(2048-64))
+                response = client.getresponse()
+                self.assertEqual(response.status, 423)
+                self.assertEqual(json.loads(response.read())["error"], "operations_paused")
+            finally:
+                client.close()
+            probe.assert_not_called()
+        self.assertEqual(list(owner_mp4.temp_root().iterdir()), [])
+        self.assertEqual(self.req("GET", BASE)[1], {"stage": None})
+        ops_control.set_mode("ACTIVE", confirm=True)
+        clip = self.fixture()
+        real_run = owner_mp4.subprocess.run
+
+        def pause_after_probe(*args, **kwargs):
+            result = real_run(*args, **kwargs)
+            ops_control.set_mode("PAUSED", confirm=True)
+            return result
+
+        with patch.object(owner_mp4.subprocess, "run", side_effect=pause_after_probe) as launched:
+            self.assertEqual(self.raw(clip)[0], 423)
+            self.assertEqual(launched.call_count, 1)  # ffprobe ran; FFmpeg decode never started.
+        self.assertEqual(list(owner_mp4.temp_root().iterdir()), [])
+        ops_control.set_mode("ACTIVE", confirm=True)
+        code, stage, _ = self.raw(clip)
+        self.assertEqual(code, 200, stage)
+        ops_control.set_mode("PAUSED", confirm=True)
+        self.assertEqual(self.req("GET", BASE)[1], {"stage": stage})
+        self.assertEqual(self.raw(path=stage["preview_url"], method="GET", headers=(("Range", "bytes=0-9"),))[0], 206)
+        self.assertEqual(self.req("GET", SHELF)[1], {"editions": []})
+        self.assertEqual(self.req("POST", BASE+"/discard", {"stage_id":stage["stage_id"]})[0], 200)
 
     def test_preview_sha_required_observations_preserved_after_tamper(self):
         clip = self.fixture()

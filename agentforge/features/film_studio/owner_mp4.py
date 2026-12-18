@@ -6,11 +6,11 @@ import json
 import math
 import os
 import re
-import shutil
 import subprocess
 import time
 from datetime import datetime, timezone
 from fractions import Fraction
+from itertools import islice
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -34,10 +34,12 @@ BAD_MEDIA = ("Chỉ nhận MP4 H.264 dọc 9:16, tối đa 1080 × 1920, 30 giâ
              "âm thanh AAC hoặc không có âm thanh.")
 
 
-def _run(tool, args, *, timeout):
+def _run(tool, args, *, timeout, before_tool):
     executable = render.find_media_tool(tool)
     if not executable:
         raise ValueError("Cần cài FFmpeg và ffprobe local để kiểm tra MP4.")
+    if before_tool is not None:
+        before_tool()
     try:
         result = subprocess.run([executable, "-v", "error", "-max_alloc", "67108864", *args],
                                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
@@ -58,12 +60,12 @@ def _seconds(seconds):
     return type(seconds) in (float, int) and math.isfinite(seconds) and 0 < seconds <= MAX_SECONDS
 
 
-def probe(path):
+def probe(path, *, before_tool=None):
     # Gate dimensions, stream count, duration and codecs BEFORE the full decode.
     raw = _run("ffprobe", [*_INPUT, "-show_entries", "stream=codec_type,codec_name,width,height,"
                           "pix_fmt,avg_frame_rate,duration,sample_aspect_ratio,sample_rate,channels:"
                           "stream_side_data=rotation:format=duration:format_tags=major_brand",
-                          "-of", "json", "-i", str(path)], timeout=10)
+                          "-of", "json", "-i", str(path)], timeout=10, before_tool=before_tool)
     try:
         info = json.loads(raw)
         streams = info["streams"]
@@ -96,7 +98,7 @@ def probe(path):
                           "-xerror", "-err_detect", "explode", "-threads", "2", "-filter_threads", "1",
                           *_INPUT, "-i", str(path), "-map", "0:v:0", "-map", "0:a:0?",
                           "-fps_mode", "passthrough", "-frames:v", str(MAX_FRAMES + 1),
-                          "-f", "null", "-"], timeout=30)
+                          "-f", "null", "-"], timeout=30, before_tool=before_tool)
     decoded = re.findall(rb"(?m)^frame=([0-9]+)\r?$", raw)
     if not decoded or not raw.rstrip().endswith(b"progress=end") or not 1 <= int(decoded[-1]) <= MAX_FRAMES:
         raise ValueError("Không xác minh được tất cả khung hình MP4.")
@@ -124,12 +126,21 @@ def cleanup_temporary():
             root = ensure_local_root(shelf._directory() / name)
             if not root.is_dir():
                 continue
-            for path in root.iterdir():
+            for path in islice(root.iterdir(), 64):
                 if not re.fullmatch(re.escape(prefix) + r"[a-z0-9_]{8}", path.name):
                     continue
                 try:
-                    if ensure_local_root(path).is_dir() and path.stat().st_mtime < cutoff:
-                        shutil.rmtree(path)
+                    if not ensure_local_root(path).is_dir() or path.stat().st_mtime >= cutoff:
+                        continue
+                    if prefix == ".probe-":
+                        ensure_local_root(path / "input.mp4").unlink(missing_ok=True)
+                    else:
+                        edition = ensure_local_root(path / "edition")
+                        if edition.is_dir():
+                            for filename in ("clip.mp4", "edition.json"):
+                                ensure_local_root(edition / filename).unlink(missing_ok=True)
+                            edition.rmdir()
+                    path.rmdir()  # Never recurse into unknown files or subdirectories.
                 except OSError:
                     continue
         except OSError:

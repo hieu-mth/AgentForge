@@ -18,10 +18,11 @@ let browser,server;
 try{
   server=spawn('python',['-u','-c',[
     'import sys', 'from functools import partial', 'from pathlib import Path',
-    'from agentforge.api.server import create_server',
+    'from agentforge.api.server import create_server', 'from agentforge import ops_control',
     'from agentforge.features.film_studio import draft_pipeline, production, publishing',
     'from agentforge.features.media import render',
     'root=Path(sys.argv[1])',
+    'ops_control.STATE_FILE=root/"ops.json"',
     'draft_pipeline.WORKSPACE_DIR=root/"workspace"',
     'draft_pipeline.DB=root/"drafts.sqlite3"',
     'publishing.DB=root/"publishing.sqlite3"',
@@ -29,7 +30,7 @@ try{
     'production.list_episodes=partial(production.list_episodes, film_root=root/"films")',
     'render._run_process([render._ffmpeg(),"-v","error","-f","lavfi","-i","testsrc2=s=180x320:r=24:d=1",'
       +'"-c:v","libx264","-threads","1","-movflags","+faststart",str(root/"portrait.mp4")],cwd=root,timeout=20)',
-    'server=create_server(0,owner_code=sys.argv[2])',
+    'server=create_server(0,owner_code=sys.argv[2],allow_external_actions=True)',
     'print(server.server_port,flush=True)', 'server.serve_forever()',
   ].join('\n'),temp,code],{cwd:root,stdio:['ignore','pipe','inherit'],windowsHide:true});
   const lines=createInterface({input:server.stdout});

@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from agentforge import ops_control
 from agentforge.api.routes.film_preview import _range
 from agentforge.features.film_studio import owner_mp4
 
@@ -23,6 +24,26 @@ _CHUNK = 64 * 1024
 
 class Busy(ValueError):
     pass
+
+
+class IntakeDenied(Exception):
+    def __init__(self, status, code, message):
+        super().__init__(message)
+        self.status = status
+        self.code = code
+
+
+def _require_intake(handler, owner):
+    if handler._session() is not owner:
+        raise IntakeDenied(401, "authentication_required", "Phiên Owner đã hết hạn.")
+    if not handler.server.allow_external_actions:
+        raise IntakeDenied(403, "external_tools_disabled",
+            "Khởi động AgentForge với --allow-external-tools để chạy kiểm tra MP4 bằng FFmpeg trên máy.")
+    try:
+        ops_control.require_active()
+    except PermissionError:
+        raise IntakeDenied(423, "operations_paused",
+            "Vận hành đang tạm dừng. Tiếp tục vận hành trước khi nhập MP4.") from None
 
 
 @dataclass
@@ -128,11 +149,14 @@ def _stage(handler, owner, size):
         raise Busy("Đang có clip chờ xử lý hoặc duyệt. Hãy quay lại cửa sổ đã nhập clip hoặc đợi bản xem trước hết hạn.")
     kept = False
     try:
+        owner_mp4.cleanup_temporary()
         # Private local file for FFmpeg's seekable input only; this path is never served.
         with TemporaryDirectory(prefix=".probe-", dir=owner_mp4.temp_root()) as temp:
             path = Path(temp) / "input.mp4"
             sha = _read(handler, path, size)
-            technical = owner_mp4.probe(path)
+            # The Owner may pause operations or log out while the bytes are arriving.
+            _require_intake(handler, owner)
+            technical = owner_mp4.probe(path, before_tool=lambda: _require_intake(handler, owner))
             with path.open("rb") as source:
                 video = source.read(size + 1)
             if len(video) != size or hashlib.sha256(video).hexdigest() != sha:
@@ -143,7 +167,7 @@ def _stage(handler, owner, size):
         stage = _Stage(stage_id, owner, video, sha, technical, time.monotonic() + STAGE_SECONDS, timer)
         with handler.server.auth_lock, _LOCK:
             if handler._session() is not owner:
-                raise PermissionError
+                raise IntakeDenied(401, "authentication_required", "Phiên Owner đã hết hạn.")
             _STAGE = stage
             try:
                 timer.start()
@@ -160,11 +184,14 @@ def _stage(handler, owner, size):
 def upload(handler, owner):
     """Only invoked after Host, Origin, Fetch Site, session and CSRF are checked."""
     try:
+        _require_intake(handler, owner)
         size = _length(handler)
         if not owner_mp4.MIN_BYTES <= size <= owner_mp4.MAX_BYTES:
             return handler._reply(413, {"message": "MP4 phải từ 1 KiB đến 16 MiB (giới hạn nhập local)."})
         data = _stage(handler, owner, size)
         return handler._reply(200, data)
+    except IntakeDenied as exc:
+        return handler._reply(exc.status, {"error": exc.code, "message": str(exc)})
     except Busy as exc:
         return handler._reply(409, {"message": str(exc)})
     except TimeoutError:
