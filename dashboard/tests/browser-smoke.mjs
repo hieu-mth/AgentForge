@@ -447,7 +447,13 @@ try {
   overviewDrafts=[{id:'d'.repeat(32),board:{title:'Video đã duyệt'},status:'APPROVED',video_sha:'fixture'}];
   await page2.goto(origin+'/dashboard/#/overview',{waitUntil:'networkidle'});
   await overview.getByText('Video đã duyệt',{exact:true}).waitFor();
-  await overview.getByRole('button',{name:'Xem MP4',exact:true}).waitFor();
+  await overview.getByRole('button',{name:'Xem MP4',exact:true}).click();
+  const overviewPreview=page2.getByRole('dialog',{name:'Video đã duyệt',exact:true});
+  if(await overviewPreview.getByRole('link',{name:'Tải MP4',exact:true}).getAttribute('href')!==
+    '/api/film/drafts/'+overviewDrafts[0].id+'/preview-fixture')
+    throw new Error('Overview must pin the legacy draft MP4 even without a receipt');
+  await overviewPreview.locator('.ant-modal-close').click();
+  await overviewPreview.waitFor({state:'hidden'});
   if(await overview.getByText('Chưa có video đã dựng hoặc tập phim trong workspace').count())
     throw new Error('Overview displayed an empty state despite a rendered draft');
   projectRows=[
@@ -1023,21 +1029,57 @@ try {
   await draftProgress.getByText('100%',{exact:true}).waitFor();
   await settings.locator('.draft-row-meta time[datetime="2026-06-20T03:00:00Z"]').waitFor();
   await settings.getByRole('tab',{name:/^Bản nháp đã hủy/}).waitFor({state:'hidden'});
-  await settings.route('**/api/film/drafts/*/preview*',route=>route.fulfill({status:404}));
-  await settings.getByRole('button',{name:'Xem video',exact:true}).click();
+  const stableMaster=draftFixture;
+  const masterBase='/api/film/drafts/'+stableMaster.id;
   const draftPreview=settings.getByRole('dialog',{name:'Ý tưởng mới'});
-  await draftPreview.getByRole('button',{name:'Duyệt bản nháp'}).waitFor();
-  await draftPreview.getByText('Không phát được MP4').waitFor();
-  await draftPreview.getByText('MP4 không có track âm thanh',{exact:true}).waitFor();
-  await draftPreview.getByRole('link',{name:'Tải phụ đề SRT riêng'}).waitFor();
-  if(await draftPreview.getByRole('button',{name:'Duyệt bản nháp'}).isEnabled())
-    throw new Error('A draft must not be approvable when its MP4 cannot play');
+  const staleMasterReads=[];
+  await settings.route('**/api/film/drafts/*/preview*',route=>{
+    staleMasterReads.push(new URL(route.request().url()).pathname);
+    return route.fulfill({status:404,json:{error:'film_preview_unavailable'}});
+  });
+  let resumeMasterList;
+  holdDraftRead=new Promise(resolve=>{resumeMasterList=resolve;});
+  try{
+    // A list refresh is in flight while this tab opens the snapshot its row still shows.
+    await Promise.all([settings.waitForRequest(r=>new URL(r.url()).pathname==='/api/film/drafts'),
+      settings.locator('.studio-drafts-list').getByRole('button',{name:'Làm mới',exact:false}).click()]);
+    await settings.getByRole('button',{name:'Xem video',exact:true}).click();
+    await draftPreview.getByText('Không phát được MP4',{exact:true}).waitFor();
+    await draftPreview.getByText('MP4 không có track âm thanh',{exact:true}).waitFor();
+    const masterLink=masterBase+'/preview-fixture-video-fixture-receipt';
+    if(!staleMasterReads.length||staleMasterReads.some(path=>path!==masterLink)||
+        await draftPreview.getByRole('link',{name:'Tải MP4',exact:true}).getAttribute('href')!==masterLink||
+        await draftPreview.getByRole('link',{name:'Tải biên nhận',exact:true}).getAttribute('href')!==masterBase+'/receipt-fixture-receipt'||
+        await draftPreview.getByRole('link',{name:'Tải phụ đề SRT riêng',exact:true}).getAttribute('href')!==masterBase+'/captions-fixture-srt-fixture-receipt')
+      throw new Error('Master preview and all export links must pin the opened revision');
+    for(const name of ['Duyệt bản nháp','Từ chối'])
+      if(await draftPreview.getByRole('button',{name,exact:true}).isEnabled())
+        throw new Error('A stale/unavailable draft must not offer review actions');
+
+    // The same draft ID is now a revised render; the open review must not silently replace it.
+    draftFixture={...stableMaster,video_sha:'fixture-new-video',receipt_sha:'fixture-new-receipt',
+      board:{...stableMaster.board,title:'Bản dựng ở tab khác'}};
+    resumeMasterList();
+    await draftPreview.getByText('Bản dựng đã thay đổi hoặc không còn khả dụng',{exact:true}).waitFor();
+    if(await draftPreview.getByRole('link',{name:'Tải MP4',exact:true}).count()||
+        await draftPreview.getByRole('button',{name:'Duyệt bản nháp',exact:true}).count()||
+        staleMasterReads.some(path=>path!==masterLink))
+      throw new Error('A refreshed revision must not replace the open player or export links');
+  }finally{
+    holdDraftRead=null;
+    resumeMasterList();
+    draftFixture=stableMaster;
+  }
   await settings.keyboard.press('Escape');
   await draftPreview.waitFor({state:'hidden'});
   await settings.unroute('**/api/film/drafts/*/preview*');
+  await Promise.all([settings.waitForResponse(r=>new URL(r.url()).pathname==='/api/film/drafts'),
+    settings.locator('.studio-drafts-list').getByRole('button',{name:'Làm mới',exact:false}).click()]);
+  await settings.getByRole('tab',{name:/^Ý tưởng mới/}).waitFor();
+  console.log('Master preview/exports pin one revision; a refreshed revision does not replace open review: PASS');
   // Synthetic red 32x18 VP8 fixture, not a user video. Browser must decode real media.
   const landscapeFixture=Buffer.from('GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQJChYECGFOAZwEAAAAAAAIvEU2bdLpNu4tTq4QVSalmU6yBoU27i1OrhBZUrmtTrIHWTbuMU6uEElTDZ1OsggEjTbuMU6uEHFO7a1OsggIZ7AEAAAAAAABZAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVSalmsCrXsYMPQkBNgIxMYXZmNjEuNy4xMDNXQYxMYXZmNjEuNy4xMDNEiYhAX0AAAAAAABZUrmvIrgEAAAAAAAA/14EBc8WIwyfe02zXx76cgQAitZyDdW5kiIEAhoVWX1ZQOIOBASPjg4QCe8hq4JCwgSC6gRKagQJVsIRVuYEBElTDZ/tzc59jwIBnyJlFo4dFTkNPREVSRIeMTGF2ZjYxLjcuMTAzc3PWY8CLY8WIwyfe02zXx75nyKFFo4dFTkNPREVSRIeUTGF2YzYxLjE5LjEwMSBsaWJ2cHhnyKFFo4hEVVJBVElPTkSHkzAwOjAwOjAwLjEyNTAwMDAwMAAfQ7Z18eeBAKO+gQAAgBADAJ0BKiAAEgAARwiFhYiFhIgCAgJ1qgP4A/oCCFkMvQD+/W7z/+OZNzDE/45t//FhPA4oyP/xUQCjlYEAKgCxAQABEBAAGAAYWC/0AAhwAKOVgQBTALEBAAEQEAAYABhYL/QACHAAHFO7a5G7j7OBALeK94EB8YIBo/CBAw==','base64');
-  await settings.route('**/api/film/drafts/*/caption-preview-fixture-srt',route=>
+  await settings.route('**/api/film/drafts/*/caption-preview-fixture-srt-fixture-receipt',route=>
     route.fulfill({contentType:'text/vtt',body:'WEBVTT\n\n00:00:00.000 --> 00:00:00.100\nBắp nghe tiếng snack\n'}));
   let cropPreviewLoads=0;
   await settings.route('**/api/film/drafts/*/preview*',route=>{

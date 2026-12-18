@@ -32,7 +32,7 @@ export async function checkLocalPortraitEdition(browser,origin,fixture){
         return route.fulfill({json:edition});
       }
       if(request.method()!=='GET'){unexpectedMutations++;return route.fulfill({status:403,json:{}});}
-      if([api+'/preview',variant,edition.preview_url,edition.source_url].includes(name))
+      if([api+'/preview-'+draft.video_sha+'-'+receipt,variant,edition.preview_url,edition.source_url].includes(name))
         return route.fulfill({contentType:'video/webm',body:fixture});
       if(name===local)return route.fulfill({json:{editions:saved?[edition]:[]}});
       if(name===local+'/'+editionId)return route.fulfill({json:edition});

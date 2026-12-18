@@ -284,6 +284,116 @@ class DraftPortraitTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "xác minh"):
                 portrait.export(job, edited)  # cached result still checks pins
 
+
+    def test_master_and_sidecars_pin_authenticated_reads_to_the_reviewed_revision(self):
+        from contextlib import closing
+        from http.client import HTTPConnection
+
+        from tests.owner_http_fixture import OwnerHttpFixture
+
+        if not render.find_media_tool("ffprobe"):
+            self.skipTest("ffprobe unavailable")
+        ffmpeg = render._ffmpeg()
+        owner = OwnerHttpFixture()
+        owner.setUp()
+        self.addCleanup(owner.doCleanups)
+        owner.login()
+        ident = "a"*32
+        root = owner.root
+        base = f"/api/film/drafts/{ident}"
+
+        def fetch_bytes(link, *, headers=None):
+            with closing(HTTPConnection("127.0.0.1", owner.server.server_port, timeout=8)) as client:
+                client.request("GET", link, headers={"Cookie": owner.cookie, **(headers or {})})
+                response = client.getresponse()
+                return response.status, response.read()
+
+        def version(number, color):
+            scenes = [{"shot_id": "b"*32, "frames": 24, "caption": "Bắp nhìn điện thoại"}]
+            job = {"id": ident, "status": "REVIEW", "storyboard_version": number,
+                   "brief": {"mode": "motion", "ratio": "16:9", "scene_count": 1, "seconds": 1},
+                   "board": {"title": "Bắp", "scenes": scenes},
+                   "planning_output": {"fps": 24, "max_frames": 120, "resolution": [160, 90]}}
+            path = draft._video_file(job)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            render._run_process([ffmpeg, "-v", "error", "-f", "lavfi", "-i", f"color={color}:s=160x90:r=24:d=1",
+                "-threads", "1", "-c:v", "libx264", str(path)], cwd=root)
+            movie = path.read_bytes()
+            captions = draft_timeline.captions(scenes, 24)
+            job.update(video_sha=draft._sha(movie), subtitle_sha=draft._sha(captions))
+            receipt = json.dumps({"version": number, "video_sha": job["video_sha"],
+                                  "subtitle_sha": job["subtitle_sha"]}).encode()
+            path.with_suffix(".receipt.json").write_bytes(receipt)
+            job["receipt_sha"] = draft._sha(receipt)
+            return job, path, movie, receipt, captions
+
+        def links(job):
+            video, receipt, subtitles = job["video_sha"], job["receipt_sha"], job["subtitle_sha"]
+            return [f"{base}/preview-{video}-{receipt}", f"{base}/receipt-{receipt}",
+                    f"{base}/captions-{subtitles}-{receipt}", f"{base}/caption-preview-{subtitles}-{receipt}"]
+
+        with (patch.object(draft, "WORKSPACE_DIR", root), patch.object(draft, "DB", root / "drafts.sqlite3")):
+            first, first_path, movie, receipt, captions = version(1, "red")
+            second, second_path, next_movie, next_receipt, next_captions = version(2, "blue")
+            self.assertNotEqual(first["video_sha"], second["video_sha"])
+            self.assertEqual(captions, next_captions)  # Same text must not rebind its URL to another master.
+            old_preview, old_receipt, old_srt, old_vtt = links(first)
+            next_preview, next_receipt_url, next_srt, next_vtt = links(second)
+            draft._save(first)
+            self.assertEqual(owner.req("GET", old_preview, cookie=False)[0], 401)
+            self.assertEqual(owner.req("GET", old_preview[:-64] + "0"*64)[0], 404)
+            before_watch = owner.req("POST", base + "/approve", {"sha256": first["video_sha"]})
+            self.assertEqual((before_watch[0], before_watch[1]["error"]), (400, "PermissionError"))
+            self.assertEqual(fetch_bytes(old_preview), (200, movie))
+            self.assertEqual(fetch_bytes(old_preview, headers={"Range": "bytes=0-63"}), (206, movie[:64]))
+            self.assertEqual(fetch_bytes(old_receipt), (200, receipt))
+            self.assertEqual(fetch_bytes(old_srt), (200, captions))
+            self.assertEqual(fetch_bytes(old_vtt), (200, draft_timeline.caption_preview(first["board"]["scenes"], 24)))
+
+            # Another tab commits a different render. Old files remain intact.
+            draft._save(second)
+            for path in links(first):
+                with self.subTest(path=path):
+                    self.assertEqual(fetch_bytes(path)[0], 404)
+            for action in ("approve", "reject"):
+                old_review = owner.req("POST", base + "/" + action, {"sha256": first["video_sha"]})
+                new_review = owner.req("POST", base + "/" + action, {"sha256": second["video_sha"]})
+                self.assertEqual((old_review[0], old_review[1]["error"]), (400, "ValueError"))
+                self.assertEqual((new_review[0], new_review[1]["error"]), (400, "PermissionError"))
+            self.assertEqual(draft._read(ident)["status"], "REVIEW")
+            self.assertEqual(first_path.read_bytes(), movie)
+
+            self.assertEqual(fetch_bytes(next_preview), (200, next_movie))
+            self.assertEqual(fetch_bytes(next_receipt_url), (200, next_receipt))
+            self.assertEqual(fetch_bytes(next_srt), (200, next_captions))
+            self.assertEqual(fetch_bytes(next_vtt)[0], 200)
+            self.assertEqual(fetch_bytes(base + "/preview"), (200, next_movie))
+            self.assertEqual(fetch_bytes(base + "/receipt"), (200, next_receipt))
+            self.assertEqual(fetch_bytes(base + "/captions"), (200, next_captions))
+            self.assertEqual(fetch_bytes(base + "/caption-preview-" + second["subtitle_sha"])[0], 200)
+            self.assertEqual(owner.req("POST", base + "/approve", {"sha256": second["video_sha"]})[0], 200)
+            self.assertEqual(draft._read(ident)["status"], "APPROVED")
+            self.assertEqual(second_path.read_bytes(), next_movie)
+            record = second_path.with_suffix(".receipt.json")
+            record.write_bytes(b"changed fixture receipt")
+            for path in links(second):
+                with self.subTest(path=path):
+                    self.assertEqual(fetch_bytes(path)[0], 404)
+            record.write_bytes(next_receipt)
+            changed_caption = dict(second, board=dict(second["board"], scenes=[
+                dict(second["board"]["scenes"][0], caption="Sai phụ đề")]))
+            draft._save(changed_caption)
+            self.assertEqual(fetch_bytes(next_srt)[0], 404)
+            self.assertEqual(fetch_bytes(next_vtt)[0], 404)
+
+            legacy = {"id": "c"*32, "status": "APPROVED", "brief": {}, "video_sha": second["video_sha"]}
+            legacy_path = draft._video_file(legacy)
+            legacy_path.parent.mkdir(parents=True)
+            legacy_path.write_bytes(next_movie)
+            draft._save(legacy)
+            self.assertEqual(fetch_bytes(f"/api/film/drafts/{legacy['id']}/preview-{legacy['video_sha']}"),
+                             (200, next_movie))
+
     def test_owner_api_only_allows_confirmed_local_post_and_serves_exact_bytes(self):
         from tests.owner_http_fixture import OwnerHttpFixture
 
