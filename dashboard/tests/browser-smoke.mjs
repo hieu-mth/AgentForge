@@ -12,6 +12,7 @@ import { checkPortraitManualHandoff } from './portrait-manual-handoff.mjs';
 import { checkPortraitObservations } from './portrait-observations.mjs';
 import { testCharacterDraft } from './character-draft.mjs';
 import { testComfyLauncher } from './comfy-launcher.mjs';
+import { motionFixtureSha, testPinnedMotionPreview } from './pinned-motion-preview.mjs';
 
 const port = 5197;
 const origin = 'http://127.0.0.1:' + port;
@@ -1207,7 +1208,8 @@ try {
     {...draftFixture,id:'d'.repeat(32),status:'REJECTED',storyboard_version:undefined,
       brief:{...draftFixture.brief,mode:'still'},board:{...draftFixture.board,title:'Bản ảnh tĩnh đã từ chối'}},
     {...draftFixture,id:'e'.repeat(32),status:'APPROVED',
-      board:{...draftFixture.board,title:'Storyboard đã duyệt'}},
+      board:{...draftFixture.board,title:'Storyboard đã duyệt',scenes:[
+        {...draftFixture.board.scenes[0],motion_sha:motionFixtureSha(rawWindow)},...draftFixture.board.scenes.slice(1)]}},
     {...draftFixture,id:'f'.repeat(32),status:'APPROVED',duration_plan:{content_scene_count:2,
       creative_plan:{scenes:[{creative_shots:[{}]},{creative_shots:[{}]}]}},
       brief:{...draftFixture.brief,idea:authoredParts.join(''),scene_count:4},
@@ -1226,6 +1228,7 @@ try {
   await archivedStoryboard.getByRole('heading',{name:'Cảnh 1',exact:true}).waitFor();
   if(await archivedStoryboard.getByRole('button',{name:/^(Sửa cảnh|AI viết lại|Thêm cảnh|Bỏ cảnh)$/}).count())
     throw new Error('Approved storyboard shows editing controls');
+  await testPinnedMotionPreview(settings,archivedStoryboard,archivedDrafts[1].id,rawWindow,landscapeFixture);
   await settings.keyboard.press('Escape');
   await archivedStoryboard.waitFor({state:'hidden'});
   const authoredRow=settings.getByRole('tab',{name:/^Mèo và bướm/});
