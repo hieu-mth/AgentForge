@@ -205,7 +205,7 @@ export function Publishing({mutate,data}) {
               loading={inspection?.id===r.release_id&&!inspection.error}>Inspect SHA</Button>},
         ]}/>}
     </Card>
-    <PublishingLocalPortraits/>
+    <PublishingLocalPortraits mutate={mutate}/>
     <Card title="Chuẩn bị hồ sơ upload từ phim đã qua FFmpeg QA">
       <Form form={prepareForm} layout="vertical" onFinish={prepare}
         initialValues={{rights_attested:false,owner_watched:false,

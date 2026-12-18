@@ -4,11 +4,12 @@ import {api} from '../api.js';
 import {useResource,useReadSequence} from '../use_resource.jsx';
 import {StudioPreview} from './StudioPreview.jsx';
 import {PortraitManualHandoff} from './PortraitManualHandoff.jsx';
+import {PortraitObservations} from './PortraitObservations.jsx';
 
 const path='/api/publishing/local-portraits';
 const duration=record=>new Intl.NumberFormat('vi-VN',{maximumFractionDigits:2}).format(record.stream_seconds)+' s';
 
-export function PublishingLocalPortraits(){
+export function PublishingLocalPortraits({mutate}){
   const {data,error:loadError,reload}=useResource(path);
   const [selected,setSelected]=useState(null);
   const [detail,setDetail]=useState(null);
@@ -52,5 +53,6 @@ export function PublishingLocalPortraits(){
       <Space wrap><a href={detail.source_url} target="_blank" rel="noreferrer">Xem bản dựng gốc</a>
         <span className="env-muted">File riêng để đối chiếu, không phải bản dọc để đăng.</span></Space>
     </section>}
+    {selected&&!busy&&<PortraitObservations key={selected} editionId={selected} edition={detail} mutate={mutate}/>}
   </Card>;
 }
