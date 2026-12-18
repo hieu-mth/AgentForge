@@ -5,7 +5,7 @@ import {DownloadOutlined} from '@ant-design/icons';
 
 const previewRates=[0.5,0.75,1,1.25,1.5,1.75,2];
 
-export function StudioPreview({url,filename,label,reviewActions,initiallyOpen=false,portraitPreview=false,captionsUrl,pacingPreview=false,onPlayable}){
+export function StudioPreview({url,filename,label,reviewActions,initiallyOpen=false,portraitPreview=false,captionsUrl,pacingPreview=false,onPlayable,prominentDownload=false}){
   const [preview,setPreview]=useState(initiallyOpen?'open':'idle');
   const [playable,setPlayable]=useState(false);
   const [captionError,setCaptionError]=useState(false);
@@ -19,14 +19,15 @@ export function StudioPreview({url,filename,label,reviewActions,initiallyOpen=fa
   return <>
     <div className="studio-preview-actions">
       <Space wrap>
-        {preview!=='open'&&<Button type={reviewActions?'default':'primary'} onClick={()=>{setPlayable(false);setCaptionError(false);setPreview('open');}}>
+        {preview!=='open'&&<Button type={reviewActions||prominentDownload?'default':'primary'} onClick={()=>{setPlayable(false);setCaptionError(false);setPreview('open');}}>
           {preview==='error'?'Thử xem lại':label}
         </Button>}
         {typeof reviewActions==='function'?reviewActions(playable):reviewActions}
       </Space>
       <AppTooltip title="Tải MP4">
-        <Button size="small" aria-label="Tải MP4" icon={<DownloadOutlined aria-hidden="true"/>}
-          href={url} download={filename}/>
+        <Button size={prominentDownload?'middle':'small'} type={prominentDownload?'primary':'default'}
+          aria-label="Tải MP4" icon={<DownloadOutlined aria-hidden="true"/>}
+          href={url} download={filename}>{prominentDownload?'Tải MP4':null}</Button>
       </AppTooltip>
     </div>
     {portraitPreview&&preview==='open'&&<div className="studio-framing-tools">

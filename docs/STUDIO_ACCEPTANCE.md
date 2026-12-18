@@ -220,11 +220,15 @@ lại ở 1×. Có thể xuất video im lặng nếu đó là chủ ý.
 **Lưu đúng phiên bản dọc để dùng sau:** với bản dựng gốc đã duyệt, xem clip 9:16,
 mở **Lưu hồ sơ bản dọc trên máy** và xác nhận đã xem đúng MP4 và có quyền
 dùng hình/tiếng. Clip và bản dựng gốc vẫn tách riêng. Trong **Kênh xuất
-bản → Hồ sơ bản dọc trên máy**, mở lại đúng file sẽ tải hoặc xem bản dựng gốc.
-Hồ sơ này không phải lần đăng hay hồ sơ upload YouTube; không có phụ đề SRT
-gốc đính kèm vào bản dọc. Clip đã xuất trước khi có biên nhận dọc vẫn tải được,
-nhưng không tự nhận hồ sơ. Nếu byte MP4 hoặc biên nhận đã đổi, mở lại bản
-dựng và xuất đúng phiên bản trước khi lưu.
+bản → Hồ sơ bản dọc trên máy**, tải đúng MP4 đã xem. Tệp dọc có tên
+`clip-doc-<16 ký tự đầu SHA>.mp4`; bản dựng gốc là file riêng để đối chiếu.
+Mở **Chuẩn bị đăng thủ công** để kiểm tra khung, tiếng và phụ đề, soạn/sao
+chép mô tả không lưu và mở TikTok Studio, YouTube Studio hoặc Meta Business
+Suite. AgentForge không gửi file hay mô tả sang nền tảng và không xác minh
+điều kiện kiếm tiền. Đây không phải hồ sơ upload YouTube; không có SRT đi
+kèm bản dọc. Clip đã xuất trước khi có biên nhận dọc vẫn tải được, nhưng
+không tự nhận hồ sơ. Nếu byte MP4 hoặc biên nhận đã đổi, mở lại bản dựng
+và xuất đúng phiên bản trước khi lưu.
 
 ### Pilot Bắp: tách lỗi ảnh nguồn khỏi nhịp chuyển động
 
