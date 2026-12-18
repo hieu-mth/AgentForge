@@ -4,6 +4,7 @@ import {CheckSquareOutlined,ClockCircleOutlined,PlayCircleOutlined,VideoCameraOu
 import {SectionTitle,SettingsStatus,Stat} from '../components/settings.jsx';
 import {useResource,ResourceStatus} from '../use_resource.jsx';
 import {StudioPreview} from './StudioPreview.jsx';
+import {draftAssetUrls} from './studioDraftAssets.js';
 import {draftTitle} from './scriptPresentation.js';
 import {productionUsage} from './productionUsage.js';
 
@@ -102,7 +103,7 @@ export function Overview({onNavigate}){
       </Card>}
     {preview&&<Modal open title={draftTitle(preview)} footer={null}
       onCancel={()=>setPreview(null)}>
-      <StudioPreview url={'/api/film/drafts/'+preview.id+'/preview?v='+preview.video_sha}
+      <StudioPreview url={draftAssetUrls(preview).video}
         filename="draft.mp4" label="Xem MP4" initiallyOpen/>
     </Modal>}
   </div>;

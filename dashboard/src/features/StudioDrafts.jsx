@@ -8,6 +8,7 @@ import {useResource,ResourceStatus} from '../use_resource.jsx';
 import {api,requestError} from '../api.js';
 import {formatMemory,formatVram} from '../environment_format.js';
 import {StudioPreview} from './StudioPreview.jsx';
+import {draftAssetUrls,draftAssetRevision} from './studioDraftAssets.js';
 import {StudioAudioCheck} from './StudioAudioCheck.jsx';
 import {StudioPortrait} from './StudioPortrait.jsx';
 import {StudioStillUpload} from './StudioStillUpload.jsx';
@@ -115,7 +116,7 @@ export function StudioDrafts({mutate,onCharacters}) {
   }
   const [missing,setMissing]=useState([]);
   const [filter,setFilter]=useState('work');
-  const [previewId,setPreviewId]=useState(null);
+  const [openedPreview,setOpenedPreview]=useState(null);
   const [selectedId,setSelectedId]=useState(null);
   const [storyboardSelection,setStoryboardSelection]=useState(null);
   const storyboardId=storyboardSelection?.id;
@@ -131,7 +132,9 @@ export function StudioDrafts({mutate,onCharacters}) {
   const drafts=Array.isArray(data?.drafts)?data.drafts.filter(job=>!missing.includes(job.id)):[];
   const visibleDrafts=drafts.filter(job=>historyStates.has(job.status)===(filter==='history'))
     .sort((a,b)=>draftTime(b)-draftTime(a));
-  const preview=drafts.find(job=>job.id===previewId&&job.video_sha);
+  const preview=openedPreview&&drafts.find(job=>job.id===openedPreview.id&&job.video_sha&&
+    draftAssetRevision(job)===draftAssetRevision(openedPreview));
+  const previewAssets=preview?draftAssetUrls(preview):null;
   const audioTrack=preview?.draft_output_audio?.video_sha===preview?.video_sha
     ?preview?.draft_output_audio?.track_present:undefined;
   const listError=resource.error?draftError(resource.error):
@@ -148,7 +151,7 @@ export function StudioDrafts({mutate,onCharacters}) {
   const running=!listError&&Boolean(active);
   const repairSound=preview?.status==='REVIEW'&&preview.storyboard_version&&preview.board?.scenes.length>0&&
     !pending&&!running&&!preview.board.scenes.some(scene=>Object.hasOwn(scene,'edit_window'))
-    ?()=>{setPreviewId(null);openStoryboard(preview,0,'source');}:undefined;
+    ?()=>{setOpenedPreview(null);openStoryboard(preview,0,'source');}:undefined;
   const queued=drafts.filter(job=>job.status==='QUEUED').length;
   const waiting=drafts.filter(job=>['WAITING_RESOURCES','WAITING_CLOUD_RESOURCES'].includes(job.status)).length;
   useEffect(()=>{
@@ -231,7 +234,7 @@ export function StudioDrafts({mutate,onCharacters}) {
       {key:'storyboard',available:job.board,label:job.status==='IMAGE_REVIEW'?'Xem ảnh nguồn':'Xem storyboard',icon:<FileTextOutlined/>,open:()=>{
         openStoryboard(job);
       }},
-      {key:'video',available:job.video_sha,label:'Xem video',icon:<PlayCircleOutlined/>,open:()=>setPreviewId(job.id)},
+      {key:'video',available:job.video_sha,label:'Xem video',icon:<PlayCircleOutlined/>,open:()=>setOpenedPreview(job)},
     ].filter(view=>view.available);
     return <>
       {views.map(view=><AppTooltip key={view.key} title={view.label}>
@@ -304,7 +307,7 @@ export function StudioDrafts({mutate,onCharacters}) {
       <StudioStage job={featured??visibleDrafts[0]} labels={labels}
         onWrite={()=>scriptRef.current?.focus()}
         onFailure={job=>{setSelectedId(job.id);filmsRef.current?.scrollIntoView({block:'nearest'});}}
-        onStoryboard={openStoryboard} onVideo={job=>setPreviewId(job.id)}/>
+        onStoryboard={openStoryboard} onVideo={setOpenedPreview}/>
       <StudioBriefForm hub={hub} blocked={pending} submitting={creating} waiting={waiting}
         onCharacters={onCharacters} onSubmit={submit} scriptRef={scriptRef}/>
     </div>
@@ -493,21 +496,21 @@ export function StudioDrafts({mutate,onCharacters}) {
       <StudioPreview key={scenePreview.sha} initiallyOpen portraitPreview pacingPreview label="Xem clip chuyển động" filename="motion.mp4"
         url={API+'/'+scenePreview.id+'/motion-'+scenePreview.index+'-'+scenePreview.sha}/>
     </Modal>}
-    {preview&&<Modal open className="notice-flow-dialog" title={draftTitle(preview)} footer={null}
-      onCancel={()=>setPreviewId(null)}>
-      <StudioPreview key={preview.video_sha+':'+(preview.subtitle_sha??'')} url={API+'/'+preview.id+'/preview?v='+preview.video_sha}
+    {openedPreview&&<Modal open className="notice-flow-dialog" title={draftTitle(openedPreview)} footer={null}
+      onCancel={()=>setOpenedPreview(null)}>
+      {preview?<><StudioPreview key={draftAssetRevision(preview)} url={previewAssets.video}
         filename="draft.mp4" label="Xem bản nháp MP4" initiallyOpen pacingPreview
-        captionsUrl={preview.subtitle_sha?API+'/'+preview.id+'/caption-preview-'+preview.subtitle_sha:undefined}
+        captionsUrl={previewAssets.captionPreview}
         portraitPreview={preview.brief.ratio==='16:9'} reviewActions={preview.status==='REVIEW'?playable=><>
         <Button type="primary" disabled={pending||!playable} onClick={()=>modal.confirm({
           title:'Xác nhận đã xem bản dựng?',
           content:audioTrack===false?'MP4 không có track âm thanh. Chỉ duyệt nếu bạn chủ ý để clip im lặng và đã kiểm tra các cảnh, điểm cắt và đoạn kết.':
             'Chỉ duyệt khi đã xem hình, điểm cắt, đoạn kết và kiểm tra tiếng/phụ đề theo kịch bản. Kiểm tra kỹ thuật không đánh giá nội dung.',
           okText:'Xác nhận duyệt',cancelText:'Xem lại',
-          onOk:()=>run('/'+preview.id+'/approve',{sha256:preview.video_sha},()=>setPreviewId(null)),
+          onOk:()=>run('/'+preview.id+'/approve',{sha256:preview.video_sha},()=>setOpenedPreview(null)),
         })}>Duyệt bản nháp</Button>
-        <Button danger disabled={pending}
-          onClick={()=>run('/'+preview.id+'/reject',{sha256:preview.video_sha},()=>setPreviewId(null))}>Từ chối</Button>
+        <Button danger disabled={pending||!playable}
+          onClick={()=>run('/'+preview.id+'/reject',{sha256:preview.video_sha},()=>setOpenedPreview(null))}>Từ chối</Button>
       </>:null}/>
       <StudioAudioCheck key={preview.video_sha+':'+preview.receipt_sha} draft={preview} mutate={mutate}
         trackPresent={audioTrack} onRepair={repairSound}/>
@@ -516,9 +519,10 @@ export function StudioDrafts({mutate,onCharacters}) {
       {preview.receipt_sha&&<Space wrap>
         <Tag>Kỹ thuật đã xác minh</Tag>
         <Tag>{preview.status==='APPROVED'?'Chủ dự án đã duyệt':preview.status==='REJECTED'?'Đã từ chối':'Nội dung chưa được duyệt'}</Tag>
-        <a href={API+'/'+preview.id+'/receipt'}>Tải biên nhận</a>
-        {preview.subtitle_sha&&<a href={API+'/'+preview.id+'/captions'}>Tải phụ đề SRT riêng</a>}
-      </Space>}
+        <a href={previewAssets.receipt}>Tải biên nhận</a>
+        {previewAssets.captions&&<a href={previewAssets.captions}>Tải phụ đề SRT riêng</a>}
+      </Space>}</>:<Alert type="warning" showIcon message="Bản dựng đã thay đổi hoặc không còn khả dụng"
+        description="Đóng cửa sổ này, làm mới danh sách rồi mở lại phiên bản cần xem. Video đang duyệt không tự đổi."/>}
     </Modal>}
     {stillUpload&&<StudioStillUpload index={stillUpload.index} error={error} busy={pending}
       onClose={()=>{setStillUpload(null);setError(null);}}

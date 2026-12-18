@@ -28,12 +28,20 @@ def dispatch(self, route):
         if parts[5] == "cloud-jobs":
             from agentforge.features.film_studio import draft_motion_cloud
             return self._reply(200, {"jobs": draft_motion_cloud.reconciliation_jobs(job)})
-        if parts[5] == "preview":
+        leaf = parts[5]
+        video_sha, receipt_sha = job.get("video_sha"), job.get("receipt_sha")
+        receipt_pin = f"-{receipt_sha}" if receipt_sha else ""
+        if leaf == "preview" or leaf.startswith("preview-"):
+            if not video_sha or leaf not in {"preview", f"preview-{video_sha}{receipt_pin}"}:
+                return self._blocked(404, "film_preview_unavailable")
+
             def verify(stream):
                 draft_pipeline.verify_video(job, stream)
                 self._session().setdefault("draft_previews", {})[job["id"]] = job["video_sha"]
             return _serve(self, draft_pipeline.video_path(job), draft_pipeline.MAX_VIDEO, "draft.mp4", verify)
-        if parts[5] == "receipt":
+        if leaf == "receipt" or leaf.startswith("receipt-"):
+            if not receipt_sha or leaf not in {"receipt", f"receipt-{receipt_sha}"}:
+                return self._blocked(404, "film_preview_unavailable")
             return self._reply(200, draft_pipeline.verified_receipt(job), mime="application/json",
                                headers=(("Content-Disposition", 'attachment; filename="draft.receipt.json"'),))
         if parts[5].startswith("portrait-"):
@@ -47,14 +55,15 @@ def dispatch(self, route):
 
             return _serve(self, path, draft_pipeline.MAX_VIDEO, "clip-doc.mp4", verify_portrait)
         subtitle_sha = job.get("subtitle_sha")
-        if subtitle_sha and parts[5] in {"captions", "caption-preview-" + subtitle_sha}:
+        vtt = f"caption-preview-{subtitle_sha}"
+        if subtitle_sha and leaf in {"captions", f"captions-{subtitle_sha}{receipt_pin}", vtt, vtt + receipt_pin}:
             from agentforge.features.film_studio import draft_timeline
             draft_pipeline.verified_receipt(job)
             scenes, fps = job["board"]["scenes"], draft_timeline.job_fps(job)
             captions = draft_timeline.captions(scenes, fps)
             if draft_pipeline._sha(captions) != job["subtitle_sha"]:
                 raise ValueError("Draft subtitle hash mismatch")
-            if parts[5] != "captions":
+            if leaf.startswith("caption-preview-"):
                 return self._reply(200, draft_timeline.caption_preview(scenes, fps), mime="text/vtt; charset=utf-8")
             return self._reply(200, captions, mime="application/x-subrip",
                                headers=(("Content-Disposition", 'attachment; filename="captions.srt"'),))
