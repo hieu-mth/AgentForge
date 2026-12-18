@@ -491,7 +491,7 @@ export function StudioDrafts({mutate,onCharacters}) {
     {scenePreview&&<Modal open title={'Chuyển động cảnh '+(scenePreview.index+1)} footer={null}
       onCancel={()=>setScenePreview(null)}>
       <StudioPreview key={scenePreview.sha} initiallyOpen portraitPreview pacingPreview label="Xem clip chuyển động" filename="motion.mp4"
-        url={API+'/'+scenePreview.id+'/motion-'+scenePreview.index+'?v='+scenePreview.sha}/>
+        url={API+'/'+scenePreview.id+'/motion-'+scenePreview.index+'-'+scenePreview.sha}/>
     </Modal>}
     {preview&&<Modal open className="notice-flow-dialog" title={draftTitle(preview)} footer={null}
       onCancel={()=>setPreviewId(null)}>

@@ -162,6 +162,7 @@ class DraftPortraitTests(unittest.TestCase):
 
     def test_late_reaction_only_replaces_selected_frames_and_preserves_master_audio(self):
         from contextlib import closing
+        from http.client import HTTPConnection
         from agentforge.features.film_studio import draft_motion_cloud as cloud
         from tests.owner_http_fixture import OwnerHttpFixture
 
@@ -201,11 +202,14 @@ class DraftPortraitTests(unittest.TestCase):
             with closing(cloud._db(True)) as db, db:
                 db.execute("INSERT INTO jobs (id, production, state, output_sha, seconds) VALUES (?, ?, 'VERIFIED', ?, 5)",
                            (scene["motion_job"], job["id"], scene["motion_sha"]))
-                scenes[2].update(motion_job="e"*32, motion_sha=scene["motion_sha"])
+                scenes[2].update(motion_job="e"*32)
                 another = source.parent / ("cloud-" + scenes[2]["motion_job"] + ".mp4")
-                another.write_bytes(clip.read_bytes())
+                render._run_process([ffmpeg, "-v", "error", "-f", "lavfi", "-i",
+                    "color=lime:s=320x180:r=24:d=5,drawbox=w=iw:h=ih:color=blue:t=fill:enable='gte(n,96)'",
+                    "-threads", "1", "-c:v", "libx264", str(another)], cwd=root)
+                scenes[2]["motion_sha"] = portrait.short_export._sha(another)
                 db.execute("INSERT INTO jobs (id, production, state, output_sha, seconds) VALUES (?, ?, 'VERIFIED', ?, 5)",
-                           (scenes[2]["motion_job"], job["id"], scene["motion_sha"]))
+                           (scenes[2]["motion_job"], job["id"], scenes[2]["motion_sha"]))
             job["video_sha"] = portrait.short_export._sha(source)
             job["approved_storyboard_sha"] = draft_timeline.digest(job)
             job["subtitle_sha"] = draft._sha(draft_timeline.captions(scenes, fps))
@@ -219,10 +223,22 @@ class DraftPortraitTests(unittest.TestCase):
                        "framing": ["pad", "crop-right", "pad"], "burn_captions": True}
             edited = dict(request, source_windows=[window])
             endpoint = "/api/film/drafts/" + job["id"] + "/motion-1-"
-            with patch.object(draft, "_read", return_value=job):
+            def get_motion_bytes(link):
+                with closing(HTTPConnection("127.0.0.1", owner.server.server_port, timeout=8)) as client:
+                    client.request("GET", link, headers={"Cookie": owner.cookie})
+                    response = client.getresponse()
+                    return response.status, response.read()
+
+            reviewed_link = endpoint + scene["motion_sha"]
+            with patch.object(draft, "_read", return_value=job) as read_draft:
                 self.assertEqual(owner.req("GET", endpoint+"a"*64)[0], 404)
-                self.assertEqual(owner.req("GET", endpoint+scene["motion_sha"], range_header="bytes=0-31")[0], 206)
-                self.assertEqual(owner.req("GET", endpoint[:-1], range_header="bytes=0-31")[0], 206)
+                self.assertEqual(owner.req("GET", reviewed_link, range_header="bytes=0-31")[0], 206)
+                self.assertEqual(get_motion_bytes(reviewed_link), (200, clip.read_bytes()))
+                # A second tab moved a different verified source into index 1.
+                read_draft.return_value = dict(job, board=dict(job["board"], scenes=[scenes[0], scenes[2], scene]))
+                self.assertEqual(owner.req("GET", reviewed_link)[:2], (404, {"error": "film_preview_unavailable"}))
+                self.assertEqual(get_motion_bytes(endpoint+scenes[2]["motion_sha"]), (200, another.read_bytes()))
+                self.assertEqual(get_motion_bytes(endpoint[:-1]), (200, another.read_bytes()))
             for invalid in ([dict(window, start_frame=True)], [dict(window, start_frame=-1)], [window, window],
                             [dict(window, start_frame=73)], [dict(window, motion_sha="f"*64)], [dict(window, path="x")]):
                 with self.assertRaises(ValueError):
@@ -251,7 +267,8 @@ class DraftPortraitTests(unittest.TestCase):
             self.assertEqual(pixels(default), [0]*96)
             expected = [0]*24 + [1]*36 + [2]*12 + [0]*24
             self.assertEqual(pixels(changed), expected)
-            last = dict(window, index=2, shot_id=scenes[2]["shot_id"], start_frame=96)
+            last = dict(window, index=2, shot_id=scenes[2]["shot_id"],
+                        motion_sha=scenes[2]["motion_sha"], start_frame=96)
             adjusted = portrait.export(job, dict(edited, source_windows=[window, last], speed_percent=125))
             multi = expected[:72] + [2]*24
             self.assertEqual(pixels(adjusted), [color for i, color in enumerate(multi) if i % 5 != 2])
