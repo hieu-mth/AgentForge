@@ -17,7 +17,7 @@ npm.cmd run build --prefix dashboard
 .\.venv\Scripts\python.exe -m agentforge --port 8780
 ```
 
-Mở http://127.0.0.1:8780/dashboard/ và đăng nhập bằng mã Owner in tại terminal. Bật `--allow-external-tools` khi chủ động tạo storyboard, gọi thử model hoặc chạy production. Quyền gọi local/cloud vẫn được kiểm tra trong Model Hub.
+Mở http://127.0.0.1:8780/dashboard/ và đăng nhập bằng mã Owner in tại terminal. Bật `--allow-external-tools` khi chủ động tạo storyboard, gọi thử model, chạy production hoặc kiểm tra MP4 nhập từ máy bằng FFmpeg. Quyền gọi local/cloud vẫn được kiểm tra trong Model Hub.
 
 ## Quy trình sử dụng
 

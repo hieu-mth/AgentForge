@@ -16,19 +16,21 @@ export async function api(path, {method='GET', body, csrf, timeoutMs=15000} = {}
   if (!path.startsWith('/api/') || path.includes('://') || path.includes('..')) {
     throw new Error('Invalid local API route');
   }
+  const rawMP4=method==='POST'&&path==='/api/publishing/local-portraits/import';
+  if(rawMP4&&!(body instanceof Blob))throw new Error('Chọn một tệp MP4 từ máy.');
   const headers = {};
   if (method !== 'GET') {
-    headers['Content-Type'] = 'application/json';
+    headers['Content-Type'] = rawMP4?'video/mp4':'application/json';
     if (csrf) headers['X-CSRF-Token'] = csrf;
   }
   const revision = authRevision;
   const controller = new AbortController();
-  // POST may run a long Owner-authorized tool. Never time it out and imply it failed.
-  const timer = method === 'GET' ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  // Only the bounded, unconfirmed MP4 staging POST gets a timer; other writes are unchanged.
+  const timer = method==='GET'||rawMP4 ? setTimeout(() => controller.abort(), rawMP4?60000:timeoutMs) : null;
   let response, payload;
   try {
     response = await fetch(path, { method, credentials:'same-origin', signal:controller.signal,
-      headers, body: method === 'GET' ? undefined : JSON.stringify(body ?? {}) });
+      headers, body: method==='GET'?undefined:rawMP4?body:JSON.stringify(body??{}) });
     // Expire on headers, even if an unauthorized response body stalls or is invalid.
     if(response.status===401&&revision===authRevision){
       authRevision++;
@@ -45,7 +47,9 @@ export async function api(path, {method='GET', body, csrf, timeoutMs=15000} = {}
     });
   } catch (cause) {
     if(cause.code==='INVALID_API_RESPONSE')throw cause;
-    const error = new Error(method!=='GET'
+    const error = new Error(rawMP4
+      ? 'Mất kết nối khi kiểm tra MP4. Hãy mở lại mục nhập để kiểm tra bản xem trước; bước này không lưu hồ sơ.'
+      : method!=='GET'
       ? 'Chưa xác định kết quả thao tác do mất kết nối. Không gửi lại; hãy kiểm tra lịch sử trước.'
       : cause.name === 'AbortError'
       ? 'Đọc dữ liệu quá thời gian chờ. Hãy thử lại kết nối local.'

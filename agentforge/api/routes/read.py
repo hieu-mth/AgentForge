@@ -103,6 +103,9 @@ def dispatch(self, route):
     if route == "/api/publishing":
         from agentforge.features.film_studio.publishing import summary
         return self._reply(200, summary())
+    if route == "/api/publishing/local-portraits/import" or route.startswith("/api/publishing/local-portraits/import/"):
+        from agentforge.api.routes import owner_mp4_intake
+        return owner_mp4_intake.read(self, route, self._session())
     if route == "/api/publishing/local-portraits" or route.startswith("/api/publishing/local-portraits/"):
         from agentforge.api.routes.film_preview import _serve
         from agentforge.features.film_studio import draft_pipeline, local_portrait_editions
