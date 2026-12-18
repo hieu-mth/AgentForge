@@ -3,6 +3,7 @@ import argparse
 from decimal import Decimal, InvalidOperation
 import hashlib
 import json
+import sqlite3
 from pathlib import Path
 from subprocess import TimeoutExpired
 
@@ -18,6 +19,9 @@ ACTION_EVENTS = {
     "reverse": ("phone_still", "paw_contact", "phone_slides"),
 }
 SHOTS = ("approach", "occlusion", "reverse")
+BENCHMARK_SHOT_SECONDS = 6
+BENCHMARK_TOLERANCE_SECONDS = Decimal("0.25")
+SHORT_PROBE_SHOT_SECONDS = 2
 REFERENCES = {"lead", "second_cat", "blue_phone"}
 LEAD_ONLY_REFERENCES = {"lead", "blue_phone"}
 RUBRIC = {"identity", "motion", "continuity", "framing", "audio"}
@@ -157,7 +161,7 @@ def benchmark(manifest):
         seconds, (width, height) = _inspect(clip)
         if _sha(clip) != digest:
             raise ValueError("Clip changed during verification")
-        technical = abs(seconds - 6) <= Decimal("0.25") and width * vertical == height * horizontal
+        technical = abs(seconds - BENCHMARK_SHOT_SECONDS) <= BENCHMARK_TOLERANCE_SECONDS and width * vertical == height * horizontal
         action = _observed_action(row, seconds) if require_action else None
         entries.append({
             "clip": clip.relative_to(root).as_posix(),
@@ -196,15 +200,93 @@ def benchmark(manifest):
     }
 
 
+def _declared_source_seconds(candidate, slot_seconds):
+    """The fixed local graph or a provider's shortest declared request that covers the slot."""
+    fps, maximum = candidate["fps"], candidate["max_frames"]
+    if slot_seconds * fps > maximum:
+        return None
+    if candidate["method"] == "local":
+        return Decimal(maximum) / fps
+    durations = candidate["billable_durations_seconds"]
+    return next((Decimal(seconds) for seconds in sorted(durations) if seconds >= slot_seconds), None)
+
+
+def _route_preflight(candidate, tools_present):
+    image_input = candidate["method"] != "cloud" and "image-to-video" in candidate["input_modes"]
+    common_blockers = []
+    if not candidate["execution_ready"]:
+        common_blockers.append("STUDIO_ROUTE_OR_POLICY_NOT_CONFIGURED")
+    if not tools_present:
+        common_blockers.append("LOCAL_MEDIA_TOOLS_MISSING")
+    if not image_input:
+        common_blockers.append("NO_REFERENCE_IMAGE_INPUT_ON_THIS_ROUTE")
+
+    def check(slot_seconds, *, benchmark=False):
+        requested = _declared_source_seconds(candidate, slot_seconds)
+        blockers = common_blockers.copy()
+        if requested is None:
+            blockers.append("SHOT_EXCEEDS_DECLARED_DURATION")
+        elif benchmark and abs(requested - BENCHMARK_SHOT_SECONDS) > BENCHMARK_TOLERANCE_SECONDS:
+            blockers.append("NO_DECLARED_NATIVE_SIX_SECOND_SOURCE")
+        return {"slot_seconds": slot_seconds,
+                "declared_source_seconds": None if requested is None else round(float(requested), 3),
+                "metadata_compatible": not blockers, "blockers": blockers}
+
+    return {
+        "profile_id": candidate["id"], "model": candidate["model"], "method": candidate["method"],
+        "configuration_admitted": candidate["execution_ready"], "reference_image_input_declared": image_input,
+        "fps": candidate["fps"], "max_frames": candidate["max_frames"],
+        "declared_cloud_durations_seconds": candidate.get("billable_durations_seconds"),
+        "short_probe": check(SHORT_PROBE_SHOT_SECONDS),
+        "lead_only_benchmark": check(BENCHMARK_SHOT_SECONDS, benchmark=True),
+    }
+
+
+def preflight(strategy="assigned", *, db_path=None):
+    """Read only Model Hub's declared contracts and locate tools; do not probe runtimes."""
+    from agentforge.ai import model_hub
+
+    try:
+        revision, candidates = model_hub.production_candidates(strategy, db_path=db_path)
+    except (sqlite3.Error, ValueError, KeyError) as exc:
+        raise ValueError("Cannot read a valid local Model Hub configuration.") from exc
+    missing = [tool for tool in ("ffmpeg", "ffprobe") if not render.find_media_tool(tool)]
+    routes = [_route_preflight(candidate, not missing) for candidate in candidates]
+    benchmark_compatible = any(route["lead_only_benchmark"]["metadata_compatible"] for route in routes)
+    return {
+        "scope": "DECLARED_CONFIGURATION_ONLY",
+        "result": "BENCHMARK_METADATA_COMPATIBLE" if benchmark_compatible else "BENCHMARK_METADATA_NOT_COMPATIBLE",
+        "notice": ("Exit 0 means the declared configuration matches, not that the runtime or output quality "
+                   "was tested. Actual generation may still fail."),
+        "runtime_status": "NOT_CHECKED", "runtime_verified": False, "inference_invoked": False,
+        "strategy": strategy, "model_hub_revision": revision,
+        "missing_media_tools": missing,
+        "blockers": [] if routes else ["NO_COMPATIBLE_VIDEO_ROUTE_IN_SCOPE"],
+        "short_probe_metadata_compatible": any(route["short_probe"]["metadata_compatible"] for route in routes),
+        "lead_only_benchmark_metadata_compatible": benchmark_compatible,
+        "routes": routes,
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("manifest", type=Path)
+    parser.add_argument("manifest", type=Path, nargs="?", help="Score decoded local MP4s from this JSON manifest.")
+    parser.add_argument("--preflight", action="store_true",
+                        help="Check only declared motion duration, image-input/policy and installed tools; no inference.")
+    parser.add_argument("--strategy", choices=("assigned", "auto"),
+                        help="With --preflight: inspect the assigned route (default) or list configured alternatives.")
     args = parser.parse_args()
+    if args.preflight == (args.manifest is not None):
+        parser.error("Provide a manifest or --preflight, not both.")
+    if args.strategy and not args.preflight:
+        parser.error("--strategy requires --preflight.")
     try:
-        report = benchmark(args.manifest)
+        report = preflight(args.strategy or "assigned") if args.preflight else benchmark(args.manifest)
     except (ValueError, OSError, RuntimeError, TimeoutExpired) as exc:
         parser.exit(2, f"Benchmark error: {exc}\n")
     print(json.dumps(report, ensure_ascii=True, indent=2))
+    if args.preflight:
+        return 0 if report["lead_only_benchmark_metadata_compatible"] else 1
     return 0 if report["gate"] == "SHOT_TRIAL_PASS" else 1
 
 

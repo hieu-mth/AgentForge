@@ -1,11 +1,18 @@
 """Benchmark review is explicit and pinned; synthetic video is not film-quality evidence."""
+from contextlib import redirect_stderr, redirect_stdout
 from decimal import Decimal
+import io
 import json
 from pathlib import Path
+import socket
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 
+from agentforge.ai import model_hub, orchestrator_policy
+from agentforge.features.film_studio import draft_pipeline, motion_ltx
 from scripts import studio_film_benchmark as film
 
 
@@ -212,3 +219,135 @@ class FilmBenchmarkTests(unittest.TestCase):
         path.write_bytes(b"not video")
         with self.assertRaises(RuntimeError):
             film._inspect(path)
+
+
+
+class FilmBenchmarkPreflightTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.db = Path(temporary.name) / "hub.sqlite3"
+
+    def _seed(self, *, cloud_allowed=True):
+        def cloud(ident, provider, model):
+            return {"id": ident, "provider": provider, "model": model, "enabled": True,
+                    "base_url_env": "FIXTURE_SECRET_ENDPOINT", "api_key_env": "FIXTURE_SECRET_KEY"}
+
+        profiles = (
+            cloud("writer", "openai", "fixture-writer"),
+            cloud("still", "agnes", "agnes-image-2.5-flash"),
+            cloud("five_seconds", "bigmodel", "cogvideox-flash"),
+            cloud("six_seconds", "agnes", "agnes-video-2.5-flash"),
+            {"id": "local_ltx", "provider": "comfyui", "model": motion_ltx.CHECKPOINT, "enabled": True,
+             "base_url": "http://127.0.0.1:8188", "motion_encoder": str(self.db.parent / motion_ltx.ENCODER)},
+        )
+        for revision, profile in enumerate(profiles):
+            model_hub.change("SAVE_MODEL_PROFILE", expected_revision=revision, profile=profile, db_path=self.db)
+        policy = orchestrator_policy.defaults()
+        policy["permissions"].update(plan=True, assign_models=True, run_tools=True,
+                                     call_local=True, call_cloud=cloud_allowed)
+        policy["tools"] = ["ffmpeg"]
+        model_hub.change("SAVE_ORCHESTRATOR", expected_revision=len(profiles), policy=policy, db_path=self.db,
+                         route_changes={"general.text": "writer", "film.storyboard": "writer",
+                                        "image.generate": "still", "film.motion": "five_seconds"})
+
+    def test_real_model_hub_contracts_without_network_or_processes(self):
+        self._seed()
+        before = self.db.read_bytes()
+        banned = AssertionError("Preflight must not contact an endpoint or launch any process")
+        with (patch.object(film.render, "find_media_tool", return_value="fixture-tool"),
+              patch.object(socket, "create_connection", side_effect=banned),
+              patch.object(socket.socket, "connect", side_effect=banned),
+              patch.object(subprocess, "Popen", side_effect=banned),
+              patch.object(model_hub, "capability_readiness", side_effect=banned)):
+            assigned = film.preflight(db_path=self.db)
+            alternatives = film.preflight("auto", db_path=self.db)
+        self.assertEqual(self.db.read_bytes(), before)
+        self.assertEqual(assigned["scope"], "DECLARED_CONFIGURATION_ONLY")
+        self.assertEqual(assigned["runtime_status"], "NOT_CHECKED")
+        self.assertEqual(assigned["result"], "BENCHMARK_METADATA_NOT_COMPATIBLE")
+        self.assertEqual(alternatives["result"], "BENCHMARK_METADATA_COMPATIBLE")
+        self.assertIn("Actual generation may still fail", alternatives["notice"])
+        self.assertFalse(assigned["runtime_verified"])
+        self.assertFalse(assigned["inference_invoked"])
+        self.assertNotIn("FIXTURE_SECRET", json.dumps(alternatives))
+        self.assertNotIn("selected", alternatives)
+        self.assertTrue(assigned["short_probe_metadata_compatible"])
+        self.assertFalse(assigned["lead_only_benchmark_metadata_compatible"])
+        self.assertEqual({route["profile_id"] for route in assigned["routes"]}, {"five_seconds"})
+        by_route = {(route["profile_id"], route["method"]): route for route in alternatives["routes"]}
+        five = by_route["five_seconds", "hybrid"]
+        self.assertEqual(five["short_probe"]["declared_source_seconds"], 5)
+        self.assertIn("SHOT_EXCEEDS_DECLARED_DURATION", five["lead_only_benchmark"]["blockers"])
+        six = by_route["six_seconds", "hybrid"]
+        self.assertEqual(six["lead_only_benchmark"]["declared_source_seconds"], 6)
+        self.assertTrue(six["lead_only_benchmark"]["metadata_compatible"])
+        direct = by_route["six_seconds", "cloud"]
+        self.assertFalse(direct["reference_image_input_declared"])
+        self.assertIn("NO_REFERENCE_IMAGE_INPUT_ON_THIS_ROUTE", direct["lead_only_benchmark"]["blockers"])
+        local = by_route["local_ltx", "local"]
+        self.assertEqual(local["short_probe"]["declared_source_seconds"], 2.042)
+        self.assertFalse(local["lead_only_benchmark"]["metadata_compatible"])
+
+    def test_missing_tools_or_policy_is_not_compatible(self):
+        for cloud_allowed, ffprobe_present, blocker in (
+            (True, False, "LOCAL_MEDIA_TOOLS_MISSING"),
+            (False, True, "STUDIO_ROUTE_OR_POLICY_NOT_CONFIGURED"),
+        ):
+            with self.subTest(blocker=blocker):
+                self.db = self.db.with_name(f"{blocker}.sqlite3")
+                self._seed(cloud_allowed=cloud_allowed)
+                with patch.object(film.render, "find_media_tool",
+                                  side_effect=lambda tool: tool if tool == "ffmpeg" or ffprobe_present else None):
+                    preflight = film.preflight("auto", db_path=self.db)
+                self.assertEqual(preflight["missing_media_tools"], [] if ffprobe_present else ["ffprobe"])
+                self.assertFalse(preflight["short_probe_metadata_compatible"])
+                self.assertFalse(preflight["lead_only_benchmark_metadata_compatible"])
+                self.assertEqual(preflight["runtime_status"], "NOT_CHECKED")
+                six = next(route for route in preflight["routes"]
+                           if (route["profile_id"], route["method"]) == ("six_seconds", "hybrid"))
+                self.assertEqual(six["configuration_admitted"], cloud_allowed)
+                self.assertEqual(six["lead_only_benchmark"]["blockers"], [blocker])
+
+    def test_declared_longer_source_does_not_count_as_native_six_seconds(self):
+        route = {"id": "eight_seconds", "model": "fixture", "method": "hybrid", "fps": 24, "max_frames": 192,
+                 "input_modes": ["image-to-video"], "billable_durations_seconds": [8], "execution_ready": True}
+        with (patch.object(model_hub, "production_candidates", return_value=(1, [route])),
+              patch.object(film.render, "find_media_tool", return_value="fixture-tool")):
+            result = film.preflight()
+        self.assertTrue(result["short_probe_metadata_compatible"])
+        self.assertFalse(result["lead_only_benchmark_metadata_compatible"])
+        self.assertEqual(result["routes"][0]["lead_only_benchmark"]["blockers"], ["NO_DECLARED_NATIVE_SIX_SECOND_SOURCE"])
+
+    def test_documented_short_probe_preserves_six_two_second_slots(self):
+        guide = (Path(__file__).resolve().parents[1] / "docs" / "STUDIO_ACCEPTANCE.md").read_text(encoding="utf-8")
+        script = guide.split("**Thử nhanh 12 giây:**", 1)[1].split("```text\n", 1)[1].split("```", 1)[0].strip()
+        native = "\n".join(f"Cảnh {i + 1} ({i * 6}–{(i + 1) * 6} giây): Bắp nhìn điện thoại."
+                           for i in range(3))
+        for frames, idea, seconds, expected in ((49, script, 12, [48] * 6),
+                                               (120, script, 12, [48] * 6),
+                                               (120, native, 18, [72] * 6),
+                                               (144, native, 18, [144] * 3)):
+            job = {"brief": {"mode": "motion", "idea": idea, "duration_mode": "manual", "seconds": seconds},
+                   "planning_output": {"fps": 24, "max_frames": frames, "resolution": [512, 288]}}
+            with (self.subTest(max_frames=frames, seconds=seconds),
+                  patch.object(draft_pipeline, "_ask", side_effect=AssertionError("Authored timing called a model"))):
+                planned = draft_pipeline._duration_plan(job, None)
+                self.assertEqual([shot["script_shot_frames"] for shot in planned["shots"]], expected)
+
+    def test_cli_reports_empty_config_without_writing_or_decoding(self):
+        out = io.StringIO()
+        with (patch.object(model_hub, "DB_PATH", self.db),
+              patch.object(sys, "argv", ["studio_film_benchmark", "--preflight"]),
+              patch.object(film, "_inspect", side_effect=AssertionError("Preflight must not decode files")),
+              redirect_stdout(out)):
+            self.assertEqual(film.main(), 1)
+        result = json.loads(out.getvalue())
+        self.assertEqual(result["routes"], [])
+        self.assertEqual(result["blockers"], ["NO_COMPATIBLE_VIDEO_ROUTE_IN_SCOPE"])
+        self.assertFalse(self.db.exists())
+        with (patch.object(sys, "argv", ["studio_film_benchmark", "owner/trial.json", "--preflight"]),
+              patch.object(film, "benchmark") as scoring, redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as err):
+            film.main()
+        scoring.assert_not_called()
+        self.assertEqual(err.exception.code, 2)
