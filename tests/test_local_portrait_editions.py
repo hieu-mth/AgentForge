@@ -86,6 +86,7 @@ class LocalPortraitEditionTests(unittest.TestCase):
             self.assertLess(abs(edition["stream_seconds"] - edition["frames"]/24), 1/24)
             self.assertIsNone(edition["captions_attachment"])
             self.assertEqual(edition["status"], "LOCAL_ONLY")
+            self.assertEqual(edition["download_filename"], "clip-doc-" + variant["video_sha"][:16] + ".mp4")
             self.assertEqual(owner.req("POST", endpoint, request)[:2], (200, edition))
             self.assertEqual(owner.req("GET", endpoint)[1]["editions"][0]["edition_id"], edition["edition_id"])
             self.assertEqual(owner.req("GET", edition["preview_url"], range_header="bytes=0-31")[2]["Content-Range"],
@@ -94,13 +95,16 @@ class LocalPortraitEditionTests(unittest.TestCase):
                              "bytes 0-31/" + str(source.stat().st_size))
 
             self.assertEqual(owner.req("GET", edition["preview_url"], cookie=False)[0], 401)
-            for link, expected_sha in ((edition["preview_url"], variant["video_sha"]),
-                                       (edition["source_url"], job["video_sha"])):
+            for link, expected_sha, filename in (
+                (edition["preview_url"], variant["video_sha"], edition["download_filename"]),
+                (edition["source_url"], job["video_sha"], "ban-dung-goc.mp4"),
+            ):
                 conn = http.client.HTTPConnection("127.0.0.1", owner.server.server_port, timeout=8)
                 try:
                     conn.request("GET", link, headers={"Host": owner.host, "Cookie": owner.cookie})
                     response = conn.getresponse()
                     self.assertEqual(response.status, 200)
+                    self.assertEqual(response.getheader("Content-Disposition"), f'inline; filename="{filename}"')
                     self.assertEqual(hashlib.sha256(response.read()).hexdigest(), expected_sha)
                 finally:
                     conn.close()

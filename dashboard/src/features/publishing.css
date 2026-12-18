@@ -20,3 +20,19 @@
   .publishing-release .ant-descriptions-bordered .ant-descriptions-item-label,
   .publishing-release .ant-descriptions-bordered .ant-descriptions-item-content { padding:8px; }
 }
+
+.publishing-portrait { margin-top:12px; min-width:0; overflow-wrap:anywhere; }
+.publishing-portrait .studio-preview-actions { flex-wrap:wrap; }
+.publishing-portrait .studio-preview-actions > a { margin-inline-start:0; }
+.portrait-manual-handoff {
+  margin-block:12px; padding:10px 12px;
+  border:1px solid var(--line); border-radius:10px; background:var(--env-raised);
+}
+.portrait-manual-handoff summary { cursor:pointer; color:var(--primary); }
+.portrait-manual-content { display:grid; gap:10px; padding-top:12px; min-width:0; }
+.portrait-manual-content p { margin:0; }
+.portrait-manual-content [role="status"] { margin-top:6px; }
+.portrait-manual-content ul { display:grid; gap:8px; margin:0; padding-inline-start:20px; }
+.portrait-manual-content .portrait-manual-destinations { list-style:none; padding-inline-start:0; }
+.portrait-manual-destinations span { display:block; color:var(--muted); font-size:12px; }
+.portrait-sha code { display:block; padding-top:6px; overflow-wrap:anywhere; }

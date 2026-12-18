@@ -170,6 +170,7 @@ def _public(data, proof, title):
     return {"edition_id": data["edition_id"], "title": title, "draft_id": data["draft_id"],
             "saved_at": data["saved_at"], "status": "LOCAL_ONLY",
             "preview_url": base + "/preview", "source_url": base + "/source",
+            "download_filename": f"clip-doc-{proof['video_sha'][:16]}.mp4",
             "captions_attachment": None,
             **{key: proof[key] for key in ("video_sha", "source_sha", "frames", "fps", "width", "height",
                                            "speed_percent", "burn_captions", "audio_track_present", "stream_seconds")}}
@@ -245,8 +246,8 @@ def inspect(edition_id):
 def media(edition_id, source):
     from agentforge.features.film_studio import draft_pipeline
 
-    _, job, path, verify = _resolve(edition_id)
+    detail, job, path, verify = _resolve(edition_id)
     if not source:
-        return path, verify, "clip-doc.mp4"
+        return path, verify, detail["download_filename"]
     _check_mp4(path, verify)
     return draft_pipeline.video_path(job), lambda stream: draft_pipeline.verify_video(job, stream), "ban-dung-goc.mp4"
