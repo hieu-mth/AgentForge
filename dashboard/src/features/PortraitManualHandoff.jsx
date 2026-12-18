@@ -31,11 +31,12 @@ export function PortraitManualHandoff({edition}){
       <p>Dùng đúng MP4 9:16 ở trên. AgentForge không tải tệp lên, không đăng và không kiểm tra điều kiện kiếm tiền.</p>
       {edition.audio_track_present===false&&<Alert type="warning" showIcon
         message="MP4 này không có track âm thanh."
-        description="Nếu clip cần tiếng, quay lại Studio để chỉnh. Chỉ giữ im lặng nếu đó là chủ ý."/>}
+        description={edition.source_kind==='owner_mp4'?'Nếu clip cần tiếng, chỉnh ở máy rồi nhập đúng tệp mới. Chỉ giữ im lặng nếu đó là chủ ý.':'Nếu clip cần tiếng, quay lại Studio để chỉnh. Chỉ giữ im lặng nếu đó là chủ ý.'}/>}
       <ul>
         <li>Xem hết ở 1× trên điện thoại, cả có tiếng và tắt tiếng. Kiểm tra đoạn mở đầu, khung cắt và chữ không che nhân vật.</li>
-        <li>{edition.burn_captions?'Phụ đề đã in vào hình. ':'Không có phụ đề in vào MP4. '}
-          {edition.captions_attachment==null&&'Không có SRT đi kèm bản dọc này. Đừng dùng SRT của bản gốc để thay thế.'}</li>
+        <li>{edition.source_kind==='owner_mp4'?'Kiểm tra chữ đã có sẵn trong clip khi xem. ':edition.burn_captions?'Phụ đề đã in vào hình. ':'Không có phụ đề in vào MP4. '}
+          {edition.captions_attachment==null&&'Không có SRT đi kèm bản dọc này.'}
+          {edition.captions_attachment==null&&edition.source_kind!=='owner_mp4'&&' Đừng dùng SRT của bản gốc để thay thế.'}</li>
         <li>Kiểm tra quyền dùng hình, nhạc và giọng trên từng nền tảng; rà lại khai báo nội dung AI và chế độ hiển thị khi đăng.</li>
       </ul>
       <label htmlFor={inputId}>Mô tả bài đăng (không bắt buộc)</label>

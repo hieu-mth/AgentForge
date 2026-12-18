@@ -4,6 +4,10 @@ from agentforge.features.film_studio import publishing
 
 
 def handle(server, path, request, session=None):
+    if path in {"/api/publishing/local-portraits/import/confirm",
+                "/api/publishing/local-portraits/import/discard"}:
+        from agentforge.api.routes import owner_mp4_intake
+        return owner_mp4_intake.action(path, request, session)
     if path == "/api/publishing/local-portraits":
         from agentforge.features.film_studio import local_portrait_editions
         return local_portrait_editions.save(request, session)

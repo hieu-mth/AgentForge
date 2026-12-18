@@ -218,6 +218,8 @@ def save(body, session):
 
 
 def list_local():
+    from agentforge.features.film_studio import owner_mp4
+
     rows = []
     for entry in _directory().glob("p-*.json"):
         try:
@@ -227,10 +229,14 @@ def list_local():
             continue
         if len(rows) >= MAX_RECORDS:
             break
-    return sorted(rows, key=lambda row: row["saved_at"], reverse=True)
+    return sorted(rows + owner_mp4.list_local(), key=lambda row: row["saved_at"], reverse=True)
 
 
 def _resolve(edition_id):
+    from agentforge.features.film_studio import owner_mp4
+
+    if owner_mp4.exists(edition_id):
+        return owner_mp4.resolve(edition_id)
     data = _record(edition_id)
     master, job, path, verify, proof = _source(
         data["draft_id"], data["asset"], data["receipt_sha"], data["portrait_receipt_sha"])
@@ -249,5 +255,7 @@ def media(edition_id, source):
     detail, job, path, verify = _resolve(edition_id)
     if not source:
         return path, verify, detail["download_filename"]
+    if job is None:
+        raise ValueError("MP4 nhập từ máy không có bản dựng gốc.")
     _check_mp4(path, verify)
     return draft_pipeline.video_path(job), lambda stream: draft_pipeline.verify_video(job, stream), "ban-dung-goc.mp4"

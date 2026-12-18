@@ -45,3 +45,12 @@
 }
 .portrait-observation-list li { display:grid; gap:4px; padding:8px; border:1px solid var(--line); border-radius:8px; }
 .portrait-observation-list code { font-size:12px; }
+
+.owner-mp4-intake { margin-bottom:12px; }
+.owner-mp4-intake input[type=file] { width:100%; max-width:100%; color:var(--muted); font:inherit; }
+.owner-mp4-intake input::file-selector-button {
+  margin-inline-end:8px; padding:6px 10px; border:1px solid var(--line); border-radius:8px;
+  background:var(--surface); color:var(--primary); cursor:pointer; font:inherit;
+}
+.owner-mp4-intake input:disabled::file-selector-button { cursor:not-allowed; opacity:.65; }
+.owner-mp4-preview { width:min(100%,280px); margin-inline:auto; }

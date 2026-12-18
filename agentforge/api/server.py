@@ -128,6 +128,17 @@ class _Handler(BaseHTTPRequestHandler):
             raise ValueError("JSON object required")
         return data
 
+    def _write_session(self):
+        session = self._session()
+        if session is None:
+            self._blocked(401, "authentication_required")
+            return None
+        header = self.headers.get("X-CSRF-Token", "")
+        if not hmac.compare_digest(header.encode("latin-1"), session["csrf"].encode("ascii")):
+            self._blocked(403, "invalid_csrf")
+            return None
+        return session
+
     def do_POST(self):
         if not self._host_ok():
             return self._blocked(error="invalid_host")
@@ -138,6 +149,13 @@ class _Handler(BaseHTTPRequestHandler):
                 "same-origin", "none"}:
             return self._blocked(error="invalid_fetch_site")
         path = urlsplit(self.path).path
+        from agentforge.api.routes import owner_mp4_intake
+        if path == owner_mp4_intake.BASE:
+            self.close_connection = True  # Never reuse rejected or partial raw bodies.
+            session = self._write_session()
+            if session is not None:
+                return owner_mp4_intake.upload(self, session)
+            return
         try:
             limits = {"/api/film/drafts/start": 256 * 1024,
                       "/api/characters/references/save": 10 * 1024 * 1024,
@@ -150,14 +168,14 @@ class _Handler(BaseHTTPRequestHandler):
             return self._blocked(400, "bad_json")
         if path == "/api/login":
             return auth.login(self, data)
-        session = self._session()
+        session = self._write_session()
         if session is None:
-            return self._blocked(401, "authentication_required")
-        header = self.headers.get("X-CSRF-Token", "")
-        if not hmac.compare_digest(header.encode("latin-1"), session["csrf"].encode("ascii")):
-            return self._blocked(403, "invalid_csrf")
+            return
         if path == "/api/logout":
-            return auth.logout(self)
+            try:
+                return auth.logout(self)
+            finally:
+                owner_mp4_intake.close_session(session)
         try:
             output = _owner_action(self.server, path, data, session)
             return self._reply(200, output)
@@ -193,6 +211,8 @@ def create_server(port=8780, *, owner_code=None, allow_external_actions=False):
     if owner_code is not None and (
             not isinstance(owner_code, str) or not 12 <= len(owner_code) <= 128):
         raise ValueError("Owner code must be 12-128 characters")
+    from agentforge.features.film_studio import owner_mp4
+    owner_mp4.cleanup_temporary()
     server = ThreadingHTTPServer(("127.0.0.1", port), _Handler)
     server.daemon_threads = True
     server.owner_code = owner_code or secrets.token_urlsafe(24)
