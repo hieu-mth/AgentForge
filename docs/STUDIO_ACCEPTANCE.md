@@ -329,3 +329,25 @@ shot: kiểm tra storyboard trước khi duyệt.
 Nếu chuyển động do model tạo chưa tự nhiên, có thể dùng **Kênh xuất bản → Hồ sơ bản dọc trên máy → Nhập clip quay thật từ máy**. Chọn MP4 dọc 9:16 đã xuất sẵn, H.264, tối đa 1080 × 1920 / 30 giây / 16 MiB, AAC hoặc im lặng. Không nhận MOV/HEVC hay MP4 chỉ trông thẳng do cờ xoay; hãy xuất một bản MP4 dọc tương thích trước. Đây là giới hạn nhập của AgentForge, không phải giới hạn của nền tảng đăng.
 
 Phép kiểm tra này chạy FFmpeg trên máy: khởi động AgentForge với `--allow-external-tools` và không tạm dừng vận hành khi nhập. Chỉ đối chiếu các hồ sơ đã lưu thì không cần bật cờ này. AgentForge không gọi AI hay tải clip lên mạng. Xem đủ clip ở 1×, xác nhận quyền dùng hình và tiếng rồi bấm **Lưu clip đã xem**. Chưa bấm lưu thì bản xem trước hết hạn sau 10 phút. File tải lại giữ nguyên byte, kể cả metadata gốc (có thể có vị trí hoặc thông tin thiết bị). Không có “bản dựng gốc” do AgentForge tạo và không có SRT kèm theo; đánh giá nội dung/âm thanh vẫn do bạn xem, không phải kết luận của FFmpeg. Sau khi tự đăng đúng tệp, có thể ghi quan sát thủ công cho chính hồ sơ đó.
+
+### Khi điện thoại xuất MOV, HEVC, cờ xoay hoặc file quá nặng
+
+Giữ nguyên clip gốc. Với clip quay dọc 8–12 giây, ưu tiên xuất một bản mới
+**MP4 / H.264 / SDR / 720 × 1280 / 30 fps**, âm thanh AAC nếu cần tiếng.
+Kiểm tra bản mới dưới **16 MiB** rồi chọn nó trong AgentForge. Nếu clip gốc
+là HDR, chọn xuất SDR bằng trình dựng và xem lại màu trước khi đăng.
+
+Nếu đã có `ffmpeg` trong PowerShell, có thể tạo một bản tương thích từ clip
+SDR sau khi chọn đoạn ngắn cần dùng. Thay hai tên tệp dưới đây bằng đường
+dẫn của bạn. Lệnh giữ trọn khung, có thể thêm viền đen, không tăng tốc và
+không ghi đè file đã có:
+
+```powershell
+ffmpeg -v error -n -i ".\Bap-goc.mov" -map 0:v:0 -map "0:a:0?" -map_metadata -1 -map_chapters -1 -vf "scale=720:1280:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=720:1280:(ow-iw)/2:(oh-ih)/2,setsar=1" -r 30 -c:v libx264 -threads 2 -preset medium -crf 21 -maxrate 3M -bufsize 3M -pix_fmt yuv420p -c:a aac -b:a 128k -ar 48000 -ac 2 -movflags +faststart ".\Bap-dang.mp4"
+```
+
+Mở `Bap-dang.mp4` để xác nhận đứng đúng chiều, mặt Bắp không bị che, tiếng
+“soạt” đến trước phản ứng và clip phát tự nhiên ở 1×. Lệnh bỏ metadata
+nguồn thông thường, nhưng không xóa được thông tin hiện trong hình hoặc
+âm thanh. Nếu bản mới vẫn vượt giới hạn, cắt đoạn cần giữ ở ngoài
+AgentForge rồi xuất lại; không đổi đuôi tệp để thay định dạng.
