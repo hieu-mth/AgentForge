@@ -11,7 +11,9 @@ function ImportPanel({mutate,onSaved,onRefresh}){
   const {data,loading,error:loadError,reload,setData}=useResource(base);
   const [busy,setBusy]=useState('');
   const [error,setError]=useState('');
+  const [showFormatHelp,setShowFormatHelp]=useState(false);
   const fileId=useId();
+  const helpId=useId();
   const candidate=data?.stage;
   const stage=goodStage(candidate)?candidate:null;
 
@@ -20,7 +22,9 @@ function ImportPanel({mutate,onSaved,onRefresh}){
     if(!file)return;
     setError('');
     if(!/\.mp4$/i.test(file.name)||file.size<1024||file.size>maxSize){
-      setError('Chọn một tệp .mp4 từ 1 KiB đến 16 MiB (giới hạn nhập local).');
+      setError(!/\.mp4$/i.test(file.name)?'Tệp này không có đuôi .mp4. Hãy xuất một bản MP4 mới, không chỉ đổi đuôi.':
+        file.size>maxSize?'Tệp vượt giới hạn nhập 16 MiB. Hãy xuất một bản nhẹ hơn.':'Tệp nhỏ hơn 1 KiB. Hãy kiểm tra bản xuất rồi chọn lại.');
+      setShowFormatHelp(true);
       return;
     }
     setBusy('checking');
@@ -28,7 +32,11 @@ function ImportPanel({mutate,onSaved,onRefresh}){
       const next=await mutate(base,file,{inlineError:true});
       if(!goodStage(next))throw new Error('Không đọc được đúng bản xem trước. Hãy kiểm tra lại.');
       setData({stage:next});
-    }catch(e){setError(e.message);await reload();}
+    }catch(e){
+      setError(e.message);
+      if(e.status===400||e.status===413)setShowFormatHelp(true);
+      await reload();
+    }
     finally{setBusy('');}
   }
 
@@ -55,6 +63,14 @@ function ImportPanel({mutate,onSaved,onRefresh}){
     {!stage&&<>
       <label htmlFor={fileId}>Chọn một MP4 từ máy</label>
       <input id={fileId} type="file" accept=".mp4,video/mp4" disabled={loading||!!loadError||!!busy} onChange={choose}/>
+      <Button htmlType="button" aria-expanded={showFormatHelp} aria-controls={helpId}
+        onClick={()=>setShowFormatHelp(open=>!open)}>Cách xuất MP4 từ điện thoại</Button>
+      <div id={helpId} hidden={!showFormatHelp}>
+        <Alert showIcon type="info" message="Giữ clip gốc, xuất thêm một bản để nhập" description={<>
+          <p>Trong trình dựng, chọn MP4 / H.264 / SDR, dọc 720 × 1280, 30 fps. Giữ tiếng AAC nếu cần. Xem lại chiều khung và chọn bản tối đa 30 giây, 16 MiB.</p>
+          <a href="https://github.com/hieu-mth/AgentForge/blob/main/docs/STUDIO_ACCEPTANCE.md#khi-điện-thoại-xuất-mov-hevc-cờ-xoay-hoặc-file-quá-nặng" target="_blank" rel="noopener noreferrer">Xem cách chuyển tệp bằng FFmpeg</a>
+        </>}/>
+      </div>
     </>}
     {stage&&<ImportReview key={stage.stage_id} stage={stage} busy={busy} act={act}/>}
   </div>;
