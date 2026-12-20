@@ -68,7 +68,13 @@ def dispatch(self, route):
             return self._reply(200, captions, mime="application/x-subrip",
                                headers=(("Content-Disposition", 'attachment; filename="captions.srt"'),))
         if parts[5].startswith("scene-") and parts[5][6:].isascii() and parts[5][6:].isdecimal():
-            return self._reply(200, draft_pipeline.image(job, int(parts[5][6:])), mime="image/png")
+            from urllib.parse import parse_qs, urlsplit
+            import hashlib
+            image = draft_pipeline.image(job, int(parts[5][6:]))
+            query = parse_qs(urlsplit(self.path).query, keep_blank_values=True)
+            if "v" in query and query["v"] != [hashlib.sha256(image).hexdigest()]:
+                return self._reply(409, {"error": "Ảnh đã thay đổi. Hãy tải lại."})
+            return self._reply(200, image, mime="image/png")
         if parts[5].startswith("motion-"):
             from agentforge.features.film_studio import studio_runtime
             number, pinned, digest = parts[5][7:].partition("-")

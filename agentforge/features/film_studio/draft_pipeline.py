@@ -131,15 +131,21 @@ def public_view(job):
     """Read projection; derived UI constraints cannot alter stored checkpoint or digest."""
     if not isinstance(job.get("brief"), dict):
         return job
+    extra = 0
     remaining = None
     if (job.get("production_plan") or {}).get("method") in {"hybrid", "cloud"} and job.get("board"):
         from agentforge.features.film_studio import draft_motion_cloud
         try:
             remaining = draft_motion_cloud.remaining_seconds(job)
-        except (ValueError, TypeError, KeyError):
+            index = job.get("failed_scene")
+            if job.get("stage") == "MOTION" and index and index <= len(job["board"]["scenes"]):
+                ident = job["board"]["scenes"][index-1].get("motion_job")
+                if ident:
+                    extra = draft_motion_cloud.retry_budget(job, ident)
+        except (ValueError, TypeError, KeyError, NeedsReconciliation):
             pass
     return {**job, "editor_constraints": draft_timeline.editor_constraints(job),
-            "cloud_seconds_remaining": remaining}
+            "cloud_seconds_remaining": remaining, "retry_extra_seconds": extra}
 
 
 def jobs_pending():
@@ -792,6 +798,7 @@ def _refresh_cloud_budget(job):
         return
     from agentforge.features.film_studio import draft_motion_cloud, production_router
     needed = job.get("cloud_motion_seconds", 0) + draft_motion_cloud.remaining_seconds(job)
+    job.pop("retry_seconds", None)
     plan["max_cloud_seconds"] = min(needed, production_router.MAX_CLOUD_SECONDS)
 
 
@@ -1314,6 +1321,10 @@ def _work(job, slot, retry_motion_job=None):
         for index, scene in enumerate(job["board"]["scenes"]):
             ops_control.require_active()
             if image_profile is None:
+                continue
+            if (moving and job.get("production_plan", {}).get("method") == "hybrid"
+                    and scene.get("continuity_plan", {}).get("transition") == "CONTINUE"
+                    and not scene.get("job_id") and not scene.get("asset")):
                 continue
             if scene["asset"]:
                 _image(job, index, scene, revision, bindings["image.generate"])
@@ -1997,7 +2008,8 @@ def act(ident, action, data):
     if action == "cancel":
         with comfy_service.LOCK:
             job = _read(ident)
-            if job["status"] not in _QUEUE_STATES | {"IMAGE_REVIEW"}:
+            if (job["status"] not in _QUEUE_STATES | {"IMAGE_REVIEW"}
+                    and not (job["status"] == "NEEDS_RECONCILIATION" and job.get("stage") == "IMAGES")):
                 raise ValueError("Draft cannot be cancelled")
             active_here = ACTIVE == ident
             if job["status"] == "RUNNING" and not active_here and job.get("stage") == "MOTION":
@@ -2078,6 +2090,9 @@ def act(ident, action, data):
             if validate_retry is None:
                 raise ValueError("Runtime chuyển động này chưa hỗ trợ xác nhận thử lại từ checkpoint.")
             validate_retry(retry_motion_job)
+            if job.get("production_plan", {}).get("method") in {"cloud", "hybrid"}:
+                from agentforge.features.film_studio import draft_motion_cloud
+                draft_motion_cloud.approve_retry(job, retry_motion_job, data.get("retry_extra_seconds"))
         job = (_start(job, slot, retry_motion_job) if retry_motion_job is not None else _start(job, slot))
         started = True
         return job

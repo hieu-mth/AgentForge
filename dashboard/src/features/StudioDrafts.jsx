@@ -351,10 +351,10 @@ export function StudioDrafts({mutate,onCharacters}) {
                 if(retryJob){
                   modal.confirm({
                     title:'Thử lại shot chuyển động bị lỗi?',
-                    content:'Studio sẽ thử lại shot đã được xác nhận thất bại hoặc bị từ chối, không gửi lại job chưa rõ kết quả. Ảnh và clip đã xác minh được dùng lại.',
+                    content:(job.retry_extra_seconds?'Duyệt thêm '+job.retry_extra_seconds+' giây video cloud. ':'')+'Studio sẽ thử lại shot đã được xác nhận thất bại hoặc bị từ chối, không gửi lại job chưa rõ kết quả. Ảnh và clip đã xác minh được dùng lại.',
                     okText:'Thử lại và tiếp tục',
                     cancelText:'Để sau',
-                    onOk:()=>run('/'+job.id+'/resume',{retry_motion_job:retryJob}),
+                    onOk:()=>run('/'+job.id+'/resume',{retry_motion_job:retryJob,retry_extra_seconds:job.retry_extra_seconds??0}),
                   });
                 }else{
                   run('/'+job.id+'/resume',{});
@@ -369,7 +369,13 @@ export function StudioDrafts({mutate,onCharacters}) {
           {job.status==='WAITING_CLOUD_RESOURCES'&&job.cloud_wait&&<Alert type="info" showIcon
             message={`Cloud đang đầy · lần thử lại ${job.cloud_wait.attempt}/${job.cloud_wait.max_retries}`}
             description={`Dự kiến gửi lại lúc ${new Date(job.cloud_wait.retry_at*1000).toLocaleTimeString('vi-VN')}. Giữ nguyên ảnh và clip đã tạo.`}/> }
-          {job.status==='NEEDS_RECONCILIATION'&&['cloud','hybrid'].includes(job.production_plan?.method)&&
+          {job.status==='NEEDS_RECONCILIATION'&&job.stage==='IMAGES'&&
+            <Alert type="warning" showIcon message="Cần đối soát ảnh với nhà cung cấp" description={<>
+              {job.board?.scenes?.map((s,i)=>s.job_id&&!s.asset?<div key={s.job_id}>Cảnh {i+1} · Mã nội bộ {s.job_id}</div>:null)}
+              <p>Kiểm tra lịch sử tạo ảnh và phí bên nhà cung cấp. Studio giữ nguyên lượt đã gửi.</p>
+              <Button disabled={pending||running} onClick={()=>modal.confirm({title:'Dừng bản nháp và giữ lịch sử? Tác vụ từ xa có thể vẫn chạy.',onOk:()=>run('/'+job.id+'/cancel',{})})}>Dừng bản nháp</Button>
+            </>}/>}
+          {job.status==='NEEDS_RECONCILIATION'&&job.stage!=='IMAGES'&&['cloud','hybrid'].includes(job.production_plan?.method)&&
             <Button disabled={pending||running} onClick={()=>inspectCloudJobs(job)}>Đối soát job cloud</Button>}
           {!job.board&&<Button type="default" aria-label="Xem nội dung video" icon={<FileTextOutlined/>}
             onClick={()=>setSourceId(job.id)}>

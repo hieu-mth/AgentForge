@@ -16,7 +16,11 @@ Official references: https://docs.ltx.io/async-jobs/ and https://docs.ltx.io/mod
 
 ## Studio production
 
-Register an LTX Cloud profile with the selected model ID and official HTTPS endpoint. Enable cloud, planning, assignment, and FFmpeg permissions. For a new motion storyboard choose AI-selected, local, hybrid, or direct cloud route. Hybrid requires the configured local image route. Direct cloud does not require FLUX. An explicit billed-seconds cap (0–240 (cloud needs at least 12 for two shots)) is pinned to the storyboard; cloud clips are 6/8/10-second provider jobs, trimmed to the approved timeline. Provider calls also consume the production cloud-call limit. The Owner must approve before video submissions. No silent failover. Unknown submission blocks further cloud dispatch until reconciled. Native audio is kept unless an explicit Audio Director plan replaces it. The assigned-model method retains local deferred storyboard planning; select an explicit cloud/hybrid method (or AI selection with a sufficient budget) for cloud video. Cloud motion integration is tested end-to-end using mocked API responses and actual FFmpeg/ffprobe; it has not been verified against a live LTX API yet.
+Đăng ký model trong Model Hub và cấp quyền lập kế hoạch, phân công model, gọi cloud và FFmpeg theo nhu cầu. Studio cho chọn dùng model đã phân công hoặc tự chọn trong các tuyến được phép. Tuyến hybrid dùng ảnh nguồn, tuyến video trực tiếp có thể tạo từ văn bản. LTX Cloud nhận 6, 8 hoặc 10 giây mỗi clip. Studio cắt theo timeline đã duyệt.
+
+Giao diện tính ngân sách theo timeline. Nếu một job đã xác nhận thất bại, Studio kiểm tra cả các shot còn lại trước khi thử lại. Khi cần thêm giây, hộp xác nhận ghi số giây bổ sung. Trần 240 giây và giới hạn lượt gọi vẫn có hiệu lực. Giới hạn cố định truyền qua API không được tăng bằng thao tác này.
+
+Khi mất phản hồi tạo ảnh, đối chiếu mã nội bộ và lịch sử tài khoản với nhà cung cấp. Chỉ tiếp tục khi đã có kết quả xác minh trong kho ảnh. Có thể dừng bản nháp để giữ lịch sử. Việc dừng tại máy không hủy yêu cầu ở nhà cung cấp. Không gửi lại nếu chưa rõ kết quả.
 
 ### Đối soát mất provider ID
 

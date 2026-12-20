@@ -173,6 +173,21 @@ class ImageReviewTests(unittest.TestCase):
         self.motion.run_shot.assert_not_called()
         draft._dispatch.assert_not_called()
 
+        from agentforge.features.film_studio import draft_motion as local, motion_comfy, motion_ltx
+        approved = draft.act(ID, "images-approve", {"sha256": replaced["image_review_sha"]})
+        scene = approved["board"]["scenes"][0]
+        profile = dict(provider="comfyui", model=motion_ltx.CHECKPOINT, motion_encoder=str(self.root/"encoder"))
+        with (patch.object(motion_comfy, "FILMS", self.root/"films"),
+              patch.object(motion_comfy, "DB", self.root/"motion.db"),
+              patch.object(motion_comfy.draft_resources, "require_gpu", side_effect=AssertionError("GPU boundary"))):
+            approved["brief"]["scene_count"] = 2
+            prepared = local.prepare(approved, draft._folder(ID), profile)
+            with self.assertRaisesRegex(AssertionError, "GPU boundary"):
+                local.run_shot(scene, 0, prepared, profile, lambda: None, lambda: False)
+            draft._scene_path(approved, 0).write_bytes(old_bytes)
+            with self.assertRaises(ValueError):
+                local.run_shot(scene, 0, prepared, profile, lambda: None, lambda: False)
+
     def test_replace_cannot_invalidate_existing_motion_checkpoint(self):
         job = self.make_job()
         draft._work(job, nullcontext())

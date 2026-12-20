@@ -335,6 +335,19 @@ def run_shot(scene, index, prepared, profile, save, cancelled, *, dispatch_guard
         if cancelled():
             return
 
+        source = {}
+        if is_i2v:
+            source = {"image_job": scene["job_id"], "image_sha": scene["asset"]}
+            if previous_motion is None and scene.get("owner_image_sha"):
+                from agentforge.features.film_studio import draft_pipeline as draft
+                job = draft._read(slug.split("-")[1])
+                review_digest, indexes = draft._image_review_receipt(job, verify=True)
+                if (index not in indexes or review_digest != job.get("approved_image_review_sha")
+                        or job["board"]["scenes"][index]["shot_id"] != scene["shot_id"]
+                        or scene["owner_image_sha"] != scene["asset"]):
+                    raise ValueError("Ảnh thay thế chưa được duyệt.")
+                source.update(image_job="owner-" + scene["asset"], owner_png=draft.image(job, index))
+
         def reserve(job_id):
             scene["motion_job"] = job_id
             save()
@@ -344,7 +357,7 @@ def run_shot(scene, index, prepared, profile, save, cancelled, *, dispatch_guard
             motion_comfy.submit_shot(film_slug=slug, shot_id=f"sh-{index+1:05d}", plan_sha=plan_sha,
                 prompt=draft_continuity.prompt(scene, image_input=False) if not is_i2v else draft_continuity.prompt(scene),
                 workflow_path=workflow, workflow_sha=digest, seed=scene.get("motion_seed", 42+index), confirmed=True,
-                **({"image_job": scene["job_id"], "image_sha": scene["asset"]} if is_i2v else {}),
+                **source,
                 ltx_encoder=Path(profile["motion_encoder"]), confirm_ltx_gate_b=True, on_reserved=reserve,
                 confirm_new_attempt=retry_motion_job is not None,
                 db_path=motion_comfy.DB, film_root=motion_comfy.FILMS, dispatch_guard=dispatch_guard,

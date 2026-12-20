@@ -90,7 +90,19 @@ def scene_beats(source, *, last):
             part = part.strip(" *")
             if not part:
                 continue
-            if _CAMERA.match(part):
+            framing = re.match(r"^(?:góc (?:thấp|cao|ngang tầm)|cận (?:mặt|mũi|cảnh|tay|chân))\b", part, re.I)
+            if framing:
+                label, _, movement = part.partition(",")
+                verb = re.search(r"\s+(?:đang|quay|chạy|bước|nhìn|ngửi|đứng|đi|nhảy|đưa|chạm)\b", label, re.I)
+                if verb:
+                    movement = label[verb.start():] + (", " + movement if movement else "")
+                    label = label[:verb.start()]
+                camera.append(label)
+                if movement.strip():
+                    actions.extend(beat.strip() for beat in _SEQUENCE.split(movement) if beat.strip())
+            elif re.fullmatch(r"[^,.]+ đứng yên[.!]?", part, re.I):
+                constraints.append(part)
+            elif _CAMERA.match(part):
                 camera.append(part)
             elif _SCENE_CONSTRAINT.match(part):
                 constraints.append(part)
