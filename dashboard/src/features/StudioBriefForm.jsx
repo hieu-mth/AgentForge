@@ -1,8 +1,9 @@
 import {useState} from 'react';
-import {Alert,Button,Card,Checkbox,Form,Input,Select,Space} from 'antd';
+import {Alert,Button,Card,Checkbox,Form,Input,Popconfirm,Select,Space} from 'antd';
 import {NumberField} from '../components/NumberField.jsx';
 import {useResource} from '../use_resource.jsx';
 import {videoModes,durationBounds} from './studioDuration.js';
+import {bapSnackPreset} from './studioBriefPresets.js';
 
 const editorKey='agentforge.studio.video-brief.v1';
 const briefDefaults={idea:'',durationMode:'auto',targetSeconds:12,ratio:'9:16',mode:'motion',routeStrategy:'assigned',reviewImages:true,casting:'auto',characterIds:[],subjectIds:[]};
@@ -30,6 +31,8 @@ export function StudioBriefForm({hub,blocked,submitting,waiting,onCharacters,onS
   const values=Form.useWatch([],form)??initialBrief;
   const moving=(Form.useWatch('mode',form)??initialBrief.mode)==='motion';
   const casting=Form.useWatch('casting',form)??initialBrief.casting;
+  const [presetApplied,setPresetApplied]=useState(false);
+  const hasText=Boolean(values.idea?.trim());
   const limit=hub.data?.production_options?.brief_limit;
   const characterCount=Array.from(values.idea??'').length;
   const manual=(Form.useWatch('durationMode',form)??initialBrief.durationMode)==='manual';
@@ -55,7 +58,21 @@ export function StudioBriefForm({hub,blocked,submitting,waiting,onCharacters,onS
   ];
   const mode=modes.find(option=>option.value===referenceMode)?.disabled?'standard':referenceMode;
   const referenceEnabled=useReference&&referenceReady;
+  function persistBrief(next){
+    try {localStorage.setItem(editorKey,JSON.stringify(next));setSaveFailed(false);}
+    catch {setSaveFailed(true);}
+  }
+  function loadBapPreset(){
+    const next=bapSnackPreset(activeCharacters);
+    form.setFieldsValue(next);
+    setUseReference(false);
+    setReferenceActor(null);
+    setReferenceMode('standard');
+    setPresetApplied(true);
+    persistBrief(next);
+  }
   function resetBrief(){
+    setPresetApplied(false);
     form.setFieldsValue(briefDefaults);
     setUseReference(false);
     setReferenceActor(null);
@@ -79,13 +96,21 @@ export function StudioBriefForm({hub,blocked,submitting,waiting,onCharacters,onS
           setReferenceActor(null);
           setReferenceMode('standard');
         }
-        try {
-          localStorage.setItem(editorKey,JSON.stringify(next));
-          setSaveFailed(false);
-        } catch {
-          setSaveFailed(true);
-        }
+        setPresetApplied(false);
+        persistBrief(next);
       }}>
+      <Space wrap size="small">
+        <Popconfirm title="Thay nội dung đang nhập bằng mẫu Bắp?" description="Kịch bản và thiết lập trong ô soạn sẽ được thay. Các storyboard đã tạo không đổi."
+          okText="Nạp mẫu" cancelText="Giữ bản đang soạn" disabled={!hasText} onConfirm={loadBapPreset}>
+          <Button htmlType="button" disabled={submitting||characters.loading} onClick={()=>{
+            if(!form.getFieldValue('idea')?.trim())loadBapPreset();
+          }}>Nạp mẫu test Bắp · 12 giây</Button>
+        </Popconfirm>
+        <span className="env-muted">Chỉ điền mẫu, không gọi model.</span>
+      </Space>
+      {presetApplied&&<Alert type="info" showIcon message={casting==='none'
+        ?'Đã nạp mẫu. Chưa ghép hồ sơ Bắp; chọn thủ công nếu cần thử đúng diện mạo.'
+        :'Đã nạp mẫu với hồ sơ Bắp. Kiểm tra thiết lập rồi bấm Tạo storyboard.'}/>}
       <Form.Item className="draft-editor-field" label="Nội dung video" name="idea"
         rules={[{required:true,whitespace:true,message:'Nhập ý tưởng hoặc kịch bản video.'},
           {validator:(_,value)=>Number.isInteger(limit)&&Array.from(value??'').length<=limit?Promise.resolve():
