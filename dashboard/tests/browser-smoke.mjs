@@ -565,6 +565,13 @@ try {
   const starterScript=await starterInput.inputValue();
   if(!starterScript.includes('Bắp nghe nhầm tiếng snack')||(starterScript.match(/^Cảnh [1-6] /gm)??[]).length!==6||starterPayload)
     throw new Error('Preset did not stage six authored scenes without dispatch');
+  for(const number of [2,3,4,6]) {
+    const scene=starterScript.split('\n').find(line=>line.startsWith('Cảnh '+number+' '));
+    if(!scene?.includes('mèo'))throw new Error('Bắp test scene must name the species explicitly: '+number);
+  }
+  if(!starterScript.includes('\nRàng buộc xuyên suốt:\n')||
+     starterScript.indexOf('Hậu kỳ riêng')<starterScript.indexOf('Ràng buộc xuyên suốt:'))
+    throw new Error('Bắp post-production notes are not separated from the last scene');
   await settings.reload();
   await starterInput.waitFor();
   if(await starterInput.inputValue()!==starterScript)
