@@ -546,6 +546,38 @@ try {
     throw new Error('Studio displays an empty episode panel');
   await settings.getByText('Tạo video mới',{exact:true}).waitFor();
   await settings.getByText('Chưa có bản nháp',{exact:true}).waitFor();
+  // Preset is a local editor action; only an explicit submit may call the planner.
+  const starter=settings.getByRole('button',{name:'Nạp mẫu test Bắp · 12 giây',exact:true});
+  const starterInput=settings.getByLabel('Nội dung video',{exact:true});
+  const starterRoute='**/api/film/drafts/start';
+  let starterPayload;
+  await settings.route(starterRoute,route=>{
+    starterPayload=route.request().postDataJSON();
+    return route.fulfill({status:409,json:{message:'Fixture không gọi model'}});
+  });
+  await starterInput.fill('Giữ nguyên bản đang soạn');
+  await starter.click();
+  await settings.getByRole('button',{name:'Giữ bản đang soạn',exact:true}).click();
+  if(await starterInput.inputValue()!=='Giữ nguyên bản đang soạn'||starterPayload)
+    throw new Error('Preset cancel changed the existing brief or called a planner');
+  await starter.click();
+  await settings.getByRole('button',{name:'Nạp mẫu',exact:true}).click();
+  const starterScript=await starterInput.inputValue();
+  if(!starterScript.includes('Bắp nghe nhầm tiếng snack')||(starterScript.match(/^Cảnh [1-6] /gm)??[]).length!==6||starterPayload)
+    throw new Error('Preset did not stage six authored scenes without dispatch');
+  await settings.reload();
+  await starterInput.waitFor();
+  if(await starterInput.inputValue()!==starterScript)
+    throw new Error('Loaded preset was not saved as an editable local brief');
+  await settings.getByRole('button',{name:'Tạo storyboard',exact:true}).click();
+  await settings.getByText('Fixture không gọi model',{exact:true}).waitFor();
+  if(starterPayload?.idea!==starterScript||starterPayload.seconds!==12||starterPayload.duration_mode!=='manual'||
+    starterPayload.ratio!=='16:9'||starterPayload.mode!=='motion'||starterPayload.route_strategy!=='assigned'||
+    starterPayload.review_images!==true||JSON.stringify(starterPayload.character_ids)!=='[]'||
+    'motion_approved' in starterPayload||'character_reference_revision' in starterPayload)
+    throw new Error('Preset did not submit explicit 12s controls or tried to approve media');
+  await settings.unroute(starterRoute);
+  await settings.evaluate(()=>localStorage.removeItem('agentforge.studio.video-brief.v1'));
   let draftFixture=null;
   let cancelledDraft=null;
   let archivedDrafts=[];
