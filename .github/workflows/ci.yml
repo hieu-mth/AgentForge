@@ -78,7 +78,7 @@ jobs:
           python -c "import subprocess; from agentforge.features.media.render import find_media_tool; tools = [find_media_tool(t) for t in ('ffmpeg','ffprobe')]; assert all(tools), 'Missing FFmpeg/ffprobe'; [subprocess.run([tool, '-version'], check=True, timeout=15) for tool in tools]"
           if ($LASTEXITCODE -ne 0) { throw 'FFmpeg/ffprobe verification failed' }
       - name: Run cloud and portrait integration with real media tools
-        run: python -m unittest tests.test_v5_cloud_motion tests.test_studio_agnes tests.test_studio_video_gateway tests.test_short_export tests.test_draft_portrait tests.test_draft_sound_check tests.test_local_portrait_editions tests.test_owner_mp4_intake -v
+        run: python -m unittest tests.test_v5_cloud_motion tests.test_studio_agnes tests.test_studio_video_gateway tests.test_short_export tests.test_draft_portrait tests.test_draft_sound_check tests.test_local_portrait_editions tests.test_owner_mp4_intake tests.test_film_sequence_render -v
       - name: Run Studio benchmark with real local media tools
         run: python -m unittest tests.test_studio_film_benchmark -v
       - name: Run no-inference Owner preflight wrapper

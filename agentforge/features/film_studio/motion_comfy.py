@@ -328,7 +328,7 @@ def _db(path: Path, *, write=False):
 
 def submit_shot(*, film_slug, shot_id, plan_sha, prompt, workflow_path,
                 workflow_sha, seed, confirmed=False,
-                image_job=None, image_sha=None, ltx_encoder=None, confirm_ltx_gate_b=False,
+                image_job=None, image_sha=None, owner_png=None, ltx_encoder=None, confirm_ltx_gate_b=False,
                 confirm_new_attempt=False, previous_motion=None,
                 film_root: Path = FILMS, db_path: Path = DB, on_reserved=None, dispatch_guard=nullcontext):
     """One-shot owner dispatch, checkpointed BEFORE any GPU/HTTP work.
@@ -360,6 +360,9 @@ def submit_shot(*, film_slug, shot_id, plan_sha, prompt, workflow_path,
     managed_video = configured or is_i2v
     if model_id in BLOCKED_MODELS:
         raise MotionError("WAN_FP16_BLOCKED: preset disabled after Windows commit exhaustion")
+    if owner_png is not None and (not is_i2v or previous_motion is not None
+            or _sha(owner_png) != image_sha or image_job != "owner-" + image_sha):
+        raise PermissionError("Invalid approved owner image")
     if is_i2v and (confirm_ltx_gate_b is not True or not isinstance(image_job, str)
                    or not isinstance(image_sha, str) or not SHA.fullmatch(image_sha) or ltx_encoder is None):
         raise PermissionError("LTX requires Gate B confirmation, a verified image ID/SHA and encoder path")
@@ -391,6 +394,8 @@ def submit_shot(*, film_slug, shot_id, plan_sha, prompt, workflow_path,
                 image_job, image = motion_verify.read_continuation_frame(
                     previous_motion, film_slug, film_root=film_root, db_path=db_path)
                 image_sha = _sha(image)
+            elif owner_png is not None:
+                image = owner_png
             elif is_i2v:
                 image = visual_jobs.read_motion_source(image_job, image_sha)
             comfy_service.ensure_running(PORT)

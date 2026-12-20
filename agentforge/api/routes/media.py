@@ -61,7 +61,7 @@ def handle(server, path, request, session=None):
         if action == "storyboard-audio-direct":
             optional = {"generate_audio"}
         if action == "resume":
-            optional = {"retry_motion_job"}
+            optional = {"retry_motion_job", "retry_extra_seconds"}
         if not required <= request.keys() <= required | optional:
             raise ValueError("Invalid draft action fields")
         if action in {"approve", "reject"}:

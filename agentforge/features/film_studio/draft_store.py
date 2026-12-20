@@ -91,7 +91,8 @@ def recent(db_path):
             return []
         return [decode_row(row) for row in conn.execute(
             """SELECT body FROM drafts
-               ORDER BY COALESCE(julianday(json_extract(body, '$.updated_at')),
+               ORDER BY json_extract(body,'$.status') IN ('APPROVED','REJECTED','CANCELLED'),
+                        COALESCE(julianday(json_extract(body, '$.updated_at')),
                                  julianday(json_extract(body, '$.created_at'))) DESC, rowid DESC
                LIMIT 30""")]
 

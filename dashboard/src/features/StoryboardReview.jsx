@@ -102,7 +102,7 @@ export function StoryboardReview({job,initialShot=null,initialView='scenes',mode
     {reference&&<Alert type="info" showIcon message="Ảnh tham chiếu nhân vật đã khóa"
       description={`${job.cast?.[reference.character_id]?.name??'Nhân vật'} · Bộ ảnh v${reference.revision} · ${reference.mode==='angle'?'Một ảnh theo góc của mỗi shot':reference.mode==='sheet'?'Ảnh tổng hợp đối chứng':reference.images.length+' ảnh'}. Chỉ gửi tới model tạo ảnh sau khi duyệt sản xuất. Không đảm bảo tuyệt đối nhận diện.`}/>}
     {job.production_plan&&<Alert showIcon type="info" message={"Phương pháp: "+productionMethodLabels[job.production_plan.method]+" · "+job.production_plan.motion_ref}
-      description={<><p>{job.production_plan.reason}</p>{job.production_plan.method!=="local"&&<p>Cloud đã giữ ngân sách: {job.cloud_motion_seconds??0} giây. Dự kiến cần thêm {cloudSecondsRemainingEstimate(job)??'—'} giây; giới hạn đã lập kế hoạch {job.production_plan.max_cloud_seconds} giây. Cloud có thể tính phí theo toàn bộ clip được sinh, kể cả phần bị cắt.</p>}</>}/>}
+      description={<><p>{job.production_plan.reason}</p>{job.production_plan.method!=="local"&&<p>Cloud đã giữ ngân sách: {job.cloud_motion_seconds??0} giây. Dự kiến cần thêm {cloudSecondsRemainingEstimate(job)??'—'} giây; giới hạn đã lập kế hoạch {job.production_plan.max_cloud_seconds+(job.retry_seconds??0)} giây. Cloud có thể tính phí theo toàn bộ clip được sinh, kể cả phần bị cắt.</p>}</>}/>}
     {reviewing&&job.deferred_media_binding&&<Alert type="info" showIcon
       message="Storyboard chưa khóa model media"
       description="Bạn có thể xem và chỉnh nội dung trước khi duyệt. Khi duyệt sản xuất, hệ thống kiểm tra và khóa các model media theo tuyến đã chọn."/>}

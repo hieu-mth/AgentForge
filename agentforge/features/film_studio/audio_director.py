@@ -283,6 +283,12 @@ def _speech(job, audio, cue, folder):
         _, profile, limit = model_hub.speech_binding()
         if _profile_hash(profile) != audio["cloud_profile_sha"]:
             raise ValueError("Cloud speech model changed; rebuild the audio plan")
+        key = _profile_hash([job["id"], audio["cloud_profile_sha"], cue["text"], cue["voice"]])
+        cache = ensure_local_root(folder.parent.parent / ("voice-" + key + ".wav"))
+        receipt = job.get("speech_cache", {}).get(key)
+        if receipt and cache.is_file() and _hash(cache) == receipt:
+            wav.write_bytes(cache.read_bytes())
+            return wav
         limit = min(limit, job.get("cloud_call_limit", limit))
         used = job.get("cloud_calls", 0)
         if used >= limit:
@@ -290,6 +296,12 @@ def _speech(job, audio, cue, folder):
         job.update(cloud_calls=used+1, cloud_call_limit=limit)
         draft._save(job)
         wav.write_bytes(studio_speech.synthesize(profile, cue["text"], cue["voice"]))
+        with wave.open(str(wav), "rb") as stream:
+            if not stream.getnframes():
+                raise ValueError("Empty speech response")
+        cache.write_bytes(wav.read_bytes())
+        job.setdefault("speech_cache", {})[key] = _hash(cache)
+        draft._save(job)
     else:
         (folder / "narration.txt").write_text(cue["text"], encoding="utf-8")
         cmd, stdin = render._voice_command(audio["engine"], folder, cue["voice"])

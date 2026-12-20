@@ -126,7 +126,7 @@ def propose_scene(scene, global_constraints, fps, infer):
         "Use each supplied action ID exactly once in order. Respect authored camera and constraints. "
         "Give relative duration, camera and storytelling intent. Do not invent actions."
     )
-    # Frame budgets are execution details, not instructions to the director.
+    instructions += f" Aim for at most {max(1, scene['frames'] // fps)} shots for this scene. Combine related actions."
     payload = {"scene": {**{key: value for key, value in scene.items() if key != "frames"},
                          "actions": actions},
                "global_constraints": global_constraints, "seconds": scene["frames"] / fps}

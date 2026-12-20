@@ -428,6 +428,36 @@ def clip_path(scene):
     return path
 
 
+def seconds_limit(job):
+    return job["production_plan"]["max_cloud_seconds"] + job.get("retry_seconds", 0)
+
+
+def retry_budget(job, ident):
+    row = _row(ident)
+    if row["production"] != job["id"] or row["state"] not in {"REJECTED", "FAILED"}:
+        raise ValueError("Cloud retry checkpoint changed.")
+    missing = sum(not s.get("motion_job") for s in job["board"]["scenes"])
+    if job.get("cloud_calls", 0) + missing + 1 > job.get("cloud_call_limit", 64):
+        raise ValueError("Không đủ lượt cloud để hoàn tất các cảnh còn lại.")
+    needed = job.get("cloud_motion_seconds", 0) + remaining_seconds(job)
+    if row["state"] == "FAILED":
+        needed += row["seconds"]
+    return max(0, needed - seconds_limit(job))
+
+
+def approve_retry(job, ident, extra):
+    from agentforge.features.film_studio.production_router import MAX_CLOUD_SECONDS
+    needed = retry_budget(job, ident)
+    if not needed:
+        return
+    if (job["production_plan"].get("cloud_budget_mode") != "timeline"
+            or seconds_limit(job) + needed > MAX_CLOUD_SECONDS):
+        raise ValueError("Lần thử lại vượt giới hạn sản xuất. Hãy tạo phiên bản khác.")
+    if type(extra) is not int or extra != needed:
+        raise ValueError(f"Cần duyệt thêm {needed} giây cloud trước khi thử lại.")
+    job["retry_seconds"] = job.get("retry_seconds", 0) + needed
+
+
 def remaining_seconds(job):
     durations = job.get("production_plan", {}).get("billable_durations_seconds", _LEGACY_DURATIONS)
     identity = job.get("approved_motion") or job.get("motion_plan") or {}
@@ -442,7 +472,7 @@ def prepare(job, folder, profile=None):
     if plan.get("method") not in {"cloud", "hybrid"} or job.get("approved_storyboard_sha") is None:
         raise ValueError("Cloud motion requires an explicitly approved production route and budget.")
     missing = remaining_seconds(job)
-    if job.get("cloud_motion_seconds", 0) + missing > plan["max_cloud_seconds"]:
+    if job.get("cloud_motion_seconds", 0) + missing > seconds_limit(job):
         raise ValueError("Cloud video seconds budget exceeded before rendering.")
     identity = job.get("approved_motion") or job.get("motion_plan") or {}
     return job["id"], job, folder, identity.get("workflow_sha")
@@ -476,7 +506,7 @@ def _reserve(job, profile, seconds, save, *, retry=False):
         validate=lambda revision, bindings: draft._check_studio_routing(job, revision, bindings))
     limit = min(limit, job.get("cloud_call_limit", limit))
     extra_seconds = 0 if retry else seconds
-    if job.get("cloud_calls", 0) >= limit or job.get("cloud_motion_seconds", 0) + extra_seconds > plan["max_cloud_seconds"]:
+    if job.get("cloud_calls", 0) >= limit or job.get("cloud_motion_seconds", 0) + extra_seconds > seconds_limit(job):
         raise ValueError("Cloud video budget exhausted.")
     job.update(cloud_calls=job.get("cloud_calls", 0)+1, cloud_call_limit=limit,
                cloud_motion_seconds=job.get("cloud_motion_seconds", 0)+extra_seconds)
@@ -532,6 +562,8 @@ def run_shot(scene, index, prepared, profile, save, cancelled, *, dispatch_guard
             raise ValueError("Cloud retry checkpoint changed.")
         row = _shot_row(production, scene, profile)
         retryable_motion_job(retry_motion_job)
+        if retry_budget(job, retry_motion_job):
+            raise ValueError("Cloud video budget exhausted.")
         if row["state"] == "REJECTED":
             # Owner explicitly authorizes another attempt at the same rejected
             # request; keep original seconds reservation and lifetime call count.
