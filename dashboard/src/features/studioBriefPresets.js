@@ -1,5 +1,5 @@
 // Repeatable Bắp-only quality probe. Loading it must never submit or call a provider.
-export const bapSnackScript = `Tên phim: Bắp nghe nhầm tiếng snack
+const bapSnackScript = `Tên phim: Bắp nghe nhầm tiếng snack
 Một phòng khách, ánh sáng cửa sổ ổn định, máy ngang tầm mắt mèo. Chỉ có Bắp và bàn tay người; giữ nguyên diện mạo Bắp, chiếc ghế thấp, túi snack người trong suốt và túi snack mèo màu xanh. Hai túi không đổi hình, màu hoặc vị trí giữa các cảnh, trừ khi tay di chuyển túi xanh. Không sinh chữ, logo hay hiệu ứng trong hình. Cắt thẳng, phát tự nhiên ở 1×.
 Cảnh 1 (0–2 giây): Góc thấp cố định. Tay đặt túi trong suốt cạnh ghế rồi bóp nhẹ một lần.
 Cảnh 2 (2–4 giây): Cận mặt Bắp đang nằm. Tai vểnh sau tiếng soạt, thân vẫn nằm yên.
