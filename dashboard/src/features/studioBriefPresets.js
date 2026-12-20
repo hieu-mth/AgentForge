@@ -1,13 +1,16 @@
 // Repeatable Bắp-only quality probe. Loading it must never submit or call a provider.
 const bapSnackScript = `Tên phim: Bắp nghe nhầm tiếng snack
-Một phòng khách, ánh sáng cửa sổ ổn định, máy ngang tầm mắt mèo. Chỉ có Bắp và bàn tay người; giữ nguyên diện mạo Bắp, chiếc ghế thấp, túi snack người trong suốt và túi snack mèo màu xanh. Hai túi không đổi hình, màu hoặc vị trí giữa các cảnh, trừ khi tay di chuyển túi xanh. Không sinh chữ, logo hay hiệu ứng trong hình. Cắt thẳng, phát tự nhiên ở 1×.
-Cảnh 1 (0–2 giây): Góc thấp cố định. Tay đặt túi trong suốt cạnh ghế rồi bóp nhẹ một lần.
-Cảnh 2 (2–4 giây): Cận mặt Bắp đang nằm. Tai vểnh sau tiếng soạt, thân vẫn nằm yên.
-Cảnh 3 (4–6 giây): Máy ngang tầm Bắp. Bắp đứng lên và bước một bước về phía túi trong suốt.
-Cảnh 4 (6–8 giây): Cận mũi. Bắp ngửi rồi quay đi; túi trong suốt đứng yên.
-Cảnh 5 (8–10 giây): Góc thấp. Tay đưa túi xanh vào khung và bóp một lần; túi trong suốt vẫn cạnh ghế.
-Cảnh 6 (10–12 giây): Cận mặt. Bắp quay đầu về túi xanh sau tiếng soạt. Cắt ngay khi thấy phản ứng.
-Hậu kỳ: đặt hai tiếng soạt ngay trước từng phản ứng, không dùng nhạc che tiếng. Kiểm ở 1×: cùng một Bắp, đúng hai túi, không khựng, chuyển cảnh không nhảy vị trí.`;
+Nhân vật: Bắp là một con mèo nhà bốn chân. Giữ nguyên diện mạo, bộ lông và kích thước của cùng một con mèo nhà Bắp. Người chỉ xuất hiện dưới dạng bàn tay hoặc cổ tay trong Cảnh 1 và Cảnh 5.
+Bối cảnh: Một phòng khách, ánh sáng cửa sổ ổn định, một ghế thấp. Hai đạo cụ cố định: túi snack trong suốt không chữ và túi snack xanh dương trơn không chữ. Giữ nguyên màu, hình dạng và vị trí giữa các cảnh, trừ khi được tay di chuyển.
+Cảnh 1 (0–2 giây): Góc thấp cố định. Chỉ bàn tay người đặt túi trong suốt không chữ cạnh ghế rồi bóp nhẹ một lần.
+Cảnh 2 (2–4 giây): Cận mặt một con mèo nhà, Bắp, đang nằm trên sàn. Tai mèo vểnh lên khi nghe tiếng túi; thân mèo vẫn nằm yên.
+Cảnh 3 (4–6 giây): Góc ngang tầm mèo. Con mèo nhà Bắp đứng bằng bốn chân và bước một bước về túi trong suốt không chữ cạnh ghế.
+Cảnh 4 (6–8 giây): Cận mũi mèo. Con mèo nhà Bắp ngửi túi trong suốt không chữ rồi quay mặt đi. Túi đứng yên.
+Cảnh 5 (8–10 giây): Góc thấp cố định. Chỉ bàn tay người đưa túi xanh dương trơn vào khung rồi bóp một lần. Túi trong suốt không chữ vẫn cạnh ghế.
+Cảnh 6 (10–12 giây): Cận mặt con mèo nhà Bắp. Mèo quay đầu về túi xanh dương trơn sau tiếng soạt. Túi vẫn xanh dương và không chữ.
+Ràng buộc xuyên suốt:
+Giữ nguyên con mèo nhà Bắp, căn phòng và hai túi. Không sinh phụ đề, chữ thương hiệu hay logo. Tốc độ tự nhiên 1×.
+Hậu kỳ riêng, không phải hành động trong hình: cắt thẳng; đặt hai tiếng soạt trước từng phản ứng và không để nhạc che tiếng.`;
 
 export function bapSnackPreset(activeCharacters) {
   const candidates = activeCharacters.filter(character =>
