@@ -14,6 +14,7 @@ const temp=await mkdtemp(join(tmpdir(),'agentforge-owner-intake-'));
 const code='fixture-owner-mp4-browser';
 const root=fileURLToPath(new URL('../../',import.meta.url));
 const fixture=join(temp,'portrait.mp4');
+const landscapeFixture=join(temp,'landscape.mp4');
 let browser,server;
 try{
   server=spawn('python',['-u','-c',[
@@ -30,6 +31,8 @@ try{
     'production.list_episodes=partial(production.list_episodes, film_root=root/"films")',
     'render._run_process([render._ffmpeg(),"-v","error","-f","lavfi","-i","testsrc2=s=180x320:r=24:d=1",'
       +'"-c:v","libx264","-threads","1","-movflags","+faststart",str(root/"portrait.mp4")],cwd=root,timeout=20)',
+    'render._run_process([render._ffmpeg(),"-v","error","-f","lavfi","-i","testsrc2=s=320x180:r=24:d=1",'
+      +'"-c:v","libx264","-threads","1","-movflags","+faststart",str(root/"landscape.mp4")],cwd=root,timeout=20)',
     'server=create_server(0,owner_code=sys.argv[2],allow_external_actions=True)',
     'print(server.server_port,flush=True)', 'server.serve_forever()',
   ].join('\n'),temp,code],{cwd:root,stdio:['ignore','pipe','inherit'],windowsHide:true});
@@ -59,9 +62,27 @@ try{
   const heading=page.getByText('Nhập clip quay thật từ máy',{exact:true});
   await heading.click();
   const input=page.getByLabel('Chọn một MP4 từ máy',{exact:true});
-  await input.setInputFiles({name:'khong-phai-video.png',mimeType:'image/png',buffer:Buffer.alloc(2048)});
-  await page.getByText(/Chọn một tệp .mp4 từ 1 KiB/).waitFor();
+  const formatHelp=page.getByRole('button',{name:'Cách xuất MP4 từ điện thoại',exact:true});
+  const helpContent=page.getByText(/Trong trình dựng, chọn MP4/);
+  await formatHelp.click();
+  await helpContent.waitFor();
+  assert.equal(await formatHelp.getAttribute('aria-expanded'),'true');
+  await formatHelp.click();
+  await helpContent.waitFor({state:'hidden'});
+  await input.setInputFiles({name:'clip-tu-dien-thoai.mov',mimeType:'video/quicktime',buffer:Buffer.alloc(2048)});
+  await page.getByText(/Hãy xuất một bản MP4 mới/).waitFor();
+  await helpContent.waitFor();
+  const panel=heading.locator('..');
+  assert.ok(await panel.evaluate(el=>el.scrollWidth-el.clientWidth<=1),'Format help must fit 320px');
   assert.deepEqual(mutations,[]);
+  await formatHelp.click();
+  await helpContent.waitFor({state:'hidden'});
+  await input.setInputFiles({name:'landscape.mp4',mimeType:'video/mp4',buffer:await readFile(landscapeFixture)});
+  await page.getByText(/Chỉ nhận MP4 H.264 dọc 9:16/).waitFor();
+  await helpContent.waitFor();
+  await page.waitForFunction(()=>!document.querySelector('.owner-mp4-intake input[type=file]')?.disabled);
+  assert.deepEqual(await (await page.request.get(local+'/import')).json(),{stage:null});
+  assert.deepEqual(mutations,['/api/publishing/local-portraits/import']);
   const upload=()=>input.setInputFiles({name:'phone-owner-fixture.mp4',mimeType:'video/mp4',buffer:bytes});
   await upload();
   const video=page.getByLabel('Xem clip nhập từ máy',{exact:true});
@@ -116,10 +137,11 @@ try{
   assert.equal(editions[0].source_kind,'owner_mp4');
   assert.equal((await page.request.get(origin+stage.preview_url)).status(),404);
   assert.deepEqual(mutations,[
-    '/api/publishing/local-portraits/import','/api/publishing/local-portraits/import/confirm']);
+    '/api/publishing/local-portraits/import','/api/publishing/local-portraits/import',
+    '/api/publishing/local-portraits/import/confirm']);
   assert.deepEqual(external,[]);
   assert.deepEqual(errors,[]);
-  console.log('Owner MP4: actual chooser, exact playback/download, existing handoff, 320–1280px, no outbound: PASS');
+  console.log('Owner MP4: format recovery, exact playback/download, existing handoff, 320–1280px, no outbound: PASS');
 }finally{
   if(browser)await browser.close();
   if(server&&server.exitCode===null&&server.signalCode===null){
