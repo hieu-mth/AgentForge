@@ -479,7 +479,7 @@ export function StudioDrafts({mutate,onCharacters}) {
       onAdd={canChangeLayout&&sceneCount<maxScenes?()=>editShot({job:reviewing,adding:true,index:sceneCount,scene:{}}):null}
       onDuration={canChangeLayout&&reviewing.editor_constraints?.duration_editable?seconds=>storyboard(reviewing,'duration',{seconds}):null}
       onVisualReviewBatch={reviewing.status==='REVIEW'&&reviewing.video_sha?()=>modal.confirm({
-        title:'Đánh giá các cảnh chưa kiểm tra?',content:'Tối đa 8 lượt AI. Nếu dùng cloud, frame mẫu sẽ được gửi đến provider đã chọn và tính vào ngân sách.',
+        title:'Đánh giá các cảnh chưa kiểm tra?',content:'Tối đa 8 lượt AI. Nếu dùng cloud, hệ thống gửi frame mẫu, mô tả cảnh và ảnh nguồn của cảnh nếu có (kể cả ảnh bạn chọn). Không gửi thêm ảnh nhận diện đã khóa. Các lượt này tính vào ngân sách.',
         okText:'Đánh giá',cancelText:'Hủy',onOk:()=>run('/'+reviewing.id+'/visual-review-batch',{sha256:reviewing.storyboard_sha,video_sha:reviewing.video_sha,max_reviews:8,allow_cloud:true}),
       }):null}
       onRestoreEdit={retiredEdit&&['STORYBOARD_REVIEW','FAILED','REVIEW','APPROVED','REJECTED','CANCELLED'].includes(reviewing.status)?()=>modal.confirm({
@@ -492,7 +492,7 @@ export function StudioDrafts({mutate,onCharacters}) {
       }):null}
       onVisualReview={reviewing.status==='REVIEW'&&reviewing.video_sha?index=>modal.confirm({
         title:'AI đánh giá cảnh '+(index+1)+'?',
-        content:'AgentForge sẽ lấy frame mẫu từ video đã xác minh và gọi model Kiểm tra chất lượng hình ảnh đã phân công. Nếu dùng cloud, ảnh và mô tả cảnh sẽ được gửi đến endpoint đã cấu hình và có thể tính phí. Kết quả chỉ là gợi ý.',
+        content:'Nếu dùng cloud, hệ thống gửi frame mẫu, mô tả cảnh và ảnh nguồn của cảnh nếu có (kể cả ảnh bạn chọn), có thể tính phí. Không gửi thêm ảnh nhận diện đã khóa. Kết quả chỉ là gợi ý.',
         okText:'Đánh giá bằng AI',cancelText:'Hủy',
         onOk:()=>run('/'+reviewing.id+'/visual-review',{index,sha256:reviewing.storyboard_sha,
           video_sha:reviewing.video_sha,allow_cloud:true}),

@@ -15,6 +15,7 @@ import { testComfyLauncher } from './comfy-launcher.mjs';
 import {testStudioDraftPollSelection} from './studio-draft-poll-selection.mjs';
 import {testStudioMotionFit} from './studio-motion-fit.mjs';
 import {testStudioShotCast} from './studio-shot-cast.mjs';
+import {testStudioReviewProvenance} from './studio-review-provenance.mjs';
 import { motionFixtureSha, testPinnedMotionPreview } from './pinned-motion-preview.mjs';
 
 const port = 5197;
@@ -63,6 +64,7 @@ try {
   await testStudioDraftPollSelection(browser,origin);
   await testStudioMotionFit(browser,origin);
   await testStudioShotCast(browser,origin);
+  await testStudioReviewProvenance(browser,origin);
   const page2=await browser.newPage();
   const errors2=[];
   page2.on('pageerror',error=>errors2.push(error.message));

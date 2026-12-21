@@ -54,6 +54,15 @@ def _uses_previous_frame(scene):
     return (scene.get("continuity_plan") or {}).get("transition") == "CONTINUE"
 
 
+def _still_evidence(scene):
+    if _uses_previous_frame(scene):
+        return _CONTINUATION_STILL_EVIDENCE
+    asset = scene.get("asset")
+    if not asset:
+        return "SAMPLED_ONLY"
+    return "OWNER_SUPPLIED_STILL" if scene.get("owner_image_sha") == asset else "GENERATED_STILL"
+
+
 def build_sheet(job, index):
     from agentforge.features.film_studio import draft_pipeline as draft
     scenes = job["board"]["scenes"]
@@ -65,8 +74,10 @@ def build_sheet(job, index):
     scene = scenes[index]
     # CONTINUE receives the preceding displayed frame, already in the sample.
     # The separately generated storyboard still never goes into that motion job.
-    if scene.get("asset") and not _uses_previous_frame(scene):
-        items.append((draft.image(job, index), "GENERATED IMAGE"))
+    evidence = _still_evidence(scene)
+    if evidence in {"OWNER_SUPPLIED_STILL", "GENERATED_STILL"}:
+        source_label = "OWNER-SUPPLIED STILL" if evidence == "OWNER_SUPPLIED_STILL" else "GENERATED STILL"
+        items.append((draft.image(job, index), source_label))
     expression = "+".join("eq(n\\," + str(frame) + ")" for frame, _ in points)
     with tempfile.TemporaryDirectory(dir=draft._folder(job["id"]), prefix="qa-") as tmp:
         folder = ensure_local_root(Path(tmp))
@@ -130,9 +141,8 @@ def review(job, data):
               "storyboard_sha": job["storyboard_sha"], "video_sha": job["video_sha"],
               "shot_id": scene["shot_id"], "asset_sha": scene["asset"],
               "motion_sha": scene.get("motion_sha"), "frame_indices": indices,
-              "contact_sheet_sha": hashlib.sha256(sheet).hexdigest(), "created_at": visual_jobs._now()}
-    if _uses_previous_frame(scene):
-        report["still_evidence"] = _CONTINUATION_STILL_EVIDENCE
+              "contact_sheet_sha": hashlib.sha256(sheet).hexdigest(), "created_at": visual_jobs._now(),
+              "still_evidence": _still_evidence(scene), "canonical_reference_compared": False}
     # Keep only current shot reports; old reports cannot apply to a different video version.
     reviews = job.setdefault("visual_reviews", {})
     reviews = {key: value for key, value in reviews.items()
