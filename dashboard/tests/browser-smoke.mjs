@@ -868,13 +868,44 @@ try {
   draftFixture=normalStoryboard;
   if(storyboardViewport)await settings.setViewportSize(storyboardViewport);
   await Promise.all([settings.waitForResponse(response=>new URL(response.url()).pathname==='/api/film/drafts'),refreshStoryboard.click()]);
+  const queuedScript='Kịch bản mới đang soạn ngoài trình chỉnh sửa cảnh.';
+  await starterInput.fill(queuedScript);
   await activeStage.getByRole('button',{name:'Mở storyboard',exact:true}).click();
   await storyboardDialog.getByText('Đạo cụ và bối cảnh đã khóa · 1',{exact:true}).waitFor({state:'hidden'});
+  const angleEditorViewport=settings.viewportSize();
+  await settings.setViewportSize({width:320,height:568});
   await storyboardDialog.getByRole('button',{name:'Sửa cảnh',exact:true}).click();
   const angleEditor=settings.getByRole('dialog',{name:'Sửa cảnh 1',exact:true});
+  const editorSave=angleEditor.getByRole('button',{name:'Lưu cảnh',exact:true});
+  const editorCancel=angleEditor.getByRole('button',{name:'Hủy',exact:true});
+  async function assertShotEditorLayout(width,height){
+    await settings.setViewportSize({width,height});
+    await angleEditor.waitFor();
+    const measurements=await editorSave.evaluate(button=>{
+      const dialog=button.closest('[role="dialog"]');
+      const body=dialog.querySelector('.ant-modal-body');
+      const rect=button.getBoundingClientRect();
+      const layout=dialog.getBoundingClientRect();
+      return {rectTop:rect.top,rectBottom:rect.bottom,right:rect.right,layoutBottom:layout.bottom,
+        vertical:body.scrollHeight>body.clientHeight,overflows:body.scrollWidth>body.clientWidth+1};
+    });
+    if(measurements.rectTop<0||measurements.rectBottom>height||measurements.right>width||
+        measurements.layoutBottom>height+1||!measurements.vertical||measurements.overflows)
+      throw new Error('Shot editor at '+width+'×'+height+' hides save, loses scrolling or overflows: '+JSON.stringify(measurements));
+    if(!await editorCancel.evaluate(button=>{const rect=button.getBoundingClientRect();return rect.top>=0&&rect.bottom<=window.innerHeight;}))throw new Error('Shot editor hides the cancel action');
+  }
+  await assertShotEditorLayout(320,568);
+  await assertShotEditorLayout(667,375);
+  await assertShotEditorLayout(320,568);
   const shotReferenceSelect=angleEditor.getByRole('combobox',{name:'Ảnh tham chiếu cho shot',exact:true});
   await shotReferenceSelect.selectOption({label:'Nghiêng trái'});
-  await angleEditor.getByRole('textbox',{name:'Dấu hiệu kiểm cảnh',exact:true}).fill(actionCheck);
+  const actionField=angleEditor.getByRole('textbox',{name:'Dấu hiệu kiểm cảnh',exact:true});
+  await actionField.click();
+  await settings.keyboard.insertText(actionCheck);
+  await assertShotEditorLayout(667,375);
+  if(await actionField.inputValue()!==actionCheck||!await actionField.evaluate(el=>document.activeElement===el))
+    throw new Error('Resizing short shot editor lost focused Vietnamese text');
+  await assertShotEditorLayout(320,568);
   await settings.keyboard.press('Escape');
   const discardShot=settings.getByRole('dialog',{name:'Bỏ thay đổi chưa lưu?',exact:true});
   await discardShot.getByRole('button',{name:'Tiếp tục chỉnh sửa',exact:true}).click();
@@ -891,6 +922,11 @@ try {
   await angleEditor.getByRole('button',{name:'Lưu cảnh',exact:true}).click();
   const recoveryLink=angleEditor.getByRole('link',{name:'Tải phần chưa lưu',exact:true});
   await recoveryLink.waitFor();
+  await settings.waitForFunction(()=>{
+    const active=document.activeElement;
+    return active?.contains(document.querySelector('[download="canh-1-chua-luu.txt"]'))&&
+      active.getBoundingClientRect().top>=0&&active.getBoundingClientRect().bottom<=window.innerHeight;
+  },{},{timeout:5000});
   const recovery=decodeURIComponent((await recoveryLink.getAttribute('href')).split(',')[1]);
   if(recovery!=='Phụ đề:\nBắp nghe tiếng snack'||!(await recoveryLink.getAttribute('download')).endsWith('.txt')||
       await conflictCaption.inputValue()!=='Bắp nghe tiếng snack'||await angleEditor.getByRole('button',{name:'Lưu cảnh'}).isEnabled())
@@ -899,6 +935,9 @@ try {
   await settings.getByRole('dialog',{name:'Bỏ thay đổi chưa lưu?',exact:true})
     .getByRole('button',{name:'Bỏ thay đổi',exact:true}).click();
   await angleEditor.waitFor({state:'hidden'});
+  if(angleEditorViewport)await settings.setViewportSize(angleEditorViewport);
+  if(await starterInput.inputValue()!==queuedScript)
+    throw new Error('Editing a shot changed the unsaved script in the composer');
   const desktopSize=settings.viewportSize();
   await settings.setViewportSize({width:390,height:844});
   await storyboardDialog.getByRole('button',{name:'Sửa sơ đồ bối cảnh',exact:true}).click();
@@ -1022,6 +1061,52 @@ try {
   await settings.setViewportSize({width:390,height:844});
   if(await draftProgress.evaluate(node=>node.scrollWidth>node.clientWidth+1))
     throw new Error('Production progress overflows mobile');
+  // Opening a distant image checkpoint must show the selected card, not only its detail.
+  const movingBeforePicker=draftFixture;
+  const archiveBeforePicker=archivedDrafts;
+  archivedDrafts=[...archivedDrafts,{...movingBeforePicker,id:'0'.repeat(32),created_at:'2020-01-01T00:00:00Z',
+    updated_at:'2020-01-01T00:00:00Z',status:'RUNNING',worker_active:true}];
+  draftFixture={...movingBeforePicker,status:'IMAGE_REVIEW',stage:'IMAGES',worker_active:false,
+    updated_at:'2026-12-21T03:00:00Z',
+    brief:{...movingBeforePicker.brief,seconds:12},image_review_shots:[5],
+    duration_plan:{content_scene_count:6,estimated_duration_seconds:12,duration_reasoning:'Sáu cảnh gốc.'},
+    board:{...movingBeforePicker.board,scenes:Array.from({length:6},(_,i)=>({...scene,
+      shot_id:String(i+1).repeat(32),content_scene:i+1,content_shot:1,content_shot_count:1}))}};
+  await settings.setViewportSize({width:320,height:568});
+  const nextPickerRead=()=>settings.waitForResponse(r=>r.request().method()==='GET'&&
+    new URL(r.url()).pathname==='/api/film/drafts');
+  await Promise.all([nextPickerRead(),refreshStoryboard.click()]);
+  await activeStage.getByRole('button',{name:'Xem ảnh nguồn',exact:true}).click();
+  await storyboardDialog.getByRole('heading',{name:'Cảnh 06 · Shot 1/1',exact:true}).waitFor();
+  const picker=storyboardDialog.getByRole('navigation',{name:'Danh sách cảnh',exact:true});
+  const selectionVisible=()=>settings.waitForFunction(()=>{
+    const list=document.querySelector('.storyboard-scenes');
+    const button=list?.querySelector('button[aria-pressed="true"]');
+    if(!button)return false;
+    const visible=list.getBoundingClientRect(), active=button.getBoundingClientRect();
+    return active.top>=visible.top-1&&active.bottom<=visible.bottom+1;
+  },{},{timeout:5000});
+  await selectionVisible();
+  const pickerClose=storyboardDialog.getByRole('button',{name:'Xem sau',exact:true});
+  await pickerClose.focus();
+  const pickerBody=storyboardDialog.locator('.ant-modal-body');
+  const priorOuterScroll=await pickerBody.evaluate(el=>{el.scrollTop=20;return el.scrollTop;});
+  await picker.evaluate(el=>{el.scrollTop=0;}); // The editor deliberately browses earlier scenes.
+  await nextPickerRead();
+  await settings.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  if(await picker.evaluate(el=>el.scrollTop)>1||
+      !await pickerClose.evaluate(el=>el===document.activeElement)||
+      await pickerBody.evaluate(el=>el.scrollTop)!==priorOuterScroll)
+    throw new Error('Background draft polling snapped the picker, changed modal scroll, or stole focus');
+  await settings.setViewportSize({width:321,height:568});
+  await selectionVisible();
+  if(!await pickerClose.evaluate(el=>el===document.activeElement)||
+      await pickerBody.evaluate(el=>el.scrollTop)!==priorOuterScroll)
+    throw new Error('Revealing the selection after resize moved focus or scrolled the parent dialog');
+  await pickerClose.click();
+  await storyboardDialog.waitFor({state:'hidden'});
+  archivedDrafts=archiveBeforePicker;
+  draftFixture=movingBeforePicker;
   if(viewport)await settings.setViewportSize(viewport);
   draftFixture={...draftFixture,status:'FAILED',stage:'MOTION',worker_active:false,failed_scene:2,
     error:'BigModel từ chối nội dung (1301).',
