@@ -18,6 +18,15 @@ from agentforge.features.media import render
 
 class DraftPortraitTests(unittest.TestCase):
     def test_fresh_canonical_motion_portrait_preserves_all_packets_and_repairs_last_sample(self):
+        self._assert_fresh_canonical_motion_portrait(seconds=2, speed=100, captions=False)
+
+    def test_fresh_canonical_captioned_portrait_repairs_ticks_and_fractional_pace_opts_out(self):
+        self._assert_fresh_canonical_motion_portrait(seconds=2, speed=100, captions=True)
+
+    def test_fresh_canonical_captioned_whole_second_pace_repairs_ticks_without_retiming_again(self):
+        self._assert_fresh_canonical_motion_portrait(seconds=5, speed=125, captions=True)
+
+    def _assert_fresh_canonical_motion_portrait(self, *, seconds, speed, captions):
         from contextlib import closing
         from http.client import HTTPConnection
         from tests.owner_http_fixture import OwnerHttpFixture
@@ -29,7 +38,8 @@ class DraftPortraitTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory, patch.object(draft, "WORKSPACE_DIR", Path(directory)), \
                 patch.object(portrait.ops_control, "require_active"):
             root = Path(directory)
-            fps, count = 24, 48
+            fps, count = 24, 24*seconds
+            output_count = count if speed == 100 else (count*4+2)//5
             if not portrait._duration_mux_args(ffmpeg, root, fps):
                 self.skipTest("FFmpeg setts bitstream filter unavailable")
 
@@ -77,31 +87,34 @@ class DraftPortraitTests(unittest.TestCase):
 
             source = root / "canonical.mp4"
             markers = ",".join(f"drawbox=x={64+bit*5}:y=30:w=4:h=12:color=white:t=fill:"
-                               f"enable='mod(floor(n/{1 << bit}),2)'" for bit in range(6))
-            ff("-f", "lavfi", "-i", f"color=red:s=160x90:r={fps}:d=2,{markers}",
+                               f"enable='mod(floor(n/{1 << bit}),2)'" for bit in range(7))
+            ff("-f", "lavfi", "-i", f"color=red:s=160x90:r={fps}:d={seconds},{markers}",
                "-f", "lavfi", "-i", "sine=frequency=660:sample_rate=48000:duration=0.125",
-               "-af", "adelay=750:all=1,apad=whole_dur=2", "-c:v", "libx264", "-threads", "1",
+               "-af", f"adelay=750:all=1,apad=whole_dur={seconds}", "-c:v", "libx264", "-threads", "1",
                "-r:v", fps, "-fps_mode:v", "cfr", "-c:a", "aac", source)
             self.assertTrue(portrait._canonical_video_ticks(ffprobe, source, count, fps))
             self.assertFalse(portrait._canonical_video_ticks(ffprobe, source, count - 1, fps))
-            scenes = [{"shot_id": str(i)*32, "frames": 24} for i in (1, 2)]
+            scenes = [{"shot_id": "1"*32, "frames": fps, "caption": "Mèo nghe tiếng túi."},
+                      {"shot_id": "2"*32, "frames": count-fps, "caption": "Ủa, không phải của mình?"}]
 
             def snapshot(ident):
                 job = {"id": ident*32, "status": "REVIEW", "storyboard_version": 1,
-                       "brief": {"ratio": "16:9", "mode": "motion", "seconds": 2},
+                       "brief": {"ratio": "16:9", "mode": "motion", "seconds": seconds},
                        "board": {"scenes": scenes}, "approved_storyboard_sha": "a"*64}
                 path = draft._video_file(job)
                 path.parent.mkdir(parents=True)
                 shutil.copyfile(source, path)
                 job["video_sha"] = portrait.short_export._sha(source)
+                job["subtitle_sha"] = draft._sha(draft_timeline.captions(scenes, fps))
                 receipt = {"video_sha": job["video_sha"], "storyboard_sha": job["approved_storyboard_sha"],
-                           "version": 1, "shots": scenes, "technical": {"frames_decoded": count, "fps": fps}}
+                           "subtitle_sha": job["subtitle_sha"], "version": 1, "shots": scenes,
+                           "technical": {"frames_decoded": count, "fps": fps}}
                 sidecar = path.with_suffix(".receipt.json")
                 sidecar.write_text(json.dumps(receipt), encoding="utf-8")
                 job["receipt_sha"] = draft._sha(sidecar.read_bytes())
                 return job, {"ack": "EXPORT_LOCAL_PORTRAIT", "video_sha": job["video_sha"],
                              "receipt_sha": job["receipt_sha"], "framing": ["crop-center", "pad"],
-                             "burn_captions": False}
+                             "burn_captions": captions, "speed_percent": speed}
 
             old_job, request = snapshot("a")
             new_job, _ = snapshot("b")
@@ -148,28 +161,60 @@ class DraftPortraitTests(unittest.TestCase):
             with path.open("rb") as opened:
                 verify(opened)
             tick, table = video_sample_table(path)
-            self.assertEqual(table, [(count, tick // fps)])
-            self.assertEqual(Fraction(sum(n * duration for n, duration in table), tick), 2)
+            self.assertEqual(table, [(output_count, tick // fps)])
+            duration = Fraction(output_count, fps)
+            self.assertEqual(Fraction(sum(n * ticks for n, ticks in table), tick), duration)
             metadata = packets(path, "v:0")
             tick = Fraction(metadata["streams"][0]["time_base"])
-            self.assertEqual(int(metadata["streams"][0]["duration_ts"]) * tick, 2)
+            self.assertEqual(int(metadata["streams"][0]["duration_ts"]) * tick, duration)
             self.assertEqual(sorted(int(row["pts"]) * tick for row in metadata["packets"]),
-                             [Fraction(i, fps) for i in range(count)])
+                             [Fraction(i, fps) for i in range(output_count)])
             self.assertEqual(metadata["packets"], packets(old_path, "v:0")["packets"])
-            self.assertEqual(packets(path, "a:0"), packets(source, "a:0"))
+            self.assertEqual(packets(path, "a:0"), packets(old_path, "a:0"))
+            if speed == 100:
+                self.assertEqual(packets(path, "a:0"), packets(source, "a:0"))
+            else:
+                pcm = root / "paced-sound.pcm"
+                ff("-i", path, "-map", "0:a:0", "-ac", "1", "-ar", "48000", "-f", "s16le", pcm)
+                sound = array.array("h", pcm.read_bytes())
+                self.assertLess(max(map(abs, sound[:26000])), 150)
+                self.assertGreater(max(map(abs, sound[27000:31000])), 500)
+            if captions:
+                rgb = root / "caption-samples.rgb"
+                ff("-i", path, "-an", "-vf",
+                   f"select='eq(n,0)+eq(n,{output_count-1})',crop=960:140:60:1545,format=rgb24",
+                   "-fps_mode", "passthrough", "-threads", "1", "-f", "rawvideo", rgb)
+                pixels = rgb.read_bytes()
+                size = 960*140*3
+                self.assertEqual(len(pixels), 2*size)
+                for frame in (pixels[:size], pixels[size:]):
+                    self.assertGreater(sum(min(frame[i:i+3]) > 210 for i in range(0, size, 3)), 100)
+                self.assertNotEqual(pixels[:size], pixels[size:])
             self.assertEqual(portrait.short_export._sha(draft.video_path(new_job)), new_job["video_sha"])
             self.assertEqual(old_path.read_bytes(), old_bytes)
 
-            def eligible(job=new_job, receipt=None, speed=100, windows=(), captions=False, count=count):
-                return portrait._clock_candidate(job, receipt or {}, speed, windows, captions, count, fps)
+            if captions and speed == 100:
+                # This canonical 48-frame source would produce a fractional
+                # 38/24 seconds after pacing: it must not even inspect the source clock.
+                with (patch.object(portrait, "_canonical_video_ticks", side_effect=AssertionError("fractional pace probed")),
+                      patch.object(portrait.render, "_run_process", wraps=render._run_process) as media):
+                    fractional = portrait.export(new_job, dict(request, speed_percent=125))
+                encodes = [call.args[0] for call in media.call_args_list if "-filter_complex" in call.args[0]]
+                self.assertEqual(len(encodes), 1)
+                self.assertNotIn("-bsf:v", encodes[0])
+                self.assertEqual((fractional["frames"], fractional["speed_percent"]), (38, 125))
+
+            def eligible(job=new_job, receipt=None, speed=100, windows=(), source_count=count, output_count=count):
+                return portrait._clock_candidate(job, receipt or {}, speed, windows, source_count, output_count, fps)
             self.assertTrue(eligible())
             self.assertFalse(eligible(receipt={"audio": {"mode": "CLOUD_NATIVE"}}))
             self.assertFalse(eligible(job=dict(new_job, production_plan={"method": "cloud"})))
             self.assertTrue(eligible(job=dict(new_job, production_plan={"method": "cloud", "native_audio": False})))
-            self.assertFalse(eligible(speed=125))
+            self.assertTrue(eligible(speed=125, source_count=120, output_count=96))
+            self.assertFalse(eligible(speed=125, source_count=48, output_count=38))
+            self.assertFalse(eligible(speed=125, source_count=60, output_count=48))
             self.assertFalse(eligible(windows=[{"index": 0}]))
-            self.assertFalse(eligible(captions=True))
-            self.assertFalse(eligible(count=count - 1))
+            self.assertFalse(eligible(source_count=count - 1))
 
     def test_motion_master_reclocks_verified_vfr_without_losing_frames_or_shifting_audio(self):
         ffprobe = render.find_media_tool("ffprobe")
