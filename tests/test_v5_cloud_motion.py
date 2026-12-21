@@ -102,8 +102,18 @@ class CloudMotionIntegrationTests(unittest.TestCase):
                             "result": {"video_url": "https://storage.googleapis.com/fixture/video.mp4"}}
 
                 with (patch.object(studio_ltx_cloud, "_request", side_effect=request),
-                      patch.object(studio_ltx_cloud, "_download", side_effect=lambda _, target: shutil.copyfile(fixture, target))):
+                      patch.object(studio_ltx_cloud, "_download", side_effect=lambda _, target: shutil.copyfile(fixture, target)),
+                      patch.object(render, "_run_process", wraps=render._run_process) as media):
                     draft._work(job, nullcontext())
+                encodes = [call.args[0] for call in media.call_args_list if "-filter_complex" in call.args[0]]
+                self.assertEqual(len(encodes), 1)
+                encode = encodes[0]
+                graph = encode[encode.index("-filter_complex") + 1]
+                self.assertIn("trim=end_frame=48,setpts=PTS-STARTPTS", graph)
+                self.assertIn("concat=n=2:v=1:a=0[out]", graph)
+                self.assertNotIn("settb=", graph)
+                self.assertNotIn("-fps_mode:v", encode)
+                self.assertNotIn("-r:v", encode)
                 result = draft._read(job["id"])
                 self.assertEqual(result["status"], "REVIEW", result.get("error"))
                 self.assertEqual(len(post_bodies), 2)
