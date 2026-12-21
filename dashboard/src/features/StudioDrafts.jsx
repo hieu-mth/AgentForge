@@ -487,7 +487,7 @@ export function StudioDrafts({mutate,onCharacters}) {
         okText:'Khôi phục',cancelText:'Hủy',onOk:()=>storyboard(reviewing,'restore-edit'),
       }):null}
       onQualityRepair={!retiredEdit&&reviewing.status==='REVIEW'&&reviewing.video_sha?()=>modal.confirm({
-        title:'AI đề xuất sửa các cảnh lỗi?',content:'Tối đa 2 cảnh mỗi production. AI sửa prompt, giữ kịch bản và tạo phiên bản mới. Model cloud có thể tính phí. Không tự render trước duyệt.',
+        title:'AI đề xuất sửa các cảnh lỗi?',content:'Tối đa 2 cảnh mỗi production. Với cảnh chuyển động có ảnh do bạn chọn, AI chỉ sửa prompt chuyển động. Nếu ảnh sai, hãy thay ở bước duyệt ảnh nguồn. Cloud có thể tính phí; chỉ dựng sau khi bạn duyệt phiên bản mới.',
         okText:'Đề xuất sửa',cancelText:'Hủy',onOk:()=>storyboard(reviewing,'quality-repair',{video_sha:reviewing.video_sha,max_repairs:2,allow_cloud:true}),
       }):null}
       onVisualReview={reviewing.status==='REVIEW'&&reviewing.video_sha?index=>modal.confirm({
