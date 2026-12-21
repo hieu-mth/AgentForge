@@ -45,18 +45,31 @@ class DraftPortraitTests(unittest.TestCase):
             paths = {}
             for label, color, uneven in (("control", "red", False), ("vfr", "red", True), ("second", "blue", False)):
                 path = paths[label] = root / (label + ".mp4")
-                # Same number of frames and same average rate, but irregular time stamps:
-                # first 24 samples spaced 60/1200, then 38/1200, last at 2450/1200.
-                clock = (",settb=1/1200,setpts='if(lt(N,24),N*60,"
-                         "if(lt(N,48),1440+(N-24)*38,2450))'") if uneven else ""
-                options = ["-fps_mode", "vfr", "-enc_time_base", "1:1200"] if uneven else []
+                # Pin both MP4 ticks and the packet-duration fallback. VFR muxers
+                # derive intermediate durations from DTS deltas, but have no next
+                # DTS for the last packet. Do not depend on a muxer default there.
+                pts = "if(lt(N,24),N*60,if(lt(N,48),1440+(N-24)*38,N*50))" if uneven else "N*50"
                 ff(["-f", "lavfi", "-i", f"color={color}:s=512x288:r=24,{marker}",
-                    "-vf", f"trim=end_frame=49{clock}", *options, "-bf", "0", "-threads", "1",
-                    "-c:v", "libx264", str(path)])
-                actual = motion_verify._probe(path, profile=profile, duration_range=(duration-.15, duration+.15))
-                self.assertEqual((actual["frames_decoded"], actual["fps"]), (49, 24))
-            raw_packets = probe(paths["vfr"], "v:0", "packet=duration", "-show_packets")["packets"]
+                    "-vf", f"trim=end_frame=49,settb=1/1200,setpts='{pts}'",
+                    "-fps_mode:v", "vfr", "-enc_time_base:v", "1:1200",
+                    "-bsf:v", "setts=duration=50", "-video_track_timescale", "1200",
+                    "-bf", "0", "-threads", "1", "-c:v", "libx264", str(path)])
+                with self.subTest(source=label):
+                    try:
+                        actual = motion_verify._probe(path, profile=profile,
+                                                      duration_range=(duration-.15, duration+.15))
+                    except motion_verify.MotionVerificationError as error:
+                        metadata = probe(path, "v:0",
+                                         "stream=width,height,r_frame_rate,avg_frame_rate,time_base,duration_ts,"
+                                         "nb_read_frames:format=duration,format_name", "-count_frames")
+                        self.fail(f"{error}; synthetic {label} source: {metadata}")
+                    self.assertEqual((actual["frames_decoded"], actual["fps"]), (49, 24))
+            raw_video = probe(paths["vfr"], "v:0", "stream=time_base:packet=pts,duration", "-show_packets")
+            raw_packets = raw_video["packets"]
             self.assertGreater(len({item.get("duration") for item in raw_packets}), 2)
+            source_tick = Fraction(raw_video["streams"][0]["time_base"])
+            self.assertEqual((int(raw_packets[-1]["pts"])*source_tick, int(raw_packets[-1]["duration"])*source_tick),
+                             (Fraction(2), Fraction(1, fps)))
             sha = portrait.short_export._sha
             original_hashes = {label: sha(path) for label, path in paths.items()}
             audios, subtitles = [], []
