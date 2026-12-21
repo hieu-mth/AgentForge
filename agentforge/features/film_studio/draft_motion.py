@@ -3,6 +3,7 @@ import hashlib
 import http.client
 import json
 import re
+import sqlite3
 import tempfile
 import time
 from contextlib import closing, nullcontext
@@ -304,6 +305,36 @@ def collect_verified_clip(job_id, folder):
         if len(entries) != 1 or entries[0]["type"] != "output" or entries[0]["subfolder"] != "":
             raise ValueError("Motion output metadata is invalid")
         return _collect_clip(job_id, entries[0]["filename"], folder)
+
+
+def checkpoint_recovery(job, index, ident):
+    """Read the exact local attempt; never poll ComfyUI or alter its ledger."""
+    try:
+        row = motion_verify._job(ident, motion_comfy.DB)
+    except (OSError, ValueError, KeyError, sqlite3.Error):
+        return "BLOCKED"
+    identity = job.get("approved_motion") or job.get("motion_plan") or {}
+    if (row["shot_id"] != f"sh-{index+1:05d}"
+            or row["workflow_sha"] != (identity.get("workflow_sha") or workflow_sha())):
+        return "BLOCKED"
+    base = job["id"]
+    version = job.get("storyboard_version")
+    if version is None:
+        same_version = same_production = row["film_slug"] == "draft-" + base
+    else:
+        match = re.fullmatch(r"d-" + re.escape(base) + r"-v([1-9][0-9]{0,3})", row["film_slug"])
+        same_production = bool(match and int(match[1]) <= version)
+        same_version = bool(match and int(match[1]) == version)
+    provider = row["provider_id"]
+    known_provider = re.fullmatch(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}", provider or "")
+    failed_before_send = (row["state"] == "FAILED" and provider is None
+                          and row["model_id"] != motion_comfy.PILOT_MODEL_ID)
+    if (same_version and row["state"] in {"FAILED", "FAILED_RESOURCE"}
+            and (known_provider or failed_before_send)):
+        return "RETRY_NEW"
+    if same_production and row["state"] in {"SUBMITTED", "COMPLETE_UNVERIFIED"} and known_provider:
+        return "RESUME_EXISTING"
+    return "BLOCKED"
 
 
 def retryable_motion_job(job_id):

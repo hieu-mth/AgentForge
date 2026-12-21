@@ -128,6 +128,26 @@ def list_drafts():
     return [draft_lifecycle.interrupted_view(job, ACTIVE) for job in draft_store.recent(DB)]
 
 
+def _local_motion_recovery(job):
+    if (job.get("status") not in {"FAILED", "WAITING_RESOURCES"} or job.get("stage") != "MOTION"
+            or job.get("brief", {}).get("mode") != "motion"
+            or (job.get("production_plan") or {}).get("method") in {"hybrid", "cloud"}):
+        return None
+    scenes = (job.get("board") or {}).get("scenes", [])
+    failed = job.get("failed_scene")
+    if type(failed) is not int or not 1 <= failed <= len(scenes):
+        return None
+    scene = scenes[failed - 1]
+    ident = scene.get("motion_job")
+    if not ident or scene.get("motion_sha"):
+        return None
+    from agentforge.features.film_studio import draft_motion
+    identity = job.get("approved_motion") or job.get("motion_plan") or {}
+    if identity.get("adapter", draft_motion.ADAPTER_ID) != draft_motion.ADAPTER_ID:
+        return None
+    return {"action": draft_motion.checkpoint_recovery(job, failed - 1, ident), "motion_job": ident}
+
+
 def public_view(job):
     """Read projection; derived UI constraints cannot alter stored checkpoint or digest."""
     if not isinstance(job.get("brief"), dict):
@@ -147,6 +167,8 @@ def public_view(job):
             pass
     result = {**job, "editor_constraints": draft_timeline.editor_constraints(job),
               "cloud_seconds_remaining": remaining, "retry_extra_seconds": extra}
+    if recovery := _local_motion_recovery(job):
+        result["local_motion_recovery"] = recovery
     if job.get("visual_reviews"):
         from agentforge.features.film_studio import draft_quality
         result["visual_reviews"] = draft_quality.current_reviews(job)
@@ -2026,7 +2048,7 @@ def act(ident, action, data):
                 _save(job)
         _dispatch()
         return job
-    if action == "resume" and "retry_motion_job" not in data and _read(ident)["status"] == "QUEUED":
+    if action == "resume" and not {"retry_motion_job", "resume_motion_job"} & data.keys() and _read(ident)["status"] == "QUEUED":
         started = _dispatch()
         return started if started and started["id"] == ident else _read(ident)
     slot = _worker_slot()
@@ -2081,6 +2103,11 @@ def act(ident, action, data):
         _require_current_planner(job)
         _studio_bindings(job)
         retry_motion_job = None
+        if "resume_motion_job" in data:
+            recovery = _local_motion_recovery(job)
+            if ("retry_motion_job" in data or "retry_extra_seconds" in data or not recovery
+                    or recovery != {"action": "RESUME_EXISTING", "motion_job": data["resume_motion_job"]}):
+                raise ValueError("Checkpoint chuyển động cục bộ đã thay đổi. Hãy tải lại trước khi tiếp tục.")
         if "retry_motion_job" in data:
             scenes = job.get("board", {}).get("scenes", [])
             index = job.get("failed_scene")

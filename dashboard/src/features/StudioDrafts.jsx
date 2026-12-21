@@ -203,7 +203,8 @@ export function StudioDrafts({mutate,onCharacters}) {
       }
       if(path==='/start'&&failure.status>=400&&failure.status<500)request.current=null;
       if(failure.code==='draft_not_found'||!failure.status||
-          ((path.includes('/storyboard-')||/\/images-(?:approve|replace)$/.test(path))&&[400,409].includes(failure.status)))await reload();
+          ((path.includes('/storyboard-')||/\/images-(?:approve|replace)$/.test(path)||
+            (path.endsWith('/resume')&&body.resume_motion_job))&&[400,409].includes(failure.status)))await reload();
     } finally {
       busy.current=false;
       setPendingPath(null);
@@ -349,7 +350,7 @@ export function StudioDrafts({mutate,onCharacters}) {
         extra:<div className="draft-row-actions">
           {['QUEUED','WAITING_RESOURCES','WAITING_CLOUD_RESOURCES','INTERRUPTED','NEEDS_RECONCILIATION','FAILED'].includes(job.status)&&
             <AppTooltip title="Tiếp tục từ checkpoint"><Button size="small" type="text" className="draft-icon-action"
-              disabled={pending||running} icon={<CaretRightFilled/>}
+              disabled={pending||running||job.local_motion_recovery?.action==='BLOCKED'} icon={<CaretRightFilled/>}
               loading={pendingPath==='/'+job.id+'/resume'}
               aria-busy={pendingPath==='/'+job.id+'/resume'} aria-label="Tiếp tục từ checkpoint"
               onKeyDown={event=>event.stopPropagation()}
@@ -357,7 +358,13 @@ export function StudioDrafts({mutate,onCharacters}) {
                 event.stopPropagation();
                 setSelectedId(job.id);
                 const shot=job.board?.scenes?.[job.failed_scene-1];
-                const retryJob=job.stage==='MOTION'&&['FAILED','WAITING_RESOURCES'].includes(job.status)
+                const recovery=job.local_motion_recovery;
+                if(recovery?.action==='RESUME_EXISTING'){
+                  run('/'+job.id+'/resume',{resume_motion_job:recovery.motion_job});
+                  return;
+                }
+                const retryJob=recovery?(recovery.action==='RETRY_NEW'&&recovery.motion_job):
+                  job.stage==='MOTION'&&['FAILED','WAITING_RESOURCES'].includes(job.status)
                   &&!shot?.motion_sha&&shot?.motion_job;
                 if(retryJob){
                   modal.confirm({
@@ -377,6 +384,9 @@ export function StudioDrafts({mutate,onCharacters}) {
           <ProductionProgress job={job} labels={labels} warnings={warnings}
             onInspect={index=>openStoryboard(job,index)}
             onPreview={(index,sha)=>setScenePreview({id:job.id,index,sha})}/>
+          {job.local_motion_recovery?.action==='BLOCKED'&&<Alert type="warning" showIcon
+            message="Chưa xác nhận được checkpoint chuyển động cục bộ"
+            description="Kiểm tra tác vụ cũ trong ComfyUI và tải lại bản nháp; Studio không gửi yêu cầu mới thay cho checkpoint này."/>}
           {job.status==='WAITING_CLOUD_RESOURCES'&&job.cloud_wait&&<Alert type="info" showIcon
             message={`Cloud đang đầy · lần thử lại ${job.cloud_wait.attempt}/${job.cloud_wait.max_retries}`}
             description={`Dự kiến gửi lại lúc ${new Date(job.cloud_wait.retry_at*1000).toLocaleTimeString('vi-VN')}. Giữ nguyên ảnh và clip đã tạo.`}/> }
