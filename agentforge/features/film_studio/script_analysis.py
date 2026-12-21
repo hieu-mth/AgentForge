@@ -62,10 +62,33 @@ _SCENE_CONSTRAINT = re.compile(
 _GLOBAL_HEADING = re.compile(
     r"(?<!\w)\**(?:yêu cầu xuyên suốt|ràng buộc xuyên suốt|yêu cầu chung|"
     r"ràng buộc chung|global constraints|global requirements)\**\s*:\**\s*", re.I)
+_POST_CUE = re.compile(r"(?:phụ đề|hậu kỳ|tiếng động|subtitles?|post-production|sfx)\s*:", re.I)
 _SEQUENCE = re.compile(r",?\s+(?:sau đó|rồi|tiếp đó|sau đấy|then|and then)\s+", re.I)
 _SCRIPT_CLAUSE = re.compile(
-    rf"(?<=[.!?…;])\s+|\n+|,\s+(?=(?:{_CAMERA.pattern}|{_GLOBAL_CONSTRAINT.pattern}|"
-    rf"{_SCENE_CONSTRAINT.pattern}))", re.I)
+    rf"(?<=[.!?…;])\s+|(?<=[.!?…;][”\"»])\s+|\n+|,\s+(?=(?:{_CAMERA.pattern}|{_GLOBAL_CONSTRAINT.pattern}|"
+    rf"{_SCENE_CONSTRAINT.pattern}|{_POST_CUE.pattern}))", re.I)
+
+_FRAMING = re.compile(
+    r"^(?:góc (?:thấp|cao|ngang tầm)|cận (?:mặt|mũi|cảnh|tay|chân)|"
+    r"máy (?:ngang tầm|cố định))\b", re.I)
+_QUOTED = re.compile(r'"[^"\r\n]*"|“[^”\r\n]*”|«[^»\r\n]*»')
+
+
+def _split_unquoted(text, separator):
+    # An authored quote can contain sentence punctuation or sequence words.
+    # Restrict matching to balanced quotes on the same line so an unfinished
+    # quote never absorbs the rest of a scene.
+    quotes = iter(_QUOTED.finditer(text))
+    quote = next(quotes, None)
+    start = 0
+    for match in separator.finditer(text):
+        while quote is not None and quote.end() <= match.start():
+            quote = next(quotes, None)
+        if quote is not None and quote.start() <= match.start() < quote.end():
+            continue
+        yield text[start:match.start()]
+        start = match.end()
+    yield text[start:]
 
 
 # Recognize only standalone editorial cuts, not black props, light changes or dialogue.
@@ -86,11 +109,11 @@ def scene_beats(source, *, last):
                                   if line.strip(" *-\t"))
         content = content[:header.start()]
     for paragraph in re.split(r"\n\s*\n", content):
-        for part in _SCRIPT_CLAUSE.split(paragraph):
+        for part in _split_unquoted(paragraph, _SCRIPT_CLAUSE):
             part = part.strip(" *")
-            if not part:
+            if not part or _POST_CUE.match(part):
                 continue
-            framing = re.match(r"^(?:góc (?:thấp|cao|ngang tầm)|cận (?:mặt|mũi|cảnh|tay|chân))\b", part, re.I)
+            framing = _FRAMING.match(part)
             if framing:
                 label, _, movement = part.partition(",")
                 verb = re.search(r"\s+(?:đang|quay|chạy|bước|nhìn|ngửi|đứng|đi|nhảy|đưa|chạm)\b", label, re.I)
@@ -99,7 +122,7 @@ def scene_beats(source, *, last):
                     label = label[:verb.start()]
                 camera.append(label)
                 if movement.strip():
-                    actions.extend(beat.strip() for beat in _SEQUENCE.split(movement) if beat.strip())
+                    actions.extend(beat.strip() for beat in _split_unquoted(movement, _SEQUENCE) if beat.strip())
             elif re.fullmatch(r"[^,.]+ đứng yên[.!]?", part, re.I):
                 constraints.append(part)
             elif _CAMERA.match(part):
@@ -109,7 +132,7 @@ def scene_beats(source, *, last):
             elif _GLOBAL_CONSTRAINT.match(part):
                 (global_constraints if last else constraints).append(part)
             else:
-                for beat in _SEQUENCE.split(part):
+                for beat in _split_unquoted(part, _SEQUENCE):
                     beat = beat.strip(" ,;")
                     if beat and not _EDITORIAL_BLACK.fullmatch(beat):
                         actions.append(beat)
