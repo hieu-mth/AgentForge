@@ -363,9 +363,11 @@ def submit_shot(*, film_slug, shot_id, plan_sha, prompt, workflow_path,
     if owner_png is not None and (not is_i2v or previous_motion is not None
             or _sha(owner_png) != image_sha or image_job != "owner-" + image_sha):
         raise PermissionError("Invalid approved owner image")
-    if is_i2v and (confirm_ltx_gate_b is not True or not isinstance(image_job, str)
-                   or not isinstance(image_sha, str) or not SHA.fullmatch(image_sha) or ltx_encoder is None):
-        raise PermissionError("LTX requires Gate B confirmation, a verified image ID/SHA and encoder path")
+    if is_i2v:
+        verified_still = isinstance(image_job, str) and isinstance(image_sha, str) and SHA.fullmatch(image_sha)
+        if (confirm_ltx_gate_b is not True or ltx_encoder is None
+                or (previous_motion is None and not verified_still)):
+            raise PermissionError("LTX requires Gate B confirmation, a verified image source and encoder path")
     if dialect == motion_ltx.T2V_FORMAT and (ltx_encoder is None or image_job is not None or image_sha is not None):
         raise MotionError("Configured T2V requires an encoder and no image source")
     if previous_motion is not None and not is_i2v:

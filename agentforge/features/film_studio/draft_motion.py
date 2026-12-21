@@ -367,9 +367,9 @@ def run_shot(scene, index, prepared, profile, save, cancelled, *, dispatch_guard
             return
 
         source = {}
-        if is_i2v:
+        if is_i2v and previous_motion is None:
             source = {"image_job": scene["job_id"], "image_sha": scene["asset"]}
-            if previous_motion is None and scene.get("owner_image_sha"):
+            if scene.get("owner_image_sha"):
                 from agentforge.features.film_studio import draft_pipeline as draft
                 job = draft._read(slug.split("-")[1])
                 review_digest, indexes = draft._image_review_receipt(job, verify=True)

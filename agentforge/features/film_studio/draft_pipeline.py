@@ -1329,15 +1329,25 @@ def _work(job, slot, retry_motion_job=None):
             raise ValueError("Storyboard đã thay đổi. Cần Owner duyệt lại.")
         _validate_creative_frames(job)
         draft_continuity.validate(job)
+        local_continuations = False
         if moving:
+            from agentforge.features.film_studio import draft_motion
             motion, identity = _resolve_job_motion(job, bindings.get("film.motion"), revision=identity_revision)
-            draft_continuity.validate(job, input_modes=motion.input_modes(bindings["film.motion"]))
+            input_modes = motion.input_modes(bindings["film.motion"])
+            draft_continuity.validate(job, input_modes=input_modes)
+            local_continuations = identity.get("adapter") == draft_motion.ADAPTER_ID and "image-to-video" in input_modes
             motion_profile = motion.bind(bindings["film.motion"])
             motion.require_resolved_ledger(job)
         image_profile = bindings.get("image.generate")
         _validate_character_reference(job, image_profile)
         board = job.get("board")
-        needs_images = image_profile is not None and (not board or any(not scene["asset"] for scene in board["scenes"]))
+        def unused_unstarted_still(scene):
+            return (scene.get("continuity_plan", {}).get("transition") == "CONTINUE"
+                    and not scene.get("job_id") and not scene.get("asset"))
+
+        needs_images = image_profile is not None and (not board or any(
+            not scene["asset"] and not (local_continuations and unused_unstarted_still(scene))
+            for scene in board["scenes"]))
         if needs_images and image_profile.get("base_url"):
             with _local_slot(image_profile):
                 studio_runtime.image_adapter(image_profile).preflight(image_profile)
@@ -1349,9 +1359,8 @@ def _work(job, slot, retry_motion_job=None):
             ops_control.require_active()
             if image_profile is None:
                 continue
-            if (moving and job.get("production_plan", {}).get("method") == "hybrid"
-                    and scene.get("continuity_plan", {}).get("transition") == "CONTINUE"
-                    and not scene.get("job_id") and not scene.get("asset")):
+            if (moving and (local_continuations or job.get("production_plan", {}).get("method") == "hybrid")
+                    and unused_unstarted_still(scene)):
                 continue
             if scene["asset"]:
                 _image(job, index, scene, revision, bindings["image.generate"])

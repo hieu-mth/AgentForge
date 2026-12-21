@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 from agentforge.features.film_studio import draft_pipeline as draft
-from agentforge.features.film_studio import draft_timeline
+from agentforge.features.film_studio import draft_motion, draft_timeline
 from tests import owner_http_fixture
 
 ID = "a" * 32
@@ -107,6 +107,38 @@ class ImageReviewTests(unittest.TestCase):
         draft._work(self.make_job(), nullcontext())
         self.assertEqual(draft._read(ID)["status"], "REVIEW")
         self.motion.prepare.assert_called_once()
+
+    def test_ltx_continuation_only_builds_and_approves_the_independent_still(self):
+        self.motion.input_modes.return_value = ("image-to-video",)
+        resolve = draft._resolve_job_motion.return_value[1]
+        resolve["adapter"] = draft_motion.ADAPTER_ID
+        self.studio_bindings.return_value[1]["film.motion"] = {"provider": "comfyui", "model": "fixture-ltx"}
+        job = self.make_job()
+        parent, child = job["board"]["scenes"]
+        child["continuity_plan"] = {"transition": "CONTINUE", "start_state": "Bắp nhìn túi",
+                                    "end_state": "Bắp quay đầu", "previous_shot_id": parent["shot_id"]}
+        job["storyboard_sha"] = job["approved_storyboard_sha"] = draft_timeline.digest(job)
+        draft._save(job)
+
+        def generate_only_used_still(*args):
+            if args[1] == 1:
+                raise AssertionError("Unneeded LTX child still generation was dispatched")
+            self.generate_fixture(*args)
+        self.gen.side_effect = generate_only_used_still
+        draft._work(job, nullcontext())
+        waiting = draft._read(ID)
+        self.assertEqual(waiting["status"], "IMAGE_REVIEW", waiting.get("error"))
+        self.assertEqual(waiting["image_review_shots"], [0])
+        self.assertEqual(self.gen.call_count, 1)
+        self.assertIsNone(waiting["board"]["scenes"][1]["asset"])
+        self.motion.run_shot.assert_not_called()
+        queued = draft.act(ID, "images-approve", {"sha256": waiting["image_review_sha"]})
+        draft._work(queued, nullcontext())
+        verified = draft._read(ID)
+        self.assertEqual(verified["status"], "REVIEW", verified.get("error"))
+        self.assertIsNone(verified["board"]["scenes"][1]["asset"])
+        self.assertEqual(self.motion.run_shot.call_count, 2)
+        self.assertEqual(self.motion.run_shot.call_args.kwargs["previous_motion"]["motion_sha"], "1"*64)
 
     def test_continuation_does_not_pin_unused_still(self):
         job = self.make_job()
