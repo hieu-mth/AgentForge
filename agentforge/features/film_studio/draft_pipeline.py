@@ -1969,9 +1969,23 @@ def _storyboard_action(job, action, data):
         for key, limit in (("caption", 220), ("scene_notes", 240)):
             if key in data:
                 prompts[key] = _text(data[key], limit).replace("\n", " ") if data[key] != "" else ""
+        pin = job.get("character_reference", {})
+        cast_ids = scene["character_ids"]
+        cast_changed = False
+        if "character_ids" in data and action == "storyboard-edit":
+            if not pin or job["status"] != "STORYBOARD_REVIEW":
+                raise ValueError("Chỉ sửa nhân vật trong khung khi duyệt storyboard có ảnh tham chiếu.")
+            requested = data["character_ids"]
+            if (not isinstance(requested, list) or len(requested) > 2
+                    or any(not isinstance(key, str) or key not in job.get("cast", {}) for key in requested)
+                    or len(set(requested)) != len(requested)):
+                raise ValueError("Chọn tối đa hai nhân vật khác nhau từ dàn đã khóa.")
+            cast_changed = set(requested) != set(cast_ids)
+            if cast_changed:
+                cast_ids = requested
+        old_override = scene.get("reference_override")
         if "reference_override" in data and action == "storyboard-edit":
-            pin = job.get("character_reference", {})
-            if pin.get("mode") != "angle" or pin["character_id"] not in scene["character_ids"]:
+            if pin.get("mode") != "angle" or pin["character_id"] not in cast_ids:
                 raise ValueError("Shot này không dùng ảnh tham chiếu theo góc máy.")
             override = data["reference_override"]
             character_references.angle_image(pin, "", override)
@@ -1979,6 +1993,7 @@ def _storyboard_action(job, action, data):
                 scene.pop("reference_override", None)
             else:
                 scene["reference_override"] = override
+        old_check = scene.get("action_check")
         if "action_check" in data and action == "storyboard-edit":
             raw = data["action_check"]
             check = "" if isinstance(raw, str) and not raw.strip() else " ".join(
@@ -1989,9 +2004,17 @@ def _storyboard_action(job, action, data):
                 scene["action_check"] = check
             else:
                 scene.pop("action_check", None)
+        if cast_changed:
+            scene["character_ids"] = cast_ids
+            if pin["character_id"] not in cast_ids:
+                scene.pop("reference_override", None)
         notes = prompts.get("scene_notes", scene.get("scene_notes", ""))
         changed_notes = notes != scene.get("scene_notes", "")
-        image_changed = changed_notes or prompts["image_prompt"] != scene.get("image_prompt")
+        if ("character_ids" in data and not cast_changed and scene.get("reference_override") == old_override
+                and scene.get("action_check") == old_check
+                and all(scene.get(key, "") == value for key, value in prompts.items())):
+            return job
+        image_changed = cast_changed or changed_notes or prompts["image_prompt"] != scene.get("image_prompt")
         motion_changed = image_changed or prompts["motion_prompt"] != scene.get("motion_prompt")
         scene.update(prompts)
         if image_changed:

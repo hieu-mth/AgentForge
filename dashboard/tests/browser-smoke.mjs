@@ -13,6 +13,7 @@ import { checkPortraitObservations } from './portrait-observations.mjs';
 import { testCharacterDraft } from './character-draft.mjs';
 import { testComfyLauncher } from './comfy-launcher.mjs';
 import {testStudioMotionFit} from './studio-motion-fit.mjs';
+import {testStudioShotCast} from './studio-shot-cast.mjs';
 import { motionFixtureSha, testPinnedMotionPreview } from './pinned-motion-preview.mjs';
 
 const port = 5197;
@@ -59,6 +60,7 @@ try {
   if(!responses.some(r=>r.url.endsWith('.js'))) throw new Error('No JS bundle requested');
   console.log('React production boot: PASS; '+responses.length+' assets fetched');
   await testStudioMotionFit(browser,origin);
+  await testStudioShotCast(browser,origin);
   const page2=await browser.newPage();
   const errors2=[];
   page2.on('pageerror',error=>errors2.push(error.message));
