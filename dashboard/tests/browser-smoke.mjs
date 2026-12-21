@@ -1720,36 +1720,57 @@ try {
   await registerDialog.getByLabel('Đường dẫn tuyệt đối tới encoder video',{exact:true}).waitFor();
   if(await registerDialog.getByLabel('Workflow API JSON',{exact:true}).count())
     throw new Error('Inactive image configuration fields remain mounted');
+  // Give each keyboard validation case a fresh local form rather than reusing the
+  // OAuth/catalog, cloud adapter, and workflow-variant transitions above.
+  await registerDialog.getByRole('button',{name:'Hủy',exact:true}).click();
+  await registerDialog.waitFor({state:'hidden'});
   const modelValidationViewport=settings.viewportSize();
-  const videoCheckpoint=registerDialog.getByLabel('Mã checkpoint',{exact:true});
-  const profileReview=registerDialog.getByRole('button',{name:'Xem lại cấu hình',exact:true});
+  const validationDialog=settings.getByRole('dialog',{name:/Đăng ký model mới/});
   let invalidProfileRequests=0;
   const recordInvalidProfileRequest=request=>{
     if(request.method()==='POST'&&new URL(request.url()).pathname.startsWith('/api/model-hub/'))
       invalidProfileRequests++;
   };
   settings.on('request',recordInvalidProfileRequest);
-  for(const [width,height] of [[320,568],[1280,800]]){
-    await settings.setViewportSize({width,height});
-    await videoCheckpoint.fill('invalid checkpoint');
-    await registerDialog.getByLabel('Mã hồ sơ',{exact:true}).fill('comfy_layout_probe');
-    await profileReview.focus();
-    await settings.keyboard.press('Enter');
-    await registerDialog.getByText('Nhập tên model hoặc mã checkpoint hợp lệ.',{exact:true}).waitFor();
-    const invalid=await videoCheckpoint.evaluate(input=>{
-      const body=input.closest('.ant-modal-body').getBoundingClientRect();
-      const notice=input.closest('.ant-form-item').querySelector('.ant-form-item-explain-error').getBoundingClientRect();
-      return document.activeElement===input&&notice.top>=Math.max(0,body.top)-1&&
-        notice.bottom<=Math.min(window.innerHeight,body.bottom)+1;
-    });
-    if(!invalid)throw new Error('Model profile left the first validation error unfocused or clipped at '+width+'×'+height);
-    await settings.keyboard.press('Tab');
-    if(!await registerDialog.getByLabel('Địa chỉ runtime local',{exact:true}).evaluate(input=>input===document.activeElement))
-      throw new Error('Keyboard navigation did not resume at the next model profile field');
+  try{
+    for(const [width,height] of [[320,568],[1280,800]]){
+      await settings.setViewportSize({width,height});
+      await settings.getByRole('button',{name:'Đăng ký model'}).click();
+      await validationDialog.getByRole('combobox',{name:'Runtime',exact:true}).click();
+      await openOptions.filter({hasText:/^ComfyUI$/}).click();
+      await validationDialog.getByRole('combobox',{name:'Loại cấu hình runtime',exact:true}).click();
+      await settings.getByRole('option',{name:'Video · Workflow I2V/T2V',exact:true}).click();
+      await validationDialog.getByLabel('Workflow video local (I2V/T2V JSON)',{exact:true}).waitFor();
+      const videoCheckpoint=validationDialog.getByLabel('Mã checkpoint',{exact:true});
+      await videoCheckpoint.fill('invalid checkpoint');
+      await validationDialog.getByLabel('Mã hồ sơ',{exact:true}).fill('comfy_layout_probe');
+      const profileReview=validationDialog.locator('.ant-modal-footer').getByRole('button',{name:'Xem lại cấu hình'});
+      await profileReview.focus();
+      await settings.keyboard.press('Enter');
+      await settings.waitForFunction(()=>{
+        const input=document.activeElement;
+        if(!input?.closest('.model-profile-dialog'))return false;
+        const body=input.closest('.ant-modal-body')?.getBoundingClientRect();
+        const field=input.closest('.ant-form-item');
+        const notice=field?.querySelector('.ant-form-item-explain-error');
+        if(!body||!notice?.textContent?.includes('Nhập tên model hoặc mã checkpoint hợp lệ.'))return false;
+        const rect=notice.getBoundingClientRect();
+        return rect.top>=Math.max(0,body.top)-1&&rect.bottom<=Math.min(window.innerHeight,body.bottom)+1;
+      },{},{timeout:5000});
+      if(!await videoCheckpoint.evaluate(input=>input===document.activeElement))
+        throw new Error('Model profile did not focus the invalid checkpoint at '+width+'×'+height);
+      await settings.keyboard.press('Tab');
+      if(!await validationDialog.getByLabel('Địa chỉ runtime local',{exact:true}).evaluate(input=>input===document.activeElement))
+        throw new Error('Keyboard navigation did not resume at the next model profile field');
+      await validationDialog.getByRole('button',{name:'Hủy',exact:true}).click();
+      await validationDialog.waitFor({state:'hidden'});
+    }
+  }finally{
+    settings.off('request',recordInvalidProfileRequest);
   }
-  settings.off('request',recordInvalidProfileRequest);
   if(invalidProfileRequests)throw new Error('Invalid local profile attempted a Model Hub POST');
   if(modelValidationViewport)await settings.setViewportSize(modelValidationViewport);
+  await settings.getByRole('button',{name:'Đăng ký model'}).click();
   await registerDialog.getByRole('combobox',{name:'Runtime',exact:true}).click();
   await openOptions.filter({hasText:/^Ollama$/}).evaluate(option=>option.click());
   await registerDialog.getByLabel('Tên model',{exact:true}).fill('synthetic-local:8b');
