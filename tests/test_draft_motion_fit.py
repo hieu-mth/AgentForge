@@ -37,8 +37,10 @@ class DeferredMotionFitTests(unittest.TestCase):
         self.enterContext(patch.object(draft_motion, "run_shot", side_effect=AssertionError("Motion generation ran")))
 
     def create(self, ident, length, *, use_assigned_strategy=True):
-        src = re.sub(r"Cảnh ([1-6]) \(\d+–\d+ giây\)",
-                     lambda m: f"Cảnh {m[1]} ({(int(m[1])-1)*length}–{int(m[1])*length} giây)", self.source)
+        src = self.source
+        if length != 5:
+            src = re.sub(r"Cảnh ([1-6]) \(\d+–\d+ giây\)",
+                         lambda m: f"Cảnh {m[1]} ({(int(m[1])-1)*length}–{int(m[1])*length} giây)", src)
         brief = {**self.fixture.submission, "id": ident, "idea": src, "seconds": length*6,
                  "mode": "motion", "review_images": True}
         if use_assigned_strategy:

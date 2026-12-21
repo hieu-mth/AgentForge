@@ -3,7 +3,7 @@ import {Alert,Button,Card,Checkbox,Form,Input,Popconfirm,Select,Space} from 'ant
 import {NumberField} from '../components/NumberField.jsx';
 import {useResource} from '../use_resource.jsx';
 import {videoModes,durationBounds} from './studioDuration.js';
-import {bapSnackPreset} from './studioBriefPresets.js';
+import {BAP_SNACK_SECONDS,bapSnackPreset} from './studioBriefPresets.js';
 
 const editorKey='agentforge.studio.video-brief.v1';
 const briefDefaults={idea:'',durationMode:'auto',targetSeconds:12,ratio:'9:16',mode:'motion',routeStrategy:'assigned',reviewImages:true,casting:'auto',characterIds:[],subjectIds:[]};
@@ -104,7 +104,7 @@ export function StudioBriefForm({hub,blocked,submitting,waiting,onCharacters,onS
           okText="Nạp mẫu" cancelText="Giữ bản đang soạn" disabled={!hasText} onConfirm={loadBapPreset}>
           <Button htmlType="button" disabled={submitting||characters.loading} onClick={()=>{
             if(!form.getFieldValue('idea')?.trim())loadBapPreset();
-          }}>Nạp mẫu test Bắp · 12 giây</Button>
+          }}>Nạp mẫu test Bắp · {BAP_SNACK_SECONDS} giây</Button>
         </Popconfirm>
         <span className="env-muted">Chỉ điền mẫu, không gọi model.</span>
       </Space>
