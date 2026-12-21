@@ -198,14 +198,16 @@ def _faster_audio(ffprobe, path, seconds, fps):
         raise ValueError("Track âm thanh bản dọc không khớp tốc độ đã chọn.")
 
 
-def _clock_candidate(job, receipt, speed, windows, captions, count, fps):
+def _clock_candidate(job, receipt, speed, windows, source_count, output_count, fps):
     plan = job.get("production_plan") or {}
     native = ((receipt.get("audio") or {}).get("mode") == "CLOUD_NATIVE"
               or (plan.get("method") in {"cloud", "hybrid"} and plan.get("native_audio", True)
                   and not job.get("audio_plan")))
-    # Keep native, paced, older fractional-length and composition paths unchanged.
-    return (job["brief"].get("mode") == "motion" and speed == 100 and not native
-            and not captions and not windows and count % fps == 0)
+    # Captions only composite and pacing already establishes its output ticks.
+    # Whole-second lengths avoid rounding in the MP4 edit list, without
+    # changing the speed, picture timestamps or audio.
+    return (job["brief"].get("mode") == "motion" and speed in (100, 125) and not native
+            and not windows and source_count % fps == output_count % fps == 0)
 
 
 def _canonical_video_ticks(ffprobe, path, count, fps):
@@ -295,7 +297,7 @@ def export(job, request):
                 or any(int(s.get("rotation", 0)) % 360 for s in before.get("side_data_list", []))):
             raise ValueError("Khung hình nguồn không khớp timeline Studio.")
         mux_clock = []
-        if (_clock_candidate(job, receipt, speed, windows, captions, source_count, fps)
+        if (_clock_candidate(job, receipt, speed, windows, source_count, output_count, fps)
                 and _canonical_video_ticks(ffprobe, source, source_count, fps)):
             mux_clock = _duration_mux_args(ffmpeg, root, fps)
         with TemporaryDirectory(prefix=".export-", dir=root) as tmp:
