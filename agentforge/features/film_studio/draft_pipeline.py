@@ -9,6 +9,7 @@ import re
 import shutil
 import threading
 from contextlib import contextmanager, nullcontext
+from fractions import Fraction
 from uuid import uuid4
 
 from agentforge import ops_control
@@ -394,8 +395,8 @@ def _authored_plan(job, profile, headings):
     previous_end = 0
     for index, heading in enumerate(headings):
         timing = script_analysis.SCENE_TIME.search(heading[0])
-        start = float(timing[1].replace(",", ".")) if timing and timing[1] is not None else None
-        end = float(timing[2].replace(",", ".")) if timing else None
+        start = Fraction(timing[1].replace(",", ".")) if timing and timing[1] is not None else None
+        end = Fraction(timing[2].replace(",", ".")) if timing else None
         if start is not None and (start != previous_end or end <= start):
             raise ValueError("Mốc thời gian các cảnh phải nối tiếp nhau. Hãy kiểm tra các khoảng thời gian trong kịch bản.")
         duration = end - start if start is not None else end
