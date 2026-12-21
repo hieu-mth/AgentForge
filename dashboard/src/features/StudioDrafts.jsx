@@ -409,8 +409,10 @@ export function StudioDrafts({mutate,onCharacters}) {
     </div>
     {reviewing&&<StoryboardReview key={reviewing.id+':'+storyboardSelection.shot} initialShot={storyboardSelection.shot} initialView={storyboardSelection.view} job={reviewing} modelRoutes={hub.data?.routes} busy={pending||running} error={editor||stillUpload?null:error}
       onClose={()=>setStoryboardSelection(null)}
-      onApprove={({missingAudio,unresolved})=>{
-        const approve=()=>run('/'+reviewing.id+'/storyboard-approve',{sha256:reviewing.storyboard_sha},()=>setStoryboardSelection(null));
+      onApprove={({missingAudio,unresolved,fitSha})=>{
+        const approve=()=>run('/'+reviewing.id+'/storyboard-approve',{
+          sha256:reviewing.storyboard_sha,...(fitSha?{fit_sha:fitSha}:{}),
+        },()=>setStoryboardSelection(null));
         if(!missingAudio&&!unresolved)return approve();
         return modal.confirm({
           title:missingAudio?'Sản xuất khi chưa có track âm thanh?':'Sản xuất khi còn cue âm thanh chưa xử lý?',

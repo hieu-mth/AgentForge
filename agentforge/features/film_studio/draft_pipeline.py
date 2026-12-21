@@ -15,7 +15,7 @@ from uuid import uuid4
 from agentforge import ops_control
 from agentforge.ai import model_hub
 from agentforge.features.film_studio import blocking_map, character_references, characters, creative_plan, script_analysis
-from agentforge.features.film_studio import draft_audio, draft_continuity, draft_lifecycle, draft_resources, draft_store, draft_timeline, studio_runtime
+from agentforge.features.film_studio import draft_audio, draft_continuity, draft_lifecycle, draft_motion_fit, draft_resources, draft_store, draft_timeline, studio_runtime
 from agentforge.features.media import render, visual_jobs
 from agentforge.features.film_studio.draft_resources import NeedsReconciliation, ResourceWait
 from agentforge.features.film_studio.draft_store import DraftNotFound as DraftNotFound, DraftStoreUnavailable as DraftStoreUnavailable, validate_id as _id
@@ -1648,7 +1648,13 @@ def submit(data):
     return started if started and started["id"] == ident else _read(ident)
 
 
-def _approve_storyboard(job):
+def motion_fit(job):
+    if not draft_motion_fit.applies(job):
+        raise ValueError("Storyboard này không cần kiểm tra model gán sau.")
+    return draft_motion_fit.check(job, model_hub.assigned_motion_profile())
+
+
+def _approve_storyboard(job, fit_sha=None):
     if job["status"] != "STORYBOARD_REVIEW":
         raise ValueError("Storyboard không chờ duyệt.")
     _require_standard_edit(job)
@@ -1673,7 +1679,14 @@ def _approve_storyboard(job):
             adapter = studio_runtime.motion_adapter(bindings.get("film.motion"))
             spec = adapter.output_profile(bindings["film.motion"])
             reviewed = studio_runtime.job_output(job)
-            if job.get("production_plan") or "planning_output" not in job:
+            if draft_motion_fit.applies(job):
+                timing = draft_motion_fit.check(job, bindings["film.motion"], output=spec)
+                if timing["status"] != "MATCH":
+                    raise ValueError(timing["message"])
+                if fit_sha != timing["fit_sha"]:
+                    raise StoryboardConflict("Model hoặc storyboard đã đổi. Hãy kiểm tra lại giới hạn trước khi duyệt.")
+                compatible = True
+            elif job.get("production_plan") or "planning_output" not in job:
                 # Historical and explicitly selected routes retain exact contract matching.
                 compatible = spec == reviewed
             else:
@@ -1733,7 +1746,7 @@ def _storyboard_action(job, action, data):
             or data["sha256"] != job.get("storyboard_sha")):
         raise StoryboardConflict("Storyboard đã thay đổi. Tải lại trước khi tiếp tục.")
     if action == "storyboard-approve":
-        return _approve_storyboard(job)
+        return _approve_storyboard(job, data.get("fit_sha"))
     restore = action == "storyboard-restore-edit"
     allowed = {"STORYBOARD_REVIEW", "IMAGE_REVIEW", "REVIEW", "FAILED"}
     if restore:
