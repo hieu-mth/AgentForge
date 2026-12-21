@@ -25,6 +25,12 @@ Giữ lại cả shot bị loại; tối đa một lượt làm lại được d
 
 ### Kiểm tra âm thanh trước khi duyệt storyboard
 
+Khi bản dựng chuyển động không dùng tiếng gốc của model, Studio đặt các frame đã
+chọn vào đúng nhịp FPS của storyboard; không nội suy hoặc tự chọn lại đoạn.
+Đường dùng tiếng gốc của model giữ cách dựng theo mốc thời gian của clip nguồn.
+Chưa nghiệm thu đồng bộ hình/tiếng với clip nguồn có nhịp frame không đều trên
+đường tiếng gốc; cần xem và nghe bản xuất trước khi duyệt.
+
 Ghi chú tiếng động trong kịch bản không tạo track âm thanh. Với clip không thoại,
 chọn **Kiểm tra âm thanh → Không lời thoại → AI lập kế hoạch âm thanh**. Đặt
 WAV 16-bit PCM đã có quyền sử dụng vào `workspace/audio-library` để lập cue hiệu
