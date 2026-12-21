@@ -1270,8 +1270,8 @@ try {
       if(await draftPreview.getByRole('button',{name,exact:true}).isEnabled())
         throw new Error('A stale/unavailable draft must not offer review actions');
 
-    // The same draft ID is now a revised render; the open review must not silently replace it.
-    draftFixture={...stableMaster,video_sha:'fixture-new-video',receipt_sha:'fixture-new-receipt',
+    // A receipt-only revision (such as new sidecar captions) must also close the old review.
+    draftFixture={...stableMaster,receipt_sha:'fixture-new-receipt',subtitle_sha:'fixture-new-srt',
       board:{...stableMaster.board,title:'Bản dựng ở tab khác'}};
     resumeMasterList();
     await draftPreview.getByText('Bản dựng đã thay đổi hoặc không còn khả dụng',{exact:true}).waitFor();
@@ -1306,7 +1306,26 @@ try {
   const draftVideo=draftPreview.locator('video[aria-label="Xem bản nháp MP4"]');
   await settings.waitForFunction(()=>document.querySelector('video[aria-label="Xem bản nháp MP4"]')?.readyState>=2);
   // Media readyState can advance before loadeddata updates React on Edge.
-  await draftPreview.getByRole('button',{name:'Duyệt bản nháp',disabled:false}).waitFor();
+  const approveMaster=draftPreview.getByRole('button',{name:'Duyệt bản nháp',disabled:false});
+  await approveMaster.waitFor();
+  const finalReviewRoute='**/api/film/drafts/*/{approve,reject}';
+  const deferDisposition=route=>route.fulfill({status:409,json:{
+    error:'storyboard_revision_conflict',message:'Bản dựng đã đổi. Mở lại để duyệt.',
+  }});
+  await settings.route(finalReviewRoute,deferDisposition);
+  await approveMaster.click();
+  const confirmMaster=settings.getByRole('dialog',{name:'Xác nhận đã xem bản dựng?',exact:true});
+  for(const [action,button] of [
+    ['approve',confirmMaster.getByRole('button',{name:'Xác nhận duyệt',exact:true})],
+    ['reject',draftPreview.getByRole('button',{name:'Từ chối',exact:true})],
+  ]){
+    const [review]=await Promise.all([settings.waitForResponse(response=>
+      response.request().method()==='POST'&&response.url().endsWith('/'+action)),button.click()]);
+    const body=review.request().postDataJSON();
+    if(body.sha256!==stableMaster.video_sha||body.receipt_sha!==stableMaster.receipt_sha||Object.keys(body).length!==2)
+      throw new Error('Final '+action+' must submit the exact watched video and receipt');
+  }
+  await settings.unroute(finalReviewRoute,deferDisposition);
   await draftPreview.getByRole('button',{name:'Chỉnh âm thanh',exact:true}).click();
   await draftPreview.getByText('Chỉnh tiếng từ bản dựng hiện tại',{exact:true}).waitFor();
   await draftPreview.getByRole('button',{name:'AI lập kế hoạch âm thanh',exact:true}).waitFor();

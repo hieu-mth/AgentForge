@@ -154,6 +154,8 @@ export function StudioDrafts({mutate,onCharacters}) {
   const preview=openedPreview&&drafts.find(job=>job.id===openedPreview.id&&job.video_sha&&
     draftAssetRevision(job)===draftAssetRevision(openedPreview));
   const previewAssets=preview?draftAssetUrls(preview):null;
+  const previewReview=preview?{sha256:preview.video_sha,
+    ...(preview.receipt_sha?{receipt_sha:preview.receipt_sha}:{})}:null;
   const audioTrack=preview?.draft_output_audio?.video_sha===preview?.video_sha
     ?preview?.draft_output_audio?.track_present:undefined;
   const listError=resource.error?draftError(resource.error):
@@ -558,10 +560,10 @@ export function StudioDrafts({mutate,onCharacters}) {
           content:audioTrack===false?'MP4 không có track âm thanh. Chỉ duyệt nếu bạn chủ ý để clip im lặng và đã kiểm tra các cảnh, điểm cắt và đoạn kết.':
             'Chỉ duyệt khi đã xem hình, điểm cắt, đoạn kết và kiểm tra tiếng/phụ đề theo kịch bản. Kiểm tra kỹ thuật không đánh giá nội dung.',
           okText:'Xác nhận duyệt',cancelText:'Xem lại',
-          onOk:()=>run('/'+preview.id+'/approve',{sha256:preview.video_sha},()=>setOpenedPreview(null)),
+          onOk:()=>run('/'+preview.id+'/approve',previewReview,()=>setOpenedPreview(null)),
         })}>Duyệt bản nháp</Button>
         <Button danger disabled={pending||!playable}
-          onClick={()=>run('/'+preview.id+'/reject',{sha256:preview.video_sha},()=>setOpenedPreview(null))}>Từ chối</Button>
+          onClick={()=>run('/'+preview.id+'/reject',previewReview,()=>setOpenedPreview(null))}>Từ chối</Button>
       </>:null}/>
       <StudioAudioCheck key={preview.video_sha+':'+preview.receipt_sha} draft={preview} mutate={mutate}
         trackPresent={audioTrack} onRepair={repairSound}/>

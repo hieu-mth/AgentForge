@@ -2163,7 +2163,7 @@ class DraftTests(unittest.TestCase):
                     scene["asset"] = draft._sha(path.read_bytes())
                 job["video_sha"] = draft._render(job)
                 draft._save(job)
-                with self.assertRaisesRegex(ValueError, "current draft"):
+                with self.assertRaisesRegex(draft.StoryboardConflict, "mở lại video"):
                     draft.act(self.ident, "approve", {"sha256": "wrong"})
                 with self.assertRaisesRegex(ValueError, "Draft cannot be resumed"):
                     draft.act(self.ident, "edit", {

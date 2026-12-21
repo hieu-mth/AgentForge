@@ -666,7 +666,9 @@ class DraftPortraitTests(unittest.TestCase):
             draft._save(first)
             self.assertEqual(owner.req("GET", old_preview, cookie=False)[0], 401)
             self.assertEqual(owner.req("GET", old_preview[:-64] + "0"*64)[0], 404)
-            before_watch = owner.req("POST", base + "/approve", {"sha256": first["video_sha"]})
+            first_review = {"sha256": first["video_sha"], "receipt_sha": first["receipt_sha"]}
+            second_review = {"sha256": second["video_sha"], "receipt_sha": second["receipt_sha"]}
+            before_watch = owner.req("POST", base + "/approve", first_review)
             self.assertEqual((before_watch[0], before_watch[1]["error"]), (400, "PermissionError"))
             self.assertEqual(fetch_bytes(old_preview), (200, movie))
             self.assertEqual(fetch_bytes(old_preview, headers={"Range": "bytes=0-63"}), (206, movie[:64]))
@@ -680,10 +682,10 @@ class DraftPortraitTests(unittest.TestCase):
                 with self.subTest(path=path):
                     self.assertEqual(fetch_bytes(path)[0], 404)
             for action in ("approve", "reject"):
-                old_review = owner.req("POST", base + "/" + action, {"sha256": first["video_sha"]})
-                new_review = owner.req("POST", base + "/" + action, {"sha256": second["video_sha"]})
-                self.assertEqual((old_review[0], old_review[1]["error"]), (400, "ValueError"))
-                self.assertEqual((new_review[0], new_review[1]["error"]), (400, "PermissionError"))
+                old_review = owner.req("POST", base + "/" + action, first_review)
+                new_review = owner.req("POST", base + "/" + action, second_review)
+                self.assertEqual((old_review[0], old_review[1]["error"]), (409, "storyboard_revision_conflict"))
+                self.assertEqual((new_review[0], new_review[1]["error"]), (409, "storyboard_revision_conflict"))
             self.assertEqual(draft._read(ident)["status"], "REVIEW")
             self.assertEqual(first_path.read_bytes(), movie)
 
@@ -695,7 +697,7 @@ class DraftPortraitTests(unittest.TestCase):
             self.assertEqual(fetch_bytes(base + "/receipt"), (200, next_receipt))
             self.assertEqual(fetch_bytes(base + "/captions"), (200, next_captions))
             self.assertEqual(fetch_bytes(base + "/caption-preview-" + second["subtitle_sha"])[0], 200)
-            self.assertEqual(owner.req("POST", base + "/approve", {"sha256": second["video_sha"]})[0], 200)
+            self.assertEqual(owner.req("POST", base + "/approve", second_review)[0], 200)
             self.assertEqual(draft._read(ident)["status"], "APPROVED")
             self.assertEqual(second_path.read_bytes(), next_movie)
             record = second_path.with_suffix(".receipt.json")
