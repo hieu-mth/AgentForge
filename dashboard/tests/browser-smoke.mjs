@@ -1,7 +1,7 @@
 // Real browser smoke: production Vite chunks must mount React, not leave a white page.
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, rm, rmdir } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, rmdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -1363,6 +1363,31 @@ try {
 
   await settings.keyboard.press('Escape');
   await draftPreview.waitFor({state:'hidden'});
+  // 49 decoded frames at 24fps; a longer audio track makes the container 2.173s.
+  // Browser duration alone overstates a 48-frame slot's valid range: 4 vs 1.
+  const priorSourceDraft=draftFixture;
+  const audioTail=await readFile(new URL('./fixtures/source-window-audio-tail.webm',import.meta.url));
+  const audioTailSha=motionFixtureSha(audioTail);
+  const audioTailSource='/api/film/drafts/'+draftFixture.id+'/motion-1-'+audioTailSha;
+  draftFixture={...draftFixture,motion_plan:{adapter:'agentforge.film.comfy.ltx_i2v.v1',
+    output:{fps:24,max_frames:49,resolution:[512,288]}},
+    board:{...draftFixture.board,scenes:draftFixture.board.scenes.map((item,i)=>
+      i===1?{...item,motion_sha:audioTailSha}:item)}};
+  await settings.route('**'+audioTailSource,route=>route.fulfill({contentType:'video/webm',body:audioTail}));
+  await settings.locator('.studio-drafts-list').getByRole('button',{name:'Làm mới',exact:false}).click();
+  await settings.getByRole('button',{name:'Xem video',exact:true}).click();
+  await draftPreview.getByText('Xuất clip dọc 9:16',{exact:true}).click();
+  await draftPreview.getByText('Chọn đoạn từ clip nguồn',{exact:true}).click();
+  await offsetSlider.waitFor();
+  const reportedDuration=await draftPreview.getByLabel('Clip nguồn cảnh 2',{exact:true}).evaluate(video=>video.duration);
+  if(Math.round(reportedDuration*24)-48!==4||await offsetSlider.getAttribute('max')!=='1')
+    throw new Error('Container audio tail must not increase the pinned source frame range');
+  await offsetSlider.press('End');
+  if(await offsetSlider.inputValue()!=='1'||portraitPosts!==2)
+    throw new Error('Pinned short local source selection must remain read-only');
+  await settings.keyboard.press('Escape');
+  await draftPreview.waitFor({state:'hidden'});
+  draftFixture=priorSourceDraft;
   if(portraitViewport)await settings.setViewportSize(portraitViewport);
   const authoredParts=['**Cảnh 1 — Phát hiện bướm (0–3 giây)**\nMiu nhìn con bướm.\n',
     '**Cảnh 2 — Theo dấu bướm (3–6 giây)**\nMiu bước qua vườn.'];

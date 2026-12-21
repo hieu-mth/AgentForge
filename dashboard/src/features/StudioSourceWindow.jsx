@@ -6,11 +6,14 @@ const seconds=value=>Number(value.toFixed(2)).toLocaleString('vi-VN')+' s';
 const continued=scene=>scene?.continuity_plan?.transition==='CONTINUE'||
   scene?.motion_source?.previous_job||scene?.motion_source?.source;
 
-function SourcePlayer({url,index,frames,fps,start,busy,atLimit,onChange}){
+function SourcePlayer({url,index,frames,fps,frameLimit,start,busy,atLimit,onChange}){
   const video=useRef(null);
   const [duration,setDuration]=useState(null);
   const [failed,setFailed]=useState(false);
-  const available=Math.round(duration*fps)-frames;
+  // Media duration can include a longer audio track than the video.
+  // Never offer an offset that exceeds the pinned output frame ceiling.
+  const sourceFrames=Math.min(Math.round(duration*fps),frameLimit);
+  const available=sourceFrames-frames;
   function choose(next){
     video.current.pause();
     video.current.currentTime=next/fps;
@@ -26,7 +29,7 @@ function SourcePlayer({url,index,frames,fps,start,busy,atLimit,onChange}){
       }} onError={()=>setFailed(true)}/>
     {failed?<span role="alert">Không mở được clip nguồn. Hãy tải lại bản dựng.</span>:
       duration!==null&&<>
-        <span>Nguồn {seconds(duration)} · Cảnh dùng {seconds(frames/fps)}</span>
+        <span>Nguồn {seconds(sourceFrames/fps)} · Cảnh dùng {seconds(frames/fps)}</span>
         {available<=0?<span>Không còn đoạn dư để dịch điểm đầu.</span>:
           atLimit&&!start?<span>Đã đổi 4 cảnh. Đặt lại một cảnh để chọn cảnh khác.</span>:
           <>
@@ -48,10 +51,13 @@ function SourcePlayer({url,index,frames,fps,start,busy,atLimit,onChange}){
 
 export function StudioSourceWindow({draft,busy,windows,onChange}){
   const scenes=draft.board.scenes;
-  const fps=(draft.motion_plan??draft.approved_motion)?.output?.fps??24;
+  const output=(draft.motion_plan??draft.approved_motion)?.output;
+  const fps=output?.fps??24;
+  const frameLimit=output?.max_frames;
   const [open,setOpen]=useState(false);
   const [selected,setSelected]=useState(null);
   if(draft.brief?.mode!=='motion'||!Number.isInteger(fps)||fps<1||fps>60||
+      (frameLimit!==undefined&&(!Number.isSafeInteger(frameLimit)||frameLimit<1))||
       scenes.some(scene=>Object.hasOwn(scene,'edit_window')))return null;
   const choices=scenes.map((scene,index)=>({scene,index})).filter(({scene})=>
     scene.shot_id&&/^[a-f0-9]{64}$/.test(scene.motion_sha)&&Number.isInteger(scene.frames)&&scene.frames>0);
@@ -79,7 +85,7 @@ export function StudioSourceWindow({draft,busy,windows,onChange}){
       {locked?<span>Cảnh nối tiếp cần giữ nguyên điểm cắt.</span>:
         native?<span>Không đổi đoạn hình khi đang dùng tiếng gốc của clip.</span>:
         <SourcePlayer key={scene.shot_id+':'+scene.motion_sha} url={'/api/film/drafts/'+draft.id+'/motion-'+index+'-'+scene.motion_sha}
-          index={index} frames={scene.frames} fps={fps} start={start} busy={busy} atLimit={windows.length>=4} onChange={change}/>}
+          index={index} frames={scene.frames} fps={fps} frameLimit={frameLimit??Infinity} start={start} busy={busy} atLimit={windows.length>=4} onChange={change}/>}
       {windows.length>0&&<Button disabled={busy} onClick={()=>onChange([])}>Đặt lại mọi đoạn</Button>}
     </div>}
   </details>;
