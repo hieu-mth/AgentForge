@@ -4,6 +4,7 @@ import json
 import os
 import re
 import subprocess
+from fractions import Fraction
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Lock
@@ -197,6 +198,45 @@ def _faster_audio(ffprobe, path, seconds, fps):
         raise ValueError("Track âm thanh bản dọc không khớp tốc độ đã chọn.")
 
 
+def _clock_candidate(job, receipt, speed, windows, captions, count, fps):
+    plan = job.get("production_plan") or {}
+    native = ((receipt.get("audio") or {}).get("mode") == "CLOUD_NATIVE"
+              or (plan.get("method") in {"cloud", "hybrid"} and plan.get("native_audio", True)
+                  and not job.get("audio_plan")))
+    # Keep native, paced, older fractional-length and composition paths unchanged.
+    return (job["brief"].get("mode") == "motion" and speed == 100 and not native
+            and not captions and not windows and count % fps == 0)
+
+
+def _canonical_video_ticks(ffprobe, path, count, fps):
+    """Prove one source packet per approved tick; average FPS alone admits VFR."""
+    try:
+        result = render._run_process(
+            [ffprobe, "-v", "error", "-select_streams", "v:0", "-read_intervals", f"%+#{count + 1}",
+             "-show_packets", "-show_entries", "stream=time_base:packet=pts,duration",
+             "-of", "json", str(path)], cwd=path.parent, timeout=10)
+        value = json.loads(result.stdout)
+        ticks = Fraction(value["streams"][0]["time_base"]) * fps
+        packets = sorted((int(row["pts"]), int(row["duration"])) for row in value["packets"])
+        return len(packets) == count and all(
+            pts * ticks == index and duration * ticks == 1 for index, (pts, duration) in enumerate(packets))
+    except (ArithmeticError, IndexError, KeyError, OSError, RuntimeError, TypeError, ValueError,
+            subprocess.TimeoutExpired):
+        return False  # Historical or unprovable timestamps keep their existing export path.
+
+
+def _duration_mux_args(ffmpeg, cwd, fps):
+    try:
+        result = render._run_process([ffmpeg, "-hide_banner", "-bsfs"], cwd=cwd, timeout=15)
+        if "setts" in result.stdout.split():
+            # Keep presentation/decoding timestamps, frame payload and copied audio.
+            # Supplying packet duration gives the final MP4 sample a full tick.
+            return ["-bsf:v", f"setts=pts=PTS:dts=DTS:duration=round(1/({fps}*TB))"]
+    except (OSError, RuntimeError, subprocess.TimeoutExpired):
+        pass
+    return []
+
+
 def export(job, request):
     required = {"ack", "video_sha", "receipt_sha", "framing", "burn_captions"}
     if not required <= request.keys() <= required | {"speed_percent", "source_windows"}:
@@ -254,6 +294,10 @@ def export(job, request):
                 or before.get("sample_aspect_ratio") not in (None, "N/A", "1:1")
                 or any(int(s.get("rotation", 0)) % 360 for s in before.get("side_data_list", []))):
             raise ValueError("Khung hình nguồn không khớp timeline Studio.")
+        mux_clock = []
+        if (_clock_candidate(job, receipt, speed, windows, captions, source_count, fps)
+                and _canonical_video_ticks(ffprobe, source, source_count, fps)):
+            mux_clock = _duration_mux_args(ffmpeg, root, fps)
         with TemporaryDirectory(prefix=".export-", dir=root) as tmp:
             folder = ensure_local_root(Path(tmp))
             temporary = folder / "portrait.mp4"
@@ -300,13 +344,20 @@ def export(job, request):
                  "-filter_complex_threads", "1", "-filter_complex", graph,
                  "-map", output, "-map", audio_map, "-map_metadata", "-1", "-map_chapters", "-1",
                  "-c:v", "libx264", "-preset", "fast", "-threads", "2", "-crf", "19", "-pix_fmt", "yuv420p",
-                 "-fps_mode", "passthrough", "-c:a", "copy", "-movflags", "+faststart", str(temporary)],
+                 "-fps_mode", "passthrough", *mux_clock, "-c:a", "copy", "-movflags", "+faststart", str(temporary)],
                 cwd=folder, timeout=180)
             after, output_audio = short_export._probe(ffprobe, temporary)
             if ((after["width"], after["height"], after["codec_name"]) !=
                     (short_export.WIDTH, short_export.HEIGHT, "h264") or output_audio != audio
                     or int(after["nb_read_frames"]) != output_count or temporary.stat().st_size > draft_pipeline.MAX_VIDEO):
                 raise ValueError("Bản dọc không đạt kiểm tra hình hoặc tiếng.")
+            if mux_clock:
+                try:
+                    video_duration = int(after["duration_ts"]) * Fraction(after["time_base"])
+                except (ArithmeticError, KeyError, TypeError, ValueError) as error:
+                    raise ValueError("Không đo được thời lượng hình của bản dọc.") from error
+                if video_duration != Fraction(output_count, fps):
+                    raise ValueError("Thời lượng hình bản dọc không khớp timeline.")
             if speed == 125 and audio:
                 _faster_audio(ffprobe, temporary, seconds, fps)
             render._run_process([ffmpeg, "-nostdin", "-v", "error", "-xerror", "-i", str(temporary),
