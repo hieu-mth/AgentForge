@@ -59,10 +59,12 @@ def verify_video(path, seconds, *, fps, resolution, require_audio=False):
     ffprobe = render.find_media_tool("ffprobe")
     if not ffprobe:
         raise VideoVerificationError("ffprobe required.")
-    meta = render._run_process([ffprobe, "-v", "error", "-select_streams", "v:0",
-        "-show_entries", "stream=width,height,avg_frame_rate", "-of", "json", str(path)],
-        cwd=path.parent, timeout=30)
-    video = json.loads(meta.stdout)["streams"][0]
+    streams_args = (["-show_entries", "stream=codec_type,width,height,avg_frame_rate"]
+                    if require_audio else ["-select_streams", "v:0", "-show_entries", "stream=width,height,avg_frame_rate"])
+    meta = render._run_process([ffprobe, "-v", "error", *streams_args, "-of", "json", str(path)],
+                               cwd=path.parent, timeout=30)
+    streams = json.loads(meta.stdout)["streams"]
+    video = [stream for stream in streams if stream.get("codec_type") == "video"][0] if require_audio else streams[0]
     if (video["width"], video["height"]) != tuple(resolution) or Fraction(video["avg_frame_rate"]) != fps:
         raise VideoVerificationError("Video output does not match the approved profile (resolution or FPS).")
     decoded = render._run_process([render._ffmpeg(), "-nostdin", "-v", "error", "-xerror",
@@ -73,6 +75,8 @@ def verify_video(path, seconds, *, fps, resolution, require_audio=False):
         actual = int(frames[-1]) if frames else "unknown"
         raise VideoVerificationError(f"Video frame count differs from approved duration: expected {seconds * fps}, decoded {actual}.")
     if require_audio:
+        if not any(stream.get("codec_type") == "audio" for stream in streams):
+            raise VideoVerificationError("Provider không trả track âm thanh gốc đã yêu cầu.")
         render._run_process([render._ffmpeg(), "-nostdin", "-v", "error", "-xerror", "-i", str(path),
                              "-map", "0:a:0", "-f", "null", "-"], cwd=path.parent, timeout=90)
     with path.open("rb") as f:
