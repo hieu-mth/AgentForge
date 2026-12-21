@@ -48,7 +48,8 @@ export function ProductionProgress({job,starting,labels,warnings,onInspect,onPre
     const current=a?.scene===index+1&&['image','motion'].includes(a?.operation);
     const done=complete(scene);
     const failed=status==='FAILED'&&!done&&job?.failed_scene===index+1;
-    const imageStatus=scene.asset?'Đã tạo':current&&a.operation==='image'?'Đang tạo':'Chờ';
+    const imageStatus=scene.asset?'Đã tạo':p.priorFrameShots.has(index)?'Frame cuối clip trước':
+      current&&a.operation==='image'?'Đang tạo':'Chờ';
     const motionStatus=scene.motion_sha?'Đã xác minh':current&&a.operation==='motion'?'Đang tạo':'Chờ';
     const shotActions=<div className="production-shot-actions">
       {onInspect&&<Button size="small" type="link" onClick={()=>onInspect(index)}

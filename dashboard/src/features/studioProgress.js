@@ -23,6 +23,14 @@ export function productionProgress(job) {
   const moving=job?.brief?.mode==='motion';
   const directCloud=moving&&job?.production_plan?.method==='cloud';
   const total=scenes.length||job?.brief?.scene_count||0;
+  const priorFrameShots=new Set();
+  if(moving&&!directCloud&&Array.isArray(job?.continuation_frame_shots)){
+    for(const index of job.continuation_frame_shots){
+      if(Number.isInteger(index)&&index>0&&index<scenes.length&&!scenes[index]?.asset&&!scenes[index]?.job_id)
+        priorFrameShots.add(index);
+    }
+  }
+  const imageWork=directCloud?0:total-priorFrameShots.size;
   const images=scenes.filter(scene=>scene.asset&&total).length;
   const clips=scenes.filter(scene=>scene.motion_sha&&total).length;
   const verified=Boolean(verifiedStatuses.has(job?.status)&&job?.video_sha&&
@@ -30,7 +38,7 @@ export function productionProgress(job) {
   const stage=job?.stage;
   const encoded=stage==='VERIFY'||verified;
   const planned=Boolean(job?.plan||job?.board||stage==='STORYBOARD');
-  const done={PLANNING:planned,STORYBOARD:Boolean(job?.board),IMAGES:total>0&&images===total,
+  const done={PLANNING:planned,STORYBOARD:Boolean(job?.board),IMAGES:imageWork>0&&images===imageWork,
     MOTION:total>0&&clips===total,RENDER:encoded,VERIFY:verified};
   const status=job?.status;
   const active=status==='RUNNING'&&job?.worker_active!==false;
@@ -40,6 +48,6 @@ export function productionProgress(job) {
       done[key]?'done':key===stage&&active?'active':'pending',
   }));
   const completed=Number(planned)+Number(Boolean(job?.board))+(directCloud?0:images)+(moving?clips:0)+Number(encoded)+Number(verified);
-  return {stages,images,clips,total,verified,moving,directCloud,scenes,active,
-    percent:verified?100:Math.min(99,Math.floor(100*completed/(4+total*(moving&&!directCloud?2:1))))};
+  return {stages,images,clips,total,verified,moving,directCloud,scenes,active,priorFrameShots,
+    percent:verified?100:Math.min(99,Math.floor(100*completed/(4+imageWork+(moving?total:0))))};
 }
