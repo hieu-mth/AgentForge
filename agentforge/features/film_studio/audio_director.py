@@ -259,10 +259,15 @@ def validate(job, audio):
         if asset:
             path = _asset_path(asset)
             digest = cue.get("asset_sha256")
-            if (not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest)
-                    or not path.is_file() or not 44 <= path.stat().st_size <= 32_000_000
-                    or _hash(path) != digest):
-                raise ValueError("Local audio asset changed; rebuild the audio plan")
+            try:
+                matches = (isinstance(digest, str) and re.fullmatch(r"[0-9a-f]{64}", digest)
+                           and path.is_file() and 44 <= path.stat().st_size <= 32_000_000
+                           and _hash(path) == digest)
+            except OSError:
+                matches = False
+            if not matches:
+                raise ValueError("Tệp WAV đã thay đổi hoặc không đọc được. Khôi phục tệp cũ, hoặc vào "
+                                 "Nội dung & phiên bản → Bỏ kế hoạch âm thanh, gắn lại WAV rồi duyệt storyboard.")
     unresolved = audio["unresolved"]
     if (not isinstance(unresolved, list) or len(unresolved) > len(scenes)
             or any(not isinstance(item, dict) or set(item) != {"shot_id", "detail"}

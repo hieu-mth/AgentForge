@@ -69,7 +69,7 @@ class AudioDirectorTests(unittest.TestCase):
                         self.assertEqual(stream.getnframes(), 96000)
                 speech.assert_not_called()
             wav.write_bytes(b"changed")
-            with self.assertRaisesRegex(ValueError, "asset changed"):
+            with self.assertRaisesRegex(ValueError, "Tệp WAV đã thay đổi"):
                 audio.validate(job, plan)
 
     def test_sound_only_rejects_speech_and_empty_plan_does_not_create_silent_track(self):

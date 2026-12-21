@@ -1298,6 +1298,7 @@ def _replace_review_image(job, data):
 def _approve_images(job, provided_sha):
     ops_control.require_active()
     digest, _ = _require_image_review(job, provided_sha)
+    draft_audio.validate(job)
     with comfy_service.LOCK, draft_store.connect(DB, True) as conn:
         conn.execute("BEGIN IMMEDIATE")
         # A concurrent cancel request can update the row without the worker slot.
@@ -1396,6 +1397,20 @@ def _work(job, slot, retry_motion_job=None):
                            image_review_sha=digest, image_review_shots=indexes)
                 return
         if moving:
+            audio_checked = False
+
+            def check_motion_audio():
+                nonlocal audio_checked
+                if not audio_checked:
+                    draft_audio.validate(job)
+                    audio_checked = True
+
+            def motion_dispatch_guard():
+                # Existing jobs are collected without calling this guard. Read
+                # audio pins before taking the Model Hub dispatch lock.
+                check_motion_audio()
+                return _dispatch_guard(job)
+
             prepared = motion.prepare(job, folder, motion_profile)
             if prepared[3] != identity["workflow_sha"]:
                 raise ValueError("Prepared motion workflow differs from the approved workflow.")
@@ -1408,12 +1423,16 @@ def _work(job, slot, retry_motion_job=None):
                 try:
                     retry = ({"retry_motion_job": retry_motion_job}
                              if retry_motion_job is not None and scene.get("motion_job") == retry_motion_job else {})
+                    if retry:
+                        # A terminal cloud retry can clear its slot before the
+                        # new-POST guard; keep that checkpoint if audio drifted.
+                        check_motion_audio()
                     if scene.get("continuity_plan", {}).get("transition") == "CONTINUE":
                         retry["previous_motion"] = job["board"]["scenes"][index-1]
                     before_motion = scene.get("motion_sha")
                     motion.run_shot(scene, index, prepared, motion_profile,
                                     lambda: _save(job), lambda: _cancellation(job["id"]),
-                                    dispatch_guard=lambda: _dispatch_guard(job), **retry)
+                                    dispatch_guard=motion_dispatch_guard, **retry)
                     if (scene.get("motion_sha") != before_motion
                             and (origin := _media_origin(motion_profile, scene.get("motion_sha")))):
                         scene["motion_origin"] = origin
@@ -2186,6 +2205,7 @@ def act(ident, action, data):
             if validate_retry is None:
                 raise ValueError("Runtime chuyển động này chưa hỗ trợ xác nhận thử lại từ checkpoint.")
             validate_retry(retry_motion_job)
+            draft_audio.validate(job)
             if job.get("production_plan", {}).get("method") in {"cloud", "hybrid"}:
                 from agentforge.features.film_studio import draft_motion_cloud
                 draft_motion_cloud.approve_retry(job, retry_motion_job, data.get("retry_extra_seconds"))
