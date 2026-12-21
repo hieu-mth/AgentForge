@@ -6,7 +6,7 @@ import {NumberField} from '../components/NumberField.jsx';
 import {ScriptContent} from './ScriptContent.jsx';
 import {draftTitle} from './scriptPresentation.js';
 import {StudioBlockingPreview,StudioBlockingEditor} from './StudioBlockingMap.jsx';
-import {referenceRoleLabels} from './studioReferences.js';
+import {pinnedReviewRepresentative,referenceRoleLabels} from './studioReferences.js';
 import {groupDraftScenes,shotModel} from './studioScenes.js';
 import {productionMethodLabels,cloudSecondsRemainingEstimate} from './studioDuration.js';
 import './storyboard-review.css';
@@ -141,6 +141,24 @@ export function StoryboardReview({job,initialShot=null,initialView='scenes',mode
   const activeGroup=groups.find(group=>group.shots.some(shot=>shot.index===index));
   const countLabel=creativeCount?`${authoredScenes} cảnh · ${creativeCount} góc quay · ${scenes.length} segment`:
     authoredScenes?`${authoredScenes} cảnh · ${scenes.length} shot`:`${scenes.length} cảnh`;
+  const canCompareStills=reviewingImages&&imageReviewShots.includes(index)&&scene?.asset&&!chained&&!directMotion;
+  const representative=canCompareStills?pinnedReviewRepresentative(reference,scene):null;
+  const displayedReference=representative??(reference?.mode==='angle'?shotReference:null);
+  const hasShotReference=Boolean(reference&&displayedReference&&!chained&&!directMotion);
+  const compareStills=canCompareStills&&shotUsesReference&&hasShotReference;
+  const referenceStill=hasShotReference&&<div className={compareStills?'storyboard-comparison-ref':'storyboard-context'}>
+    <strong>{representative?'Ảnh trong bộ tham chiếu đã khóa':'Ảnh tham chiếu cho shot'} · {referenceRoleLabels[displayedReference.role]}</strong>
+    <p className="env-muted">{representative?
+      (representative.role==='primary'?'Ảnh chân dung đại diện. Bộ có thể gồm thêm ảnh tham chiếu.':'Bản tổng hợp trong bộ tham chiếu đã khóa.'):
+      scene.reference_override?'Đã chọn thủ công':displayedReference.role==='primary'?'Tự chọn chân dung nếu chưa rõ góc hoặc thiếu ảnh đúng góc':'Tự chọn theo góc máy'}</p>
+    <ShotImage key={displayedReference.sha256} width={compareStills?104:80} alt={'Ảnh tham chiếu: '+referenceRoleLabels[displayedReference.role]}
+      src={`/api/characters/${reference.character_id}/references/${reference.revision}/${displayedReference.role}`}/>
+  </div>;
+  const candidateStill=scene?.asset&&<div className="storyboard-image">
+    {scene.owner_image_sha===scene.asset&&<Tag>Ảnh do bạn chọn</Tag>}
+    <p className="env-muted">{chained?'Ảnh dự kiến (không phải frame nguồn tiếp nối)':reviewingImages?'Ảnh nguồn sẽ dùng để tạo chuyển động':'Ảnh keyframe đã tạo'}</p>
+    <ShotImage key={scene.asset} alt={'Ảnh cảnh '+(index+1)}
+      src={'/api/film/drafts/'+job.id+'/scene-'+index+'?v='+scene.asset}/></div>;
   return <Modal open centered width={1080} rootClassName="storyboard-review" title={draftTitle(job)}
     onCancel={onClose} footer={<div className="storyboard-footer">
       <div><strong>{job.brief.seconds} giây · {countLabel}{job.storyboard_version&&' · Phiên bản '+job.storyboard_version}</strong>
@@ -316,12 +334,9 @@ export function StoryboardReview({job,initialShot=null,initialView='scenes',mode
               shotUsesReference?'Đã gắn ảnh tham chiếu '+referenceName:'Chưa gắn ảnh tham chiếu '+referenceName}
           </Tag>
         </div>}
-        {shotReference&&!chained&&!directMotion&&<div className="storyboard-context">
-          <strong>Ảnh tham chiếu cho shot · {referenceRoleLabels[shotReference.role]}</strong>
-          <p className="env-muted">{scene.reference_override?'Đã chọn thủ công':shotReference.role==='primary'?'Tự chọn chân dung nếu chưa rõ góc hoặc thiếu ảnh đúng góc':'Tự chọn theo góc máy'}</p>
-          <ShotImage key={shotReference.sha256} width={80} alt={'Ảnh tham chiếu: '+referenceRoleLabels[shotReference.role]}
-            src={`/api/characters/${reference.character_id}/references/${reference.revision}/${shotReference.role}`}/>
-        </div>}
+        {compareStills?<section className="storyboard-comparison" aria-label="So sánh ảnh tham chiếu và ảnh nguồn">
+          {referenceStill}{candidateStill}
+        </section>:referenceStill}
         {scene.shot_reason&&!authoredScenes&&<p className="env-muted">{scene.shot_reason}</p>}
         {scene.continuity_plan&&<div className="storyboard-context">
           <strong>{({CUT:'Chuyển cảnh',CAMERA_CHANGE:'Đổi góc',CONTINUE:'Tiếp nối frame cuối'})[scene.continuity_plan.transition]}</strong>
@@ -335,11 +350,7 @@ export function StoryboardReview({job,initialShot=null,initialView='scenes',mode
         </div>}
         {scene.blocking_map&&<StudioBlockingPreview cells={scene.blocking_map}/>}
         {onBlocking&&scene.shot_id&&<Button disabled={busy} onClick={()=>setBlocking(scene)}>Sửa sơ đồ bối cảnh</Button>}
-        {scene.asset&&<div className="storyboard-image">
-          {scene.owner_image_sha===scene.asset&&<Tag>Ảnh do bạn chọn</Tag>}
-          <p className="env-muted">{chained?'Ảnh dự kiến (không phải frame nguồn tiếp nối)':reviewingImages?'Ảnh nguồn sẽ dùng để tạo chuyển động':'Ảnh keyframe đã tạo'}</p>
-          <ShotImage key={scene.asset} alt={'Ảnh cảnh '+(index+1)}
-            src={'/api/film/drafts/'+job.id+'/scene-'+index+'?v='+scene.asset}/></div>}
+        {!compareStills&&candidateStill}
         {chained&&previous?.motion_sha&&<Button onClick={()=>onPreview(index-1,previous.motion_sha)}>Xem clip nguồn tiếp nối (shot trước)</Button>}
         {activeGroup?.original&&<div className="storyboard-original-scene"><ScriptContent text={activeGroup.original}/></div>}
         {!!scene.character_ids?.length&&<Space wrap>{scene.character_ids.map(id=><Tag key={id}>{job.cast?.[id]?.name??id}</Tag>)}</Space>}

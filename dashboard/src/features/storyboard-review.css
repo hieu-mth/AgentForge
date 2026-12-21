@@ -53,6 +53,15 @@
 .storyboard-detail summary { cursor:pointer; }
 .storyboard-image { margin:12px 0; }
 .storyboard-image .ant-image-img { max-height:min(240px,32dvh); width:auto; max-width:100%; object-fit:contain; border-radius:8px; }
+.storyboard-comparison { display:grid; gap:8px; margin:12px 0 16px; }
+.storyboard-comparison > div { min-width:0; margin:0; }
+.storyboard-comparison p { margin:4px 0 6px; }
+.storyboard-comparison-ref .ant-image-img { display:block; max-width:100%; height:auto; border-radius:8px; }
+.storyboard-comparison .storyboard-image .ant-image-img { max-height:none; }
+@media (min-width:1000px) {
+  .storyboard-comparison { grid-template-columns:124px minmax(0,1fr); align-items:start; gap:12px; }
+  .storyboard-comparison .storyboard-image .ant-image-img { max-height:min(240px,32dvh); }
+}
 .storyboard-context { padding:10px 12px; margin-bottom:16px; border:1px solid var(--line); border-radius:8px; }
 .storyboard-context p:first-child { margin-top:0; }
 .storyboard-actions { margin-top:12px; }

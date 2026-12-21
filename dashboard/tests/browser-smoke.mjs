@@ -1068,6 +1068,15 @@ try {
   await activeStage.getByText('Ảnh nguồn chờ duyệt',{exact:true}).waitFor();
   await activeStage.getByRole('button',{name:'Xem ảnh nguồn',exact:true}).click();
   await storyboardDialog.getByText('Kiểm tra ảnh nguồn trước khi tạo chuyển động',{exact:true}).waitFor();
+  const imageComparison=storyboardDialog.getByRole('region',{name:'So sánh ảnh tham chiếu và ảnh nguồn',exact:true});
+  const comparisonRef=imageComparison.getByRole('img',{name:'Ảnh tham chiếu: Nghiêng trái',exact:true});
+  const comparisonStill=imageComparison.getByRole('img',{name:'Ảnh cảnh 1',exact:true});
+  const expectedRef='/api/characters/'+storyboardCast.id+'/references/3/left';
+  const expectedStill='/api/film/drafts/'+draftFixture.id+'/scene-0?v=';
+  if(await comparisonRef.getAttribute('src')!==expectedRef||
+     await comparisonStill.getAttribute('src')!==expectedStill+draftFixture.board.scenes[0].asset||
+     await imageComparison.getByRole('img').count()!==2||localStillPosts||imageApprovalPosts)
+    throw new Error('Image review did not compare exactly the pinned angle and candidate without writing');
   await storyboardDialog.getByRole('button',{name:'Tạo lại ảnh',exact:true}).waitFor();
   await storyboardDialog.getByText('Chi tiết AI',{exact:true}).click();
   await storyboardDialog.getByText('fixture-image-v1',{exact:true}).waitFor();
@@ -1083,7 +1092,10 @@ try {
   await photoDialog.getByRole('button',{name:'Thay ảnh nguồn',exact:true}).click();
   await photoDialog.waitFor({state:'hidden'});
   if(uploadViewport)await settings.setViewportSize(uploadViewport);
-  await storyboardDialog.getByText('Ảnh do bạn chọn',{exact:true}).waitFor();
+  await imageComparison.getByText('Ảnh do bạn chọn',{exact:true}).waitFor();
+  if(await comparisonRef.getAttribute('src')!==expectedRef||
+     await comparisonStill.getAttribute('src')!==expectedStill+'owner-image-fixture')
+    throw new Error('Selecting a local still replaced the pinned comparison reference or left the old still');
   await storyboardDialog.getByText('Ảnh từ máy, không dùng model',{exact:true}).waitFor();
   if(await storyboardDialog.getByText('fixture-image-v1',{exact:true}).count())
     throw new Error('A replaced still must not inherit prior model provenance');

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {pinnedReviewRepresentative} from '../src/features/studioReferences.js';
 import { NAV_GROUPS, groupFor, defaultSection, tabsFor, parseSection, hashFor, labelFor } from '../src/navigation.js';
 
 const videoScreens = [
@@ -123,4 +124,19 @@ test('recorded predecessor frames do not create phantom still work',()=>{
   job.production_plan={method:'cloud'};
   assert.equal(productionProgress(job).priorFrameShots.size,0);
   assert.equal(imagesStage(productionProgress(job)),undefined);
+});
+
+test('image review representative only selects the exact pinned primary or sheet',()=>{
+  const id='a'.repeat(32),primary={role:'primary',sha256:'b'.repeat(64)};
+  const full={role:'full_body',sha256:'c'.repeat(64)},sheet={role:'sheet',sha256:'d'.repeat(64)};
+  const pin={character_id:id,revision:1,images:[primary]},scene={character_ids:[id]};
+  assert.equal(pinnedReviewRepresentative(pin,scene),primary); // Legacy mode omitted.
+  assert.equal(pinnedReviewRepresentative({...pin,mode:'standard',images:[full,primary]},scene),primary);
+  assert.equal(pinnedReviewRepresentative({...pin,mode:'sheet',images:[primary,sheet]},scene),sheet);
+  assert.equal(pinnedReviewRepresentative({...pin,mode:'angle'},scene),null); // Existing per-shot selection.
+  assert.equal(pinnedReviewRepresentative({...pin,mode:'sheet'},scene),null); // No fallback to portrait.
+  assert.equal(pinnedReviewRepresentative({...pin,images:[full]},scene),null);
+  assert.equal(pinnedReviewRepresentative({...pin,images:[{role:'primary'}]},scene),null);
+  assert.equal(pinnedReviewRepresentative({...pin,revision:undefined},scene),null);
+  assert.equal(pinnedReviewRepresentative(pin,{character_ids:[]}),null);
 });
