@@ -362,7 +362,7 @@ class ApprovedDraftReleaseTests(unittest.TestCase):
                 draft._save(job)
                 with self.assertRaises(PermissionError):
                     publishing.draft_source(ident)
-                draft.act(ident, "approve", {"sha256": job["video_sha"]})
+                draft.act(ident, "approve", {"sha256": job["video_sha"], "receipt_sha": job["receipt_sha"]})
                 source = publishing.draft_source(ident)
                 payload = {"ack": "PREPARE_DRAFT_RELEASE", "draft_id": ident,
                            "episode_sha": source["episode_sha256"], "render_sha": source["receipt_sha256"],

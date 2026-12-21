@@ -56,6 +56,8 @@ def handle(server, path, request, session=None):
         if action == "visual-review-batch":
             required = {"sha256", "video_sha", "max_reviews", "allow_cloud"}
         optional = {"caption", "scene_notes"} if action in {"storyboard-edit", "storyboard-add"} else set()
+        if action in {"approve", "reject"}:
+            optional.add("receipt_sha")
         if action == "storyboard-approve":
             optional.add("fit_sha")
         if action == "storyboard-edit":
@@ -67,10 +69,12 @@ def handle(server, path, request, session=None):
         if not required <= request.keys() <= required | optional:
             raise ValueError("Invalid draft action fields")
         if action in {"approve", "reject"}:
-            draft_pipeline._read(identifier)
-            if (session is None or not isinstance(request["sha256"], str)
-                    or session.get("draft_previews", {}).get(identifier) != request["sha256"]):
-                raise PermissionError("Preview the current draft before reviewing")
+            reviewed = draft_pipeline.require_review_revision(draft_pipeline._read(identifier), request)
+            watched = (session or {}).get("draft_previews", {}).get(identifier)
+            if watched is None:
+                raise PermissionError("Hãy mở bản dựng trước khi duyệt hoặc từ chối.")
+            if watched != reviewed:
+                raise draft_pipeline.StoryboardConflict(draft_pipeline.REOPEN_REVIEW_MESSAGE)
         result = draft_pipeline.act(identifier, action, request)
         if action in {"storyboard-approve", "images-approve"}:
             draft_pipeline._dispatch()

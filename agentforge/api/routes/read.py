@@ -39,7 +39,7 @@ def dispatch(self, route):
 
             def verify(stream):
                 draft_pipeline.verify_video(job, stream)
-                self._session().setdefault("draft_previews", {})[job["id"]] = job["video_sha"]
+                self._session().setdefault("draft_previews", {})[job["id"]] = (video_sha, receipt_sha)
             return _serve(self, draft_pipeline.video_path(job), draft_pipeline.MAX_VIDEO, "draft.mp4", verify)
         if leaf == "receipt" or leaf.startswith("receipt-"):
             if not receipt_sha or leaf not in {"receipt", f"receipt-{receipt_sha}"}:

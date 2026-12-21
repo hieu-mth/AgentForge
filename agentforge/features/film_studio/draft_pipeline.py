@@ -2112,6 +2112,18 @@ def _delete_draft(ident):
     return {"id": ident, "deleted": True}
 
 
+REOPEN_REVIEW_MESSAGE = "Bản dựng hoặc biên nhận đã đổi. Tải lại Studio rồi mở lại video trước khi duyệt hoặc từ chối."
+
+
+def require_review_revision(job, data):
+    """Require the exact master and receipt; only truly legacy drafts have no receipt."""
+    video_sha, receipt_sha = job.get("video_sha"), job.get("receipt_sha")
+    if (not video_sha or data.get("sha256") != video_sha or data.get("receipt_sha") != receipt_sha
+            or ("storyboard_version" in job and receipt_sha is None)):
+        raise StoryboardConflict(REOPEN_REVIEW_MESSAGE)
+    return video_sha, receipt_sha
+
+
 def act(ident, action, data):
     if action == "delete":
         return _delete_draft(ident)
@@ -2166,8 +2178,9 @@ def act(ident, action, data):
         if action.startswith("storyboard-"):
             return _storyboard_action(job, action, data)
         if action in {"approve", "reject"}:
-            if job["status"] != "REVIEW" or data.get("sha256") != job["video_sha"]:
+            if job["status"] != "REVIEW":
                 raise ValueError("Review the current draft version")
+            require_review_revision(job, data)
             with video_path(job).open("rb") as stream:
                 verify_video(job, stream)
             job["status"] = "APPROVED" if action == "approve" else "REJECTED"
@@ -2251,7 +2264,7 @@ def verify_video(job, stream):
         digest.update(chunk)
     if not 1024 <= size or digest.hexdigest() != job["video_sha"]:
         raise ValueError("Draft video hash mismatch")
-    if "storyboard_version" in job:
+    if "storyboard_version" in job or job.get("receipt_sha") is not None:
         verified_receipt(job)
 
 
