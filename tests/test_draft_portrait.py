@@ -3,14 +3,121 @@ import array
 import json
 import tempfile
 import unittest
+from fractions import Fraction
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
-from agentforge.features.film_studio import draft_pipeline as draft, draft_portrait as portrait, draft_timeline
+from agentforge.features.film_studio import (
+    audio_director, draft_pipeline as draft, draft_portrait as portrait, draft_timeline, motion_ltx, motion_verify,
+)
 from agentforge.features.media import render
 
 
 class DraftPortraitTests(unittest.TestCase):
+    def test_motion_master_reclocks_verified_vfr_without_losing_frames_or_shifting_audio(self):
+        ffprobe = render.find_media_tool("ffprobe")
+        if not ffprobe:
+            self.skipTest("ffprobe unavailable")
+        ffmpeg = render._ffmpeg()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            profile = motion_ltx.profile(49)
+            fps = profile["fps"]
+            duration = profile["frames"] / fps
+            assets = root / "audio-library"
+            assets.mkdir()
+
+            def ff(args):
+                return render._run_process([ffmpeg, "-nostdin", "-v", "error", *args], cwd=root)
+
+            def probe(path, stream, entries, *extra):
+                return json.loads(render._run_process([ffprobe, "-v", "error", "-select_streams", stream,
+                    "-show_entries", entries, *extra, "-of", "json", str(path)], cwd=root).stdout)
+
+            cue = assets / "reaction.wav"
+            ff(["-f", "lavfi", "-i", "sine=frequency=660:sample_rate=48000:duration=0.25",
+                "-c:a", "pcm_s16le", str(cue)])
+            # Six robust binary pixels encode every frame's ordinal, so a missed,
+            # duplicated, or reordered source frame cannot hide behind the total.
+            marker = ",".join(f"drawbox=x={i*16}:y=0:w=14:h=16:color=white:t=fill:"
+                              f"enable='mod(floor(n/{1 << i}),2)'" for i in range(6))
+            paths = {}
+            for label, color, uneven in (("control", "red", False), ("vfr", "red", True), ("second", "blue", False)):
+                path = paths[label] = root / (label + ".mp4")
+                # Same number of frames and same average rate, but irregular time stamps:
+                # first 24 samples spaced 60/1200, then 38/1200, last at 2450/1200.
+                clock = (",settb=1/1200,setpts='if(lt(N,24),N*60,"
+                         "if(lt(N,48),1440+(N-24)*38,2450))'") if uneven else ""
+                options = ["-fps_mode", "vfr", "-enc_time_base", "1:1200"] if uneven else []
+                ff(["-f", "lavfi", "-i", f"color={color}:s=512x288:r=24,{marker}",
+                    "-vf", f"trim=end_frame=49{clock}", *options, "-bf", "0", "-threads", "1",
+                    "-c:v", "libx264", str(path)])
+                actual = motion_verify._probe(path, profile=profile, duration_range=(duration-.15, duration+.15))
+                self.assertEqual((actual["frames_decoded"], actual["fps"]), (49, 24))
+            raw_packets = probe(paths["vfr"], "v:0", "packet=duration", "-show_packets")["packets"]
+            self.assertGreater(len({item.get("duration") for item in raw_packets}), 2)
+            sha = portrait.short_export._sha
+            original_hashes = {label: sha(path) for label, path in paths.items()}
+            audios, subtitles = [], []
+            for i, first in enumerate(("control", "vfr"), 1):
+                scenes = [
+                    {"shot_id": "a"*32, "frames": 48, "seconds": 2, "caption": "Nghe tiếng túi",
+                     "motion_job": first, "motion_sha": original_hashes[first]},
+                    {"shot_id": "b"*32, "frames": 48, "seconds": 2, "caption": "Mèo quay đầu",
+                     "motion_job": "second", "motion_sha": original_hashes["second"]},
+                ]
+                job = {"id": str(i)*32, "status": "REVIEW", "storyboard_version": 1,
+                       "brief": {"ratio": "16:9", "seconds": 4, "mode": "motion"},
+                       "board": {"title": "Frame clock", "continuity": "", "scenes": scenes},
+                       "motion_plan": {"adapter": motion_ltx.FORMAT,
+                                       "output": {"fps": fps, "max_frames": 49, "resolution": [512, 288]}}}
+                adapter = SimpleNamespace(clip_path=lambda scene: paths[scene["motion_job"]])
+                with (patch.object(draft, "WORKSPACE_DIR", root),
+                      patch.object(audio_director, "WORKSPACE_DIR", root),
+                      patch.object(audio_director.ops_control, "require_active"),
+                      patch.object(draft.studio_runtime, "motion_artifacts", return_value=adapter)):
+                    job["audio_plan"] = audio_director.attach_local_effect(job, scenes[1], cue.name, 3)
+                    job["approved_storyboard_sha"] = draft_timeline.digest(job)
+                    master = draft._video_file(job)
+                    master.parent.mkdir(parents=True)
+                    job["video_sha"] = draft._render(job)
+                    receipt = json.loads(draft.verified_receipt(job))
+                    captions = draft_timeline.captions(scenes, fps)
+                    self.assertEqual(receipt["subtitle_sha"], draft._sha(captions))
+                    self.assertIn("00:00:02,000 --> 00:00:04,000".encode(), captions)
+                    subtitles.append(captions)
+                    self.assertEqual(receipt["audio"]["samples"], 192000)
+                    self.assertEqual(receipt["audio"]["cues"][0]["start_sample"], 102000)
+                    self.assertTrue(receipt["audio"]["audio_decoded"])
+                metadata = probe(master, "v:0", "stream=time_base,avg_frame_rate,duration_ts:packet=pts,duration",
+                                 "-show_packets")
+                stream = metadata["streams"][0]
+                tick = Fraction(stream["time_base"])
+                self.assertEqual(int(stream["duration_ts"])*tick, 4)
+                self.assertEqual(Fraction(stream["avg_frame_rate"]), fps)
+                packets = sorted((int(row["pts"])*tick, int(row.get("duration", 0))*tick)
+                                 for row in metadata["packets"])
+                self.assertEqual(packets, [(Fraction(n, fps), Fraction(1, fps)) for n in range(96)])
+                rgb = root / f"frames-{i}.rgb"
+                ff(["-i", str(master), "-an", "-vf", "crop=112:16:0:0,format=rgb24",
+                    "-fps_mode", "passthrough", "-threads", "1", "-f", "rawvideo", str(rgb)])
+                pixels = rgb.read_bytes()
+                frame_size = 112*16*3
+                self.assertEqual(len(pixels), 96*frame_size)
+                for n in range(96):
+                    base = n*frame_size + 112*8*3
+                    index = sum(1 << bit for bit in range(6)
+                                if min(pixels[base+(bit*16+6)*3:base+(bit*16+7)*3]) > 190)
+                    self.assertEqual(index, n % 48, n)
+                    self.assertGreater(pixels[base+104*3+(0 if n<48 else 2)], 180)
+                audio = root / f"audio-{i}.aac"
+                ff(["-i", str(master), "-map", "0:a:0", "-c:a", "copy", "-f", "adts", str(audio)])
+                audios.append(audio.read_bytes())
+            self.assertEqual(audios[0], audios[1])
+            self.assertEqual(subtitles[0], subtitles[1])
+            self.assertEqual({name: sha(path) for name, path in paths.items()}, original_hashes)
+
     def test_verified_clip_crop_changes_at_exact_frames_and_burns_vietnamese(self):
         if not render.find_media_tool("ffprobe"):
             self.skipTest("ffprobe unavailable")
