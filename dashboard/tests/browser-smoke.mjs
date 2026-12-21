@@ -1141,6 +1141,40 @@ try {
   await shotEditor.waitFor({state:'hidden'});
   await failedStoryboard.locator('.ant-modal-close').click();
   await failedStoryboard.waitFor({state:'hidden'});
+  const localCheckpoint='a'.repeat(32);
+  const localRecoveryRoute='**/api/film/drafts/*/resume';
+  let localRecoveryPosts=0;
+  const handleLocalRecovery=route=>{
+    localRecoveryPosts++;
+    return route.fulfill({json:draftFixture});
+  };
+  await settings.route(localRecoveryRoute,handleLocalRecovery);
+  const localResume=settings.locator('.studio-drafts-list')
+    .getByRole('button',{name:'Tiếp tục từ checkpoint',exact:true});
+  const refreshDrafts=settings.locator('.studio-drafts-list').getByRole('button',{name:'Làm mới',exact:false});
+  draftFixture={...draftFixture,local_motion_recovery:{action:'BLOCKED',motion_job:localCheckpoint},
+    board:{...draftFixture.board,scenes:draftFixture.board.scenes.map((shot,i)=>i===1?
+      {...shot,motion_job:localCheckpoint,motion_sha:null}:shot)}};
+  await refreshDrafts.click();
+  await localResume.and(settings.locator(':disabled')).waitFor();
+  if(localRecoveryPosts)throw new Error('Blocked local checkpoint dispatched an action');
+  draftFixture={...draftFixture,local_motion_recovery:{action:'RETRY_NEW',motion_job:localCheckpoint}};
+  await refreshDrafts.click();
+  await localResume.click();
+  const motionRetryConfirm=settings.getByRole('dialog',{name:'Thử lại shot chuyển động bị lỗi?',exact:true});
+  await motionRetryConfirm.getByRole('button',{name:'Để sau',exact:true}).click();
+  if(localRecoveryPosts)throw new Error('Local retry cancellation dispatched an action');
+  draftFixture={...draftFixture,local_motion_recovery:{action:'RESUME_EXISTING',motion_job:localCheckpoint}};
+  await refreshDrafts.click();
+  const [recollectResponse]=await Promise.all([
+    settings.waitForResponse(response=>response.request().method()==='POST'&&response.url().endsWith('/resume')),
+    localResume.click(),
+  ]);
+  if(JSON.stringify(recollectResponse.request().postDataJSON())!==JSON.stringify({resume_motion_job:localCheckpoint})||
+    localRecoveryPosts!==1||await motionRetryConfirm.count())
+    throw new Error('Provider-complete local checkpoint did not take the re-collect path');
+  await settings.unroute(localRecoveryRoute,handleLocalRecovery);
+  delete draftFixture.local_motion_recovery;
   cancelledDraft={...draftFixture,id:'c'.repeat(32),status:'CANCELLED',worker_active:false,board:null,
     brief:{...draftFixture.brief,idea:'Bản nháp đã hủy'}};
   draftFixture={...draftFixture,status:'REVIEW',worker_active:false,error:null,failed_scene:null,
