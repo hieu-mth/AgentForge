@@ -1,0 +1,31 @@
+.studio-shot-editor .ant-modal-container {
+  display:flex;
+  flex-direction:column;
+  max-height:calc(100dvh - 32px);
+}
+
+.studio-shot-editor .ant-modal-header {
+  flex:none;
+  padding-inline-end:28px;
+}
+
+.studio-shot-editor .ant-modal-body {
+  min-height:0;
+  overflow:auto;
+  overscroll-behavior:contain;
+  overflow-wrap:anywhere;
+  padding:2px;
+}
+
+.studio-shot-editor .ant-modal-footer {
+  flex:none;
+  border-top:1px solid var(--line);
+  padding-top:12px;
+}
+
+/* Keep the error/possibly needed recovery action separate from the form. */
+.studio-shot-editor-error { margin-bottom:12px; }
+
+@media (max-width:480px), (max-height:460px) {
+  .studio-shot-editor .ant-modal-container { padding:16px; }
+}

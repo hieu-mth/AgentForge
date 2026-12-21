@@ -13,7 +13,7 @@
 .storyboard-scenes,.storyboard-detail,.storyboard-source {
   min-height:0; overflow:auto; overscroll-behavior:contain; scrollbar-gutter:stable;
 }
-.storyboard-scenes { display:grid; align-content:start; gap:6px; padding-inline-end:6px; }
+.storyboard-scenes { position:relative; display:grid; align-content:start; gap:6px; padding-inline-end:6px; }
 .storyboard-scene-group {display:grid;gap:6px;min-width:0}
 .storyboard-scene-group > div:not(.storyboard-shot-strip) {display:grid}
 .storyboard-scene-group h4 {margin:6px 0 2px;font-size:13px;overflow-wrap:anywhere}

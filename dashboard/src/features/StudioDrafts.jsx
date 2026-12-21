@@ -1,5 +1,5 @@
 import {AppTooltip} from '../components/AppTooltip.jsx';
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useId,useRef,useState} from 'react';
 import {Alert,App as AntApp,Button,Card,Collapse,Empty,Form,Input,Modal,Select,Space,Tabs,Tag} from 'antd';
 import {StudioBriefForm} from './StudioBriefForm.jsx';
 import {StudioStage} from './StudioStage.jsx';
@@ -20,6 +20,7 @@ import {ScriptContent} from './ScriptContent.jsx';
 import {draftTitle} from './scriptPresentation.js';
 import {storyboardShotLimits,videoModes} from './studioDuration.js';
 import './studio-draft-progress.css';
+import './studio-shot-editor.css';
 
 const API='/api/film/drafts';
 function draftError(failure) {
@@ -108,6 +109,16 @@ export function StudioDrafts({mutate,onCharacters}) {
   const [stillUpload,setStillUpload]=useState(null);
   const [editorChanges,setEditorChanges]=useState({});
   const [editorConflict,setEditorConflict]=useState(false);
+  const editorFormId=useId();
+  const editorErrorRef=useRef(null);
+  useEffect(()=>{
+    if(!editor||!error||pending)return;
+    editorErrorRef.current?.scrollIntoView({block:'nearest',behavior:'instant'});
+    editorErrorRef.current?.focus({preventScroll:true});
+  },[editor,error,pending]);
+  function closeShotEditor(){
+    closeStudioEditor(modal,{dirty:editorDirty,busy:busy.current,onClose:()=>setEditor(null)});
+  }
   function editShot(next){
     setError(null);
     setEditorChanges({});
@@ -535,20 +546,26 @@ export function StudioDrafts({mutate,onCharacters}) {
       onSave={encoded=>run('/'+stillUpload.id+'/images-replace',{
         sha256:stillUpload.sha,index:stillUpload.index,data_base64:encoded,
       },()=>setStillUpload(null))}/>}
-    {editor&&<Modal open className="notice-flow-dialog" title={(editor.rewrite?'AI viết lại cảnh ':editor.adding?'Thêm cảnh ':'Sửa cảnh ')+(editor.index+1)} footer={null}
-      maskClosable={false} closable={!pending} keyboard={!pending}
-      onCancel={()=>closeStudioEditor(modal,{dirty:editorDirty,busy:busy.current,onClose:()=>setEditor(null)})}>
-      {error&&<Alert showIcon type="error" message={error}
+    {editor&&<Modal open centered className="notice-flow-dialog studio-shot-editor" title={(editor.rewrite?'AI viết lại cảnh ':editor.adding?'Thêm cảnh ':'Sửa cảnh ')+(editor.index+1)}
+      footer={<Space wrap>
+        <Button disabled={pending} onClick={closeShotEditor}>Hủy</Button>
+        <Button type="primary" htmlType="submit" form={editorFormId} loading={pending} disabled={editorCannotSave}>Lưu cảnh</Button>
+      </Space>}
+      mask={{closable:false}} closable={!pending} keyboard={!pending}
+      onCancel={closeShotEditor}>
+      {error&&<div ref={editorErrorRef} tabIndex={-1} className="studio-shot-editor-error">
+        <Alert showIcon type="error" message={error}
         description={editorConflict
           ?'Bản trên máy chủ đã thay đổi. Lưu lại nội dung bên dưới rồi mở lại cảnh từ storyboard mới; hệ thống không ghi đè.'
           :editorMissing?'Bạn vẫn có thể lấy nội dung vừa nhập trước khi đóng.':undefined}
         action={editorCannotSave&&recoveryText?<Button size="small" download={'canh-'+(editor.index+1)+'-chua-luu.txt'}
-          href={'data:text/plain;charset=utf-8,'+encodeURIComponent(recoveryText)}>Tải phần chưa lưu</Button>:null}/>}
+          href={'data:text/plain;charset=utf-8,'+encodeURIComponent(recoveryText)}>Tải phần chưa lưu</Button>:null}/>
+      </div>}
       {!editor.adding&&editor.job.status==='FAILED'&&<Alert type="info" showIcon
         message="Sửa riêng shot này"
         description="Chỉ sửa prompt chuyển động nếu ảnh nguồn đã phù hợp. Thay prompt ảnh hoặc ghi chú hình ảnh sẽ yêu cầu tạo lại ảnh. Clip độc lập đã xác minh được giữ; clip tiếp nối phụ thuộc có thể cần tạo lại. Cần duyệt phiên bản mới trước khi sản xuất."/>}
-      <Form layout="vertical" initialValues={initialEditorValues}
-        disabled={pending}
+      <Form id={editorFormId} layout="vertical" initialValues={initialEditorValues}
+        disabled={pending} scrollToFirstError={{focus:true}}
         onValuesChange={(_,values)=>setEditorChanges(Object.fromEntries(Object.entries(values).filter(([key,value])=>
           (value??'')!==(initialEditorValues[key]??''))))}
         onFinish={values=>!editorCannotSave&&
@@ -591,7 +608,6 @@ export function StudioDrafts({mutate,onCharacters}) {
           </Form.Item>
         </>
         </>}
-        <Button type="primary" htmlType="submit" loading={pending} disabled={editorCannotSave}>Lưu cảnh</Button>
       </Form>
     </Modal>}
   </>;

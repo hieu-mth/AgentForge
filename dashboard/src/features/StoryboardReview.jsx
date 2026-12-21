@@ -1,4 +1,4 @@
-import {useState} from 'react';
+import {useCallback,useState} from 'react';
 import {Alert,Button,Checkbox,Image,Input,Modal,Segmented,Select,Space,Tag} from 'antd';
 import {NumberField} from '../components/NumberField.jsx';
 import {ScriptContent} from './ScriptContent.jsx';
@@ -43,6 +43,33 @@ export function StoryboardReview({job,initialShot=null,initialView='scenes',mode
   const routeAssigned=id=>modelRoutes?.some(route=>route.id===id&&['CONFIG_ONLY','LOCAL_RUNTIME'].includes(route.status));
   const index=Math.max(0,scenes.findIndex((s,i)=>(s.shot_id??i)===shot));
   const scene=scenes[index];
+  const selectedShot=scene?.shot_id??index;
+  // Modal portals do not have to mount with the parent on the same commit.
+  const scenePicker=useCallback(picker=>{
+    if(!picker)return;
+    function showSelection(){
+      const button=picker.querySelector('button[aria-pressed="true"]');
+      if(!button||!picker.clientHeight)return;
+      const top=button.offsetTop;
+      const bottom=top+button.offsetHeight;
+      const current=picker.scrollTop;
+      const height=picker.clientHeight;
+      if(top<current||button.offsetHeight>height)picker.scrollTop=top;
+      else if(bottom>current+height)picker.scrollTop=bottom-height;
+    }
+    showSelection();
+    // A polling response for the same shot must not override an intentional scroll.
+    // Re-align only when this picker is actually resized or its selected shot changes.
+    let width=picker.clientWidth,height=picker.clientHeight;
+    const observer=new ResizeObserver(()=>{
+      if(width===picker.clientWidth&&height===picker.clientHeight)return;
+      width=picker.clientWidth;
+      height=picker.clientHeight;
+      showSelection();
+    });
+    observer.observe(picker);
+    return ()=>observer.disconnect();
+  },[index,selectedShot]);
   const reference=job.character_reference;
   const shotReference=scene?.reference_image;
   const failedShot=job.status==='FAILED'&&job.failed_scene===index+1;
@@ -192,7 +219,7 @@ export function StoryboardReview({job,initialShot=null,initialView='scenes',mode
         {job.storyboard_history.map(entry=><p key={entry.sha256}>Phiên bản {entry.storyboard.version} · {entry.storyboard.scenes.length} cảnh{entry.video_sha?' · Có MP4 đã lưu':''}</p>)}
       </>}
     </section>:<div className="storyboard-layout">
-      <nav aria-label="Danh sách cảnh" className="storyboard-scenes">
+      <nav ref={scenePicker} aria-label="Danh sách cảnh" className="storyboard-scenes">
         {groups.map(group=><div className={authoredScenes?'storyboard-scene-group storyboard-authored-group':'storyboard-scene-group'} key={group.key}>
           {authoredScenes&&<header><h4>{group.title??group.label}</h4>
             {group.title&&<span>{group.label}</span>}</header>}
