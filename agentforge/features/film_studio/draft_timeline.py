@@ -62,7 +62,19 @@ def scene_shots(seconds, scene_seconds, moving, output=LEGACY_MOTION_OUTPUT):
     _, ceiling = duration_limits(seconds, moving, output)
     fps = output.fps if moving else STILL_FPS
     total = seconds * fps
-    budgets = [None if value is None else round(value * fps) for value in scene_seconds]
+    # Quantize authored boundaries, not independent lengths. An unspecified
+    # span receives an integer frame budget below, so it starts a new run.
+    boundary_time = previous_frame = 0
+    budgets = []
+    for value in scene_seconds:
+        if value is None:
+            budgets.append(None)
+            boundary_time = previous_frame = 0
+            continue
+        boundary_time += value
+        next_frame = round(boundary_time * fps)
+        budgets.append(next_frame - previous_frame)
+        previous_frame = next_frame
     missing = budgets.count(None)
     spare = total - sum(value or 0 for value in budgets)
     minimum = 1 if moving else 2 * fps
