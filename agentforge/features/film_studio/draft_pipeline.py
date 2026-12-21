@@ -1017,6 +1017,10 @@ def _render(job):
     command = [ffmpeg, "-nostdin", "-n", "-v", "error"]
     filters, streams, audio_streams = [], [], []
     native_audio = moving and job.get("production_plan", {}).get("method") in {"cloud", "hybrid"} and job.get("production_plan", {}).get("native_audio", True) and not job.get("audio_plan")
+    # Native provider sound is tied to the source video's timestamps; changing
+    # that picture clock alone could desynchronize it. Keep its existing route.
+    canonical_clock = moving and not native_audio
+    frame_clock = f"settb=1/{fps},setpts=N" if canonical_clock else "setpts=PTS-STARTPTS"
     input_bytes = 0
     for index, scene in enumerate(job["board"]["scenes"]):
         if moving:
@@ -1026,7 +1030,9 @@ def _render(job):
                 raise ValueError("Motion clips exceed the production assembly budget")
             command += ["-threads", "1", "-i", str(clip)]
             frames = scene.get("frames", int(scene["seconds"] * fps))
-            filters.append(f"[{index}:v]trim=end_frame={frames},setpts=PTS-STARTPTS,setsar=1[v{index}]")
+            # The approved scene length is a frame count, not source timestamp
+            # duration. Preserve the selected frame sequence on the draft clock.
+            filters.append(f"[{index}:v]trim=end_frame={frames},{frame_clock},setsar=1[v{index}]")
             streams.append(f"[v{index}]")
             if native_audio:
                 samples = frames * 48000 // fps
@@ -1041,7 +1047,13 @@ def _render(job):
                        f"x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d={frames}:s={width}x{height}:fps={fps},"
                        f"fade=t=in:st=0:d=0.2,fade=t=out:st={frames/fps-0.2}:d=0.2[v{index}]")
         streams.append(f"[v{index}]")
-    filters.append("".join(streams) + f"concat=n={len(streams)}:v=1:a=0[out]")
+    # Concat emits microsecond timestamps. Rebase once more to exact ticks so
+    # rounding at scene boundaries cannot alter the output frame cadence.
+    output_clock = f",{frame_clock}" if canonical_clock else ""
+    filters.append("".join(streams) + f"concat=n={len(streams)}:v=1:a=0{output_clock}[out]")
+    # Samples already occupy the CFR lattice. Set nominal FPS explicitly for the
+    # muxer as well (including the duration of the final video packet).
+    video_rate = ["-r:v", str(fps), "-fps_mode:v", "cfr"] if canonical_clock else []
     if native_audio:
         filters.append("".join(audio_streams) + f"concat=n={len(audio_streams)}:v=0:a=1[native_audio]")
     target = _video_file(job)
@@ -1058,7 +1070,7 @@ def _render(job):
                 sound_args = ["-map", "[native_audio]", "-c:a", "aac", "-b:a", "128k"]
                 audio_evidence = {"mode": "CLOUD_NATIVE", "scope": "TECHNICAL_ONLY", "audio_decoded": False}
             render._run_process(command + ["-filter_complex_threads", "1", "-filter_complex", ";".join(filters),
-                                           "-map", "[out]", *sound_args, "-c:v", "libx264", "-threads", "2",
+                                           "-map", "[out]", *sound_args, *video_rate, "-c:v", "libx264", "-threads", "2",
                                            "-preset", "fast", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
                                            str(temporary)], cwd=folder, timeout=150)
             if audio_evidence:
@@ -1969,9 +1981,23 @@ def _storyboard_action(job, action, data):
         for key, limit in (("caption", 220), ("scene_notes", 240)):
             if key in data:
                 prompts[key] = _text(data[key], limit).replace("\n", " ") if data[key] != "" else ""
+        pin = job.get("character_reference", {})
+        cast_ids = scene["character_ids"]
+        cast_changed = False
+        if "character_ids" in data and action == "storyboard-edit":
+            if not pin or job["status"] != "STORYBOARD_REVIEW":
+                raise ValueError("Chỉ sửa nhân vật trong khung khi duyệt storyboard có ảnh tham chiếu.")
+            requested = data["character_ids"]
+            if (not isinstance(requested, list) or len(requested) > 2
+                    or any(not isinstance(key, str) or key not in job.get("cast", {}) for key in requested)
+                    or len(set(requested)) != len(requested)):
+                raise ValueError("Chọn tối đa hai nhân vật khác nhau từ dàn đã khóa.")
+            cast_changed = set(requested) != set(cast_ids)
+            if cast_changed:
+                cast_ids = requested
+        old_override = scene.get("reference_override")
         if "reference_override" in data and action == "storyboard-edit":
-            pin = job.get("character_reference", {})
-            if pin.get("mode") != "angle" or pin["character_id"] not in scene["character_ids"]:
+            if pin.get("mode") != "angle" or pin["character_id"] not in cast_ids:
                 raise ValueError("Shot này không dùng ảnh tham chiếu theo góc máy.")
             override = data["reference_override"]
             character_references.angle_image(pin, "", override)
@@ -1979,6 +2005,7 @@ def _storyboard_action(job, action, data):
                 scene.pop("reference_override", None)
             else:
                 scene["reference_override"] = override
+        old_check = scene.get("action_check")
         if "action_check" in data and action == "storyboard-edit":
             raw = data["action_check"]
             check = "" if isinstance(raw, str) and not raw.strip() else " ".join(
@@ -1989,9 +2016,17 @@ def _storyboard_action(job, action, data):
                 scene["action_check"] = check
             else:
                 scene.pop("action_check", None)
+        if cast_changed:
+            scene["character_ids"] = cast_ids
+            if pin["character_id"] not in cast_ids:
+                scene.pop("reference_override", None)
         notes = prompts.get("scene_notes", scene.get("scene_notes", ""))
         changed_notes = notes != scene.get("scene_notes", "")
-        image_changed = changed_notes or prompts["image_prompt"] != scene.get("image_prompt")
+        if ("character_ids" in data and not cast_changed and scene.get("reference_override") == old_override
+                and scene.get("action_check") == old_check
+                and all(scene.get(key, "") == value for key, value in prompts.items())):
+            return job
+        image_changed = cast_changed or changed_notes or prompts["image_prompt"] != scene.get("image_prompt")
         motion_changed = image_changed or prompts["motion_prompt"] != scene.get("motion_prompt")
         scene.update(prompts)
         if image_changed:

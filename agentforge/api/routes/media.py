@@ -59,7 +59,7 @@ def handle(server, path, request, session=None):
         if action == "storyboard-approve":
             optional.add("fit_sha")
         if action == "storyboard-edit":
-            optional.update(("reference_override", "action_check"))
+            optional.update(("reference_override", "action_check", "character_ids"))
         if action == "storyboard-audio-direct":
             optional = {"generate_audio"}
         if action == "resume":

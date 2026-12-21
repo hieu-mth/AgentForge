@@ -1,6 +1,6 @@
 import {AppTooltip} from '../components/AppTooltip.jsx';
 import {useEffect,useId,useRef,useState} from 'react';
-import {Alert,App as AntApp,Button,Card,Collapse,Empty,Form,Input,Modal,Select,Space,Tabs,Tag} from 'antd';
+import {Alert,App as AntApp,Button,Card,Checkbox,Collapse,Empty,Form,Input,Modal,Select,Space,Tabs,Tag} from 'antd';
 import {StudioBriefForm} from './StudioBriefForm.jsx';
 import {StudioStage} from './StudioStage.jsx';
 import {CaretRightFilled,CloseOutlined,DeleteOutlined,FileTextOutlined,PlayCircleOutlined,ReloadOutlined} from '@ant-design/icons';
@@ -303,10 +303,14 @@ export function StudioDrafts({mutate,onCharacters}) {
   const editorCannotSave=Boolean(editorMissing||editorConflict);
   const recoverableFields={description:'Nội dung cảnh',image_prompt:'Prompt ảnh',motion_prompt:'Prompt chuyển động',
     scene_notes:'Ghi chú hình ảnh',caption:'Phụ đề',action_check:'Dấu hiệu kiểm cảnh',
-    feedback:'Yêu cầu viết lại',reference_override:'Góc ảnh tham chiếu'};
+    feedback:'Yêu cầu viết lại',reference_override:'Góc ảnh tham chiếu',character_ids:'Nhân vật trong khung hình'};
   const editorDirty=Object.keys(editorChanges).length>0;
   const recoveryText=Object.entries(recoverableFields).filter(([key])=>Object.hasOwn(editorChanges,key))
-    .map(([key,label])=>label+':\n'+(editorChanges[key]||'[đã xóa]')).join('\n\n');
+    .map(([key,label])=>label+':\n'+(key==='character_ids'
+      ?editorChanges[key].map(id=>editor?.job.cast?.[id]?.name??id).join(', ')||'[không có nhân vật]'
+      :editorChanges[key]||'[đã xóa]')).join('\n\n');
+  const editorCanEditCast=editor&&!editor.adding&&!editor.rewrite&&
+    editor.job.status==='STORYBOARD_REVIEW'&&Boolean(editor.job.character_reference);
   const initialEditorValues=editor?{
     ...editor.scene,description:editor.scene.shot_description??editor.scene.description,
     ...(editor.adding?{motion_prompt:videoModes.still}:{}),
@@ -579,11 +583,19 @@ export function StudioDrafts({mutate,onCharacters}) {
       <Form id={editorFormId} layout="vertical" initialValues={initialEditorValues}
         disabled={pending} scrollToFirstError={{focus:true}}
         onValuesChange={(_,values)=>setEditorChanges(Object.fromEntries(Object.entries(values).filter(([key,value])=>
-          (value??'')!==(initialEditorValues[key]??''))))}
-        onFinish={values=>!editorCannotSave&&
-        run('/'+editor.job.id+'/storyboard-'+(editor.rewrite?'rewrite':editor.adding?'add':'edit'),
-          {...values,...(values.reference_override==='auto'?{reference_override:null}:{}),
-            index:editor.index,sha256:editor.job.storyboard_sha},()=>setEditor(null))}>
+          key==='character_ids'
+            ?[...(value??[])].sort().join()!==[...(initialEditorValues[key]??[])].sort().join()
+            :(value??'')!==(initialEditorValues[key]??''))))}
+        onFinish={values=>{
+          if(editorCannotSave)return;
+          const payload={...values,index:editor.index,sha256:editor.job.storyboard_sha};
+          if(editorCanEditCast&&!payload.character_ids.includes(editor.job.character_reference.character_id)){
+            delete payload.reference_override;
+          }
+          if(payload.reference_override==='auto')payload.reference_override=null;
+          return run('/'+editor.job.id+'/storyboard-'+(editor.rewrite?'rewrite':editor.adding?'add':'edit'),
+            payload,()=>setEditor(null));
+        }}>
         {editor.rewrite?<Form.Item label="Yêu cầu viết lại" name="feedback" rules={[{required:true,whitespace:true}]}>
           <Input.TextArea maxLength={350}/>
         </Form.Item>:<>
@@ -593,6 +605,11 @@ export function StudioDrafts({mutate,onCharacters}) {
         <Form.Item name="image_prompt" label="Prompt ảnh" rules={[{required:true,whitespace:true}]}>
           <Input.TextArea maxLength={600}/>
         </Form.Item>
+        {editorCanEditCast&&<Form.Item name="character_ids" label="Nhân vật trong khung hình"
+          extra="Chỉ chọn nhân vật máy quay thấy. Không chọn nhân vật chỉ được nhắc đến. Đổi dàn nhân vật sẽ cần duyệt lại.">
+          <Checkbox.Group className="studio-shot-cast" aria-label="Nhân vật trong khung hình"
+            options={Object.entries(editor.job.cast??{}).map(([value,subject])=>({value,label:subject.name}))}/>
+        </Form.Item>}
         {!editor.adding&&editor.job.character_reference?.mode==='angle'&&editor.scene.reference_image&&
           <Form.Item name="reference_override" label="Ảnh tham chiếu cho shot">
             <select aria-label="Ảnh tham chiếu cho shot" className="storyboard-reference-select" disabled={pending}>

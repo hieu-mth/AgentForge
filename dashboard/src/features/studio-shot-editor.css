@@ -29,3 +29,6 @@
 @media (max-width:480px), (max-height:460px) {
   .studio-shot-editor .ant-modal-container { padding:16px; }
 }
+
+.studio-shot-cast { display:flex; flex-wrap:wrap; gap:8px 12px; }
+.studio-shot-cast .ant-checkbox-wrapper { overflow-wrap:anywhere; min-width:0; }

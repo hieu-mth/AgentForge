@@ -84,6 +84,10 @@ export function StoryboardReview({job,initialShot=null,initialView='scenes',mode
   },[index,selectedShot]);
   const reference=job.character_reference;
   const shotReference=scene?.reference_image;
+  const referenceName=job.cast?.[reference?.character_id]?.name??'nhân vật';
+  const noReferenceShot=Boolean(reference&&!scenes.some(item=>item.character_ids?.includes(reference.character_id)));
+  const shotUsesReference=Boolean(reference&&scene?.character_ids?.includes(reference.character_id)&&
+    (reference.mode!=='angle'||shotReference));
   const failedShot=job.status==='FAILED'&&job.failed_scene===index+1;
   const chained=scene?.continuity_plan?.transition==='CONTINUE';
   const previous=index>0?scenes[index-1]:null;
@@ -139,7 +143,7 @@ export function StoryboardReview({job,initialShot=null,initialView='scenes',mode
             ' tuần tự cho '+scenes.length+' '+(authoredScenes?'shot':'cảnh')+'.'}</div>}
       </div>
       <Space wrap><Button onClick={onClose}>{reviewing||reviewingImages?'Xem sau':'Đóng'}</Button>
-        {reviewing&&<Button type="primary" disabled={busy||retiredEdit||(needsFit&&!fitMatches)} onClick={()=>
+        {reviewing&&<Button type="primary" disabled={busy||retiredEdit||noReferenceShot||(needsFit&&!fitMatches)} onClick={()=>
           onApprove({missingAudio:!plannedSound,unresolved:soundIssues,fitSha:needsFit?activeFit.result.fit_sha:undefined})}>
           Duyệt và bắt đầu sản xuất</Button>}
         {reviewingImages&&<Button type="primary" disabled={busy||!onApproveImages} onClick={onApproveImages}>Duyệt ảnh và tạo chuyển động</Button>}
@@ -164,7 +168,9 @@ export function StoryboardReview({job,initialShot=null,initialView='scenes',mode
       <p className="env-muted">Đây là mô tả đã dùng cho storyboard, không phải ảnh gửi sang model.</p>
     </details>}
     {reference&&<Alert type="info" showIcon message="Ảnh tham chiếu nhân vật đã khóa"
-      description={`${job.cast?.[reference.character_id]?.name??'Nhân vật'} · Bộ ảnh v${reference.revision} · ${reference.mode==='angle'?'Một ảnh theo góc của mỗi shot':reference.mode==='sheet'?'Ảnh tổng hợp đối chứng':reference.images.length+' ảnh'}. Chỉ gửi tới model tạo ảnh sau khi duyệt sản xuất. Không đảm bảo tuyệt đối nhận diện.`}/>}
+      description={`${referenceName} · Bộ ảnh v${reference.revision}. Không tự áp dụng cho mọi shot. ${reviewing?'Kiểm tra mục ảnh tham chiếu từng shot; nếu nhân vật xuất hiện mà chưa dùng ảnh, chọn Sửa cảnh. ':''}Nếu cần tạo keyframe, ảnh chỉ gửi cho model tạo ảnh sau khi bạn duyệt sản xuất. Không đảm bảo tuyệt đối nhận diện.`}/>}
+    {reviewing&&noReferenceShot&&<Alert type="warning" showIcon message="Storyboard chưa có shot chứa nhân vật tham chiếu"
+      description="Ảnh tham chiếu vẫn được khóa. Nếu nhân vật xuất hiện trong khung, chọn Sửa cảnh để bổ sung; không chọn chỉ vì được gọi tên."/>}
     {job.production_plan&&<Alert showIcon type="info" message={"Phương pháp: "+productionMethodLabels[job.production_plan.method]+" · "+job.production_plan.motion_ref}
       description={<><p>{job.production_plan.reason}</p>{job.production_plan.method!=="local"&&<p>Cloud đã giữ ngân sách: {job.cloud_motion_seconds??0} giây. Dự kiến cần thêm {cloudSecondsRemainingEstimate(job)??'—'} giây; giới hạn đã lập kế hoạch {job.production_plan.max_cloud_seconds+(job.retry_seconds??0)} giây. Cloud có thể tính phí theo toàn bộ clip được sinh, kể cả phần bị cắt.</p>}</>}/>}
     {reviewing&&job.deferred_media_binding&&<Alert type="info" showIcon
@@ -297,7 +303,13 @@ export function StoryboardReview({job,initialShot=null,initialView='scenes',mode
           description={job.error??'Kiểm tra nội dung và ảnh nguồn trước khi sửa shot.'}/>}
         <p>{scene.shot_description??scene.description}</p>
         {scene.creative_camera&&<p className="env-muted">Góc máy · {scene.creative_camera}</p>}
-        {shotReference&&<div className="storyboard-context">
+        {reference&&<div className="storyboard-context">
+          <Tag style={{whiteSpace:'normal',overflowWrap:'anywhere'}} color={chained||directMotion?'default':shotUsesReference?'success':'warning'}>
+            {chained?'Chuyển động lấy frame cuối shot trước':directMotion?'Tuyến này không dùng ảnh nguồn':
+              shotUsesReference?'Đã gắn ảnh tham chiếu '+referenceName:'Chưa gắn ảnh tham chiếu '+referenceName}
+          </Tag>
+        </div>}
+        {shotReference&&!chained&&!directMotion&&<div className="storyboard-context">
           <strong>Ảnh tham chiếu cho shot · {referenceRoleLabels[shotReference.role]}</strong>
           <p className="env-muted">{scene.reference_override?'Đã chọn thủ công':shotReference.role==='primary'?'Tự chọn chân dung nếu chưa rõ góc hoặc thiếu ảnh đúng góc':'Tự chọn theo góc máy'}</p>
           <ShotImage key={shotReference.sha256} width={80} alt={'Ảnh tham chiếu: '+referenceRoleLabels[shotReference.role]}
