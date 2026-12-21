@@ -1,6 +1,8 @@
 """Verified local portrait output: real FFmpeg, no model, no Owner media."""
 import array
 import json
+import shutil
+import struct
 import tempfile
 import unittest
 from fractions import Fraction
@@ -15,6 +17,160 @@ from agentforge.features.media import render
 
 
 class DraftPortraitTests(unittest.TestCase):
+    def test_fresh_canonical_motion_portrait_preserves_all_packets_and_repairs_last_sample(self):
+        from contextlib import closing
+        from http.client import HTTPConnection
+        from tests.owner_http_fixture import OwnerHttpFixture
+
+        ffprobe = render.find_media_tool("ffprobe")
+        if not ffprobe:
+            self.skipTest("ffprobe unavailable")
+        ffmpeg = render._ffmpeg()
+        with tempfile.TemporaryDirectory() as directory, patch.object(draft, "WORKSPACE_DIR", Path(directory)), \
+                patch.object(portrait.ops_control, "require_active"):
+            root = Path(directory)
+            fps, count = 24, 48
+            if not portrait._duration_mux_args(ffmpeg, root, fps):
+                self.skipTest("FFmpeg setts bitstream filter unavailable")
+
+            def ff(*args):
+                return render._run_process([ffmpeg, "-nostdin", "-v", "error", *map(str, args)], cwd=root)
+
+            def packets(path, stream):
+                return json.loads(render._run_process([ffprobe, "-v", "error", "-select_streams", stream,
+                    "-show_packets", "-show_data_hash", "sha256",
+                    "-show_entries", "stream=time_base,duration_ts:packet=pts,dts,data_hash",
+                    "-of", "json", str(path)], cwd=root).stdout)
+
+            def video_sample_table(path):
+                # FFprobe 7 may omit every video packet duration when H264 has
+                # reordered frames. Read the actual MP4 sample duration table.
+                data = path.read_bytes()
+                def uint(at):
+                    return struct.unpack_from(">I", data, at)[0]
+
+                def children(start, end):
+                    while start + 8 <= end:
+                        size, kind = struct.unpack_from(">I4s", data, start)
+                        self.assertTrue(8 <= size <= end - start)
+                        yield kind, start + 8, start + size
+                        start += size
+
+                def node(kind, start, end):
+                    return next((a, b) for label, a, b in children(start, end) if label == kind)
+
+                moov = node(b"moov", 0, len(data))
+                for kind, a, b in children(*moov):
+                    if kind != b"trak":
+                        continue
+                    media = node(b"mdia", a, b)
+                    handler, _ = node(b"hdlr", *media)
+                    if data[handler+8:handler+12] != b"vide":
+                        continue
+                    header, _ = node(b"mdhd", *media)
+                    self.assertEqual(data[header], 0)
+                    start, end = node(b"stts", *node(b"stbl", *node(b"minf", *media)))
+                    entries = [(uint(i), uint(i+4)) for i in range(start+8, end, 8)]
+                    self.assertEqual(len(entries), uint(start+4))
+                    return uint(header+12), entries
+                self.fail("No video track in synthetic MP4")
+
+            source = root / "canonical.mp4"
+            markers = ",".join(f"drawbox=x={64+bit*5}:y=30:w=4:h=12:color=white:t=fill:"
+                               f"enable='mod(floor(n/{1 << bit}),2)'" for bit in range(6))
+            ff("-f", "lavfi", "-i", f"color=red:s=160x90:r={fps}:d=2,{markers}",
+               "-f", "lavfi", "-i", "sine=frequency=660:sample_rate=48000:duration=0.125",
+               "-af", "adelay=750:all=1,apad=whole_dur=2", "-c:v", "libx264", "-threads", "1",
+               "-r:v", fps, "-fps_mode:v", "cfr", "-c:a", "aac", source)
+            self.assertTrue(portrait._canonical_video_ticks(ffprobe, source, count, fps))
+            self.assertFalse(portrait._canonical_video_ticks(ffprobe, source, count - 1, fps))
+            scenes = [{"shot_id": str(i)*32, "frames": 24} for i in (1, 2)]
+
+            def snapshot(ident):
+                job = {"id": ident*32, "status": "REVIEW", "storyboard_version": 1,
+                       "brief": {"ratio": "16:9", "mode": "motion", "seconds": 2},
+                       "board": {"scenes": scenes}, "approved_storyboard_sha": "a"*64}
+                path = draft._video_file(job)
+                path.parent.mkdir(parents=True)
+                shutil.copyfile(source, path)
+                job["video_sha"] = portrait.short_export._sha(source)
+                receipt = {"video_sha": job["video_sha"], "storyboard_sha": job["approved_storyboard_sha"],
+                           "version": 1, "shots": scenes, "technical": {"frames_decoded": count, "fps": fps}}
+                sidecar = path.with_suffix(".receipt.json")
+                sidecar.write_text(json.dumps(receipt), encoding="utf-8")
+                job["receipt_sha"] = draft._sha(sidecar.read_bytes())
+                return job, {"ack": "EXPORT_LOCAL_PORTRAIT", "video_sha": job["video_sha"],
+                             "receipt_sha": job["receipt_sha"], "framing": ["crop-center", "pad"],
+                             "burn_captions": False}
+
+            old_job, request = snapshot("a")
+            new_job, _ = snapshot("b")
+            with patch.object(portrait, "_duration_mux_args", return_value=[]):
+                old = portrait.export(old_job, request)
+            old_path, verify_old = portrait.download(old_job, old["url"].split("/portrait-")[1])
+            old_bytes = old_path.read_bytes()
+            with patch.object(portrait, "_canonical_video_ticks", side_effect=AssertionError("legacy cache encoded")):
+                self.assertEqual(portrait.export(old_job, request), old)
+            with old_path.open("rb") as opened:
+                verify_old(opened)
+            self.assertEqual(old_path.read_bytes(), old_bytes)
+
+            owner = OwnerHttpFixture()
+            owner.setUp()
+            self.addCleanup(owner.doCleanups)
+            owner.login()
+            owner.server.allow_external_actions = True
+            headers = {"Cookie": owner.cookie}
+            with (patch.object(draft, "DB", root / "drafts.sqlite3"),
+                  patch.object(portrait.render, "_run_process", wraps=render._run_process) as media):
+                draft._save(new_job)
+                with closing(HTTPConnection("127.0.0.1", owner.server.server_port, timeout=180)) as client:
+                    client.request("POST", "/api/film/drafts/" + new_job["id"] + "/portrait", json.dumps(request),
+                                   {**headers, "Origin": "http://" + owner.host,
+                                    "X-CSRF-Token": owner.csrf, "Content-Type": "application/json"})
+                    response = client.getresponse()
+                    fresh = json.loads(response.read())
+                    self.assertEqual(response.status, 200, fresh)
+                encodes = [call.args[0] for call in media.call_args_list if "-filter_complex" in call.args[0]]
+                self.assertEqual(len(encodes), 1)
+                self.assertIn("setts=pts=PTS:dts=DTS:duration=round(1/(24*TB))", encodes[0])
+                with closing(HTTPConnection("127.0.0.1", owner.server.server_port, timeout=10)) as client:
+                    client.request("GET", fresh["url"], headers=headers)
+                    response = client.getresponse()
+                    served = response.read()
+                    self.assertEqual(response.status, 200)
+            self.assertEqual(draft._sha(served), fresh["video_sha"])
+            path, verify = portrait.download(new_job, fresh["url"].split("/portrait-")[1])
+            self.assertEqual(path.read_bytes(), served)
+            self.assertEqual(old["url"].split("/portrait-")[1].split("-")[0],
+                             fresh["url"].split("/portrait-")[1].split("-")[0])
+            self.assertEqual(portrait.export(new_job, request), fresh)
+            with path.open("rb") as opened:
+                verify(opened)
+            tick, table = video_sample_table(path)
+            self.assertEqual(table, [(count, tick // fps)])
+            self.assertEqual(Fraction(sum(n * duration for n, duration in table), tick), 2)
+            metadata = packets(path, "v:0")
+            tick = Fraction(metadata["streams"][0]["time_base"])
+            self.assertEqual(int(metadata["streams"][0]["duration_ts"]) * tick, 2)
+            self.assertEqual(sorted(int(row["pts"]) * tick for row in metadata["packets"]),
+                             [Fraction(i, fps) for i in range(count)])
+            self.assertEqual(metadata["packets"], packets(old_path, "v:0")["packets"])
+            self.assertEqual(packets(path, "a:0"), packets(source, "a:0"))
+            self.assertEqual(portrait.short_export._sha(draft.video_path(new_job)), new_job["video_sha"])
+            self.assertEqual(old_path.read_bytes(), old_bytes)
+
+            def eligible(job=new_job, receipt=None, speed=100, windows=(), captions=False, count=count):
+                return portrait._clock_candidate(job, receipt or {}, speed, windows, captions, count, fps)
+            self.assertTrue(eligible())
+            self.assertFalse(eligible(receipt={"audio": {"mode": "CLOUD_NATIVE"}}))
+            self.assertFalse(eligible(job=dict(new_job, production_plan={"method": "cloud"})))
+            self.assertTrue(eligible(job=dict(new_job, production_plan={"method": "cloud", "native_audio": False})))
+            self.assertFalse(eligible(speed=125))
+            self.assertFalse(eligible(windows=[{"index": 0}]))
+            self.assertFalse(eligible(captions=True))
+            self.assertFalse(eligible(count=count - 1))
+
     def test_motion_master_reclocks_verified_vfr_without_losing_frames_or_shifting_audio(self):
         ffprobe = render.find_media_tool("ffprobe")
         if not ffprobe:
@@ -67,6 +223,9 @@ class DraftPortraitTests(unittest.TestCase):
             raw_video = probe(paths["vfr"], "v:0", "stream=time_base:packet=pts,duration", "-show_packets")
             raw_packets = raw_video["packets"]
             self.assertGreater(len({item.get("duration") for item in raw_packets}), 2)
+            self.assertEqual(Fraction(probe(paths["vfr"], "v:0", "stream=avg_frame_rate")["streams"][0]["avg_frame_rate"]), fps)
+            self.assertFalse(portrait._canonical_video_ticks(ffprobe, paths["vfr"], 49, fps))
+            self.assertTrue(portrait._canonical_video_ticks(ffprobe, paths["control"], 49, fps))
             source_tick = Fraction(raw_video["streams"][0]["time_base"])
             self.assertEqual((int(raw_packets[-1]["pts"])*source_tick, int(raw_packets[-1]["duration"])*source_tick),
                              (Fraction(2), Fraction(1, fps)))
