@@ -174,7 +174,7 @@ export function ModelProfileDialog({adapters,profile,profiles,revision,onCancel,
       </Button>
     </Space>}>
     <Form className="notice-flow" hidden={Boolean(review)} form={form} layout="vertical" initialValues={initial} disabled={saving||conflict}
-      requiredMark={false} onValuesChange={changeAdapter}
+      scrollToFirstError={{block:'center',focus:true}} requiredMark={false} onValuesChange={changeAdapter}
       onFinish={preview}>
       <div className="model-dialog-grid">
         <Form.Item name="connection" label="Loại kết nối">

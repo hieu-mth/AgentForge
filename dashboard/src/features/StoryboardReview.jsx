@@ -1,4 +1,4 @@
-import {useCallback,useEffect,useState} from 'react';
+import {useCallback,useEffect,useRef,useState} from 'react';
 import {Alert,Button,Checkbox,Image,Input,Modal,Segmented,Select,Space,Tag} from 'antd';
 import {api,requestError} from '../api.js';
 import {useReadSequence} from '../use_resource.jsx';
@@ -26,6 +26,13 @@ export function StoryboardReview({job,initialShot=null,initialView='scenes',mode
   const [shot,setShot]=useState(initialShot);
   const [seconds,setSeconds]=useState(null);
   const [view,setView]=useState(initialView);
+  const audioKeyboardShortcut=useRef(false);
+  const audioHeading=useCallback(heading=>{
+    if(!heading||!audioKeyboardShortcut.current)return;
+    audioKeyboardShortcut.current=false;
+    heading.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
+    heading.focus({preventScroll:true});
+  },[]);
   const [blocking,setBlocking]=useState(null);
   const [localShot,setLocalShot]=useState(null);
   const [localAsset,setLocalAsset]=useState('');
@@ -180,7 +187,11 @@ export function StoryboardReview({job,initialShot=null,initialView='scenes',mode
       description={!plannedSound?'Ghi chú tiếng động và phụ đề trong kịch bản không tự tạo track âm thanh. Có thể thêm hiệu ứng từ WAV mà không cần chọn giọng.':
         soundIssues?soundIssues+' chỗ thiếu âm thanh. Kiểm tra cue trước khi sản xuất.':
         'Đây là kế hoạch, chưa phải kiểm tra được track âm thanh sau khi dựng.'}
-      action={onAudio&&view!=='source'&&<Button onClick={()=>setView('source')}>Kiểm tra âm thanh</Button>}/>}
+      action={onAudio&&view!=='source'&&<Button onClick={event=>{
+        // Keyboard and assistive activation must not leave focus on the removed button.
+        audioKeyboardShortcut.current=event.detail===0;
+        setView('source');
+      }}>Kiểm tra âm thanh</Button>}/>}
     {onVisualReviewBatch&&<div className="storyboard-context">
       <Space wrap>
         <Button disabled={busy} onClick={onVisualReviewBatch}>AI đánh giá tối đa 8 cảnh chưa kiểm tra</Button>
@@ -209,7 +220,7 @@ export function StoryboardReview({job,initialShot=null,initialView='scenes',mode
         <p>AI chọn chuyển cảnh, đổi góc hoặc tiếp nối từ frame cuối thực tế. Thay đổi kế hoạch sẽ cần duyệt lại.</p>
         <Button disabled={busy} onClick={onContinuity}>AI lập liên tục chuyển động</Button>
       </div>}
-      <h3>Âm thanh</h3>
+      <h3 ref={audioHeading} tabIndex={-1}>Âm thanh</h3>
       <p>{audioSummary}</p>
       {job.audio_plan?.format==='directed.v1'&&<div className="storyboard-context">
         {job.audio_plan.cues.map((cue,i)=><p key={i}>{cue.kind} · Cảnh {scenes.findIndex(s=>s.shot_id===cue.shot_id)+1}
