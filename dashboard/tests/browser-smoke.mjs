@@ -1451,7 +1451,15 @@ try {
     output:{fps:24,max_frames:49,resolution:[512,288]}},
     board:{...draftFixture.board,scenes:draftFixture.board.scenes.map((item,i)=>
       i===1?{...item,motion_sha:audioTailSha}:item)}};
-  await settings.route('**'+audioTailSource,route=>route.fulfill({contentType:'video/webm',body:audioTail}));
+  await settings.route('**'+audioTailSource,route=>{
+    const range=/^bytes=(\d+)-(\d*)$/.exec(route.request().headers().range??'');
+    if(!range)return route.fulfill({contentType:'video/webm',body:audioTail});
+    const first=Number(range[1]),last=range[2]?Math.min(Number(range[2]),audioTail.length-1):audioTail.length-1;
+    if(first>last)return route.fulfill({status:416,headers:{'Content-Range':'bytes */'+audioTail.length}});
+    return route.fulfill({status:206,contentType:'video/webm',body:audioTail.subarray(first,last+1),headers:{
+      'Accept-Ranges':'bytes','Content-Range':`bytes ${first}-${last}/${audioTail.length}`,
+    }});
+  });
   await settings.locator('.studio-drafts-list').getByRole('button',{name:'Làm mới',exact:false}).click();
   await settings.getByRole('button',{name:'Xem video',exact:true}).click();
   await draftPreview.getByText('Xuất clip dọc 9:16',{exact:true}).click();
@@ -1461,8 +1469,23 @@ try {
   if(Math.round(reportedDuration*24)-48!==4||await offsetSlider.getAttribute('max')!=='1')
     throw new Error('Container audio tail must not increase the pinned source frame range');
   await offsetSlider.press('End');
+  const insideSelectedFrame=()=>settings.waitForFunction(()=>{
+    const player=document.querySelector('video[aria-label="Clip nguồn cảnh 2"]');
+    return player?.readyState>=2&&!player.seeking&&player.currentTime>1/24&&player.currentTime<1.5/24;
+  });
+  await insideSelectedFrame();
+  await draftPreview.getByRole('button',{name:'Chọn từ đây',exact:true}).click();
+  await insideSelectedFrame();
   if(await offsetSlider.inputValue()!=='1'||portraitPosts!==2)
-    throw new Error('Pinned short local source selection must remain read-only');
+    throw new Error('Previewing then selecting the same source frame must preserve its ordinal without rendering');
+  const sourcePicker=draftPreview.locator('.studio-source-window summary');
+  await sourcePicker.click();
+  await draftPreview.getByLabel('Clip nguồn cảnh 2',{exact:true}).waitFor({state:'detached'});
+  await sourcePicker.click();
+  await insideSelectedFrame();
+  if(await offsetSlider.inputValue()!=='1')
+    throw new Error('Reopening the source picker must restore the selected ordinal and seek inside its frame');
+  await draftPreview.getByText(/Mốc xem trước chỉ gần đúng/).waitFor();
   await settings.keyboard.press('Escape');
   await draftPreview.waitFor({state:'hidden'});
   draftFixture=priorSourceDraft;
@@ -1919,8 +1942,54 @@ try {
   // A real second Owner tab keeps revision 2 while the first one resets the policy.
   const olderTab=await ownerContext.newPage();
   await olderTab.setViewportSize({width:320,height:568});
-  await olderTab.goto(policyOrigin+'/dashboard/#/orchestrator');
-  await olderTab.getByText('Owner tùy chỉnh · Phiên bản 2',{exact:true}).waitFor();
+  // Observe the original navigation only. Never log headers, bodies, query strings or arbitrary page text.
+  const bootTrace=[];
+  const bootApi=new Set(['/api/session','/api/model-hub']);
+  const bootAsset=/^\/dashboard\/assets\/[A-Za-z0-9_.-]+\.js$/;
+  const startedBoot=performance.now();
+  const noteBoot=(event)=>{if(bootTrace.length<40)bootTrace.push({ms:Math.round(performance.now()-startedBoot),...event});};
+  const describeBootRequest=request=>{
+    const {origin,pathname}=new URL(request.url());
+    return origin===policyOrigin&&(bootApi.has(pathname)||pathname==='/dashboard/'||bootAsset.test(pathname))
+      ?{method:request.method(),path:pathname}:null;
+  };
+  const bootListeners={
+    request:request=>{
+      const entry=describeBootRequest(request);
+      if(entry&&bootApi.has(entry.path))noteBoot({event:'request',...entry});
+    },
+    response:response=>{
+      const entry=describeBootRequest(response.request());
+      if(entry&&(!bootAsset.test(entry.path)||response.status()>=400))noteBoot({event:'response',...entry,status:response.status()});
+    },
+    requestfailed:request=>{
+      const entry=describeBootRequest(request);
+      if(entry)noteBoot({event:'failed',...entry,code:request.failure()?.errorText.match(/ERR_[A-Z_]+/)?.[0]??'unknown'});
+    },
+    pageerror:error=>noteBoot({event:'pageerror',
+      type:['Error','TypeError','ReferenceError','SyntaxError','ChunkLoadError'].includes(error.name)?error.name:'other',
+      dynamicImport:/dynamically imported module|module script failed|Loading chunk/i.test(error.message),
+      asset:error.message.match(/\/dashboard\/assets\/[A-Za-z0-9_.-]+\.js\b/)?.[0]??null}),
+  };
+  for(const [event,listener] of Object.entries(bootListeners))olderTab.on(event,listener);
+  try{
+    await olderTab.goto(policyOrigin+'/dashboard/#/orchestrator');
+    await olderTab.getByText('Owner tùy chỉnh · Phiên bản 2',{exact:true}).waitFor();
+  }catch(error){
+    const {origin,hash}=new URL(olderTab.url());
+    const visible=await Promise.race([olderTab.evaluate(()=>{
+      const heading=document.querySelector('h1');
+      return {heading:heading?.textContent?.trim()==='AI điều phối tác vụ'?'AI điều phối tác vụ':heading?'other':'missing',
+        login:!!document.querySelector('.login-screen'),bootLoading:!!document.querySelector('.loading-screen .ant-spin'),
+        bootError:!!document.querySelector('.loading-screen .ant-alert'),spin:!!document.querySelector('.ant-spin-spinning'),
+        policyRevision:document.querySelector('.orchestrator-meta .env-checked')?.textContent?.match(/Phiên bản (\d+)/)?.[1]??null};
+    }).catch(()=>null),sleep(800,null,{ref:false})]);
+    console.error('Second Owner tab boot diagnostic: '+JSON.stringify({origin:origin===policyOrigin?origin:'unexpected',
+      hash:['','#/orchestrator','#/models'].includes(hash)?hash:'other',visible,trace:bootTrace}));
+    throw error;
+  }finally{
+    for(const [event,listener] of Object.entries(bootListeners))olderTab.off(event,listener);
+  }
   await olderTab.getByRole('spinbutton').fill('18');
   await settings.getByRole('button',{name:'Đặt lại mặc định'}).click();
   await settings.getByRole('dialog').getByRole('button',{name:'Đặt lại',exact:true}).click();

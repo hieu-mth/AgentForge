@@ -3,6 +3,9 @@ import {Button,Space} from 'antd';
 import './studio-source-window.css';
 
 const seconds=value=>Number(value.toFixed(2)).toLocaleString('vi-VN')+' s';
+// A browser may round k/fps down to just before a CFR frame boundary. Seek
+// inside it instead, but below the half-frame threshold of “Chọn từ đây”.
+const previewTime=(frame,fps)=>frame===0?0:(frame+0.25)/fps;
 const continued=scene=>scene?.continuity_plan?.transition==='CONTINUE'||
   scene?.motion_source?.previous_job||scene?.motion_source?.source;
 
@@ -16,7 +19,7 @@ function SourcePlayer({url,index,frames,fps,frameLimit,start,busy,atLimit,onChan
   const available=sourceFrames-frames;
   function choose(next){
     video.current.pause();
-    video.current.currentTime=next/fps;
+    video.current.currentTime=previewTime(next,fps);
     onChange(next);
   }
   return <>
@@ -25,7 +28,7 @@ function SourcePlayer({url,index,frames,fps,frameLimit,start,busy,atLimit,onChan
         const element=event.currentTarget;
         if(!Number.isFinite(element.duration)||element.duration<=0){setFailed(true);return;}
         setDuration(element.duration);
-        if(start)element.currentTime=start/fps;
+        if(start)element.currentTime=previewTime(start,fps);
       }} onError={()=>setFailed(true)}/>
     {failed?<span role="alert">Không mở được clip nguồn. Hãy tải lại bản dựng.</span>:
       duration!==null&&<>
@@ -76,7 +79,7 @@ export function StudioSourceWindow({draft,busy,windows,onChange}){
   return <details className="studio-source-window" onToggle={e=>setOpen(e.currentTarget.open)}>
     <summary>Chọn đoạn từ clip nguồn{windows.length?' · Đã đổi '+windows.length+' cảnh':''}</summary>
     {open&&<div className="source-window-controls">
-      <p className="env-muted">Nếu hành động bắt đầu muộn, chọn điểm đầu mới cho bản dọc. Thời lượng cảnh, mốc tiếng và phụ đề giữ nguyên trước khi chỉnh nhịp.</p>
+      <p className="env-muted">Nếu hành động bắt đầu muộn, chọn điểm đầu mới cho bản dọc. Thời lượng cảnh, mốc tiếng và phụ đề giữ nguyên trước khi chỉnh nhịp. Mốc xem trước chỉ gần đúng; kiểm tra khung đầu trên bản dọc đã xuất.</p>
       <label className="studio-portrait-choice">Clip nguồn
         <select aria-label="Chọn cảnh để lấy đoạn" value={index} disabled={busy} onChange={e=>setSelected(Number(e.target.value))}>
           {choices.map(({index:i})=><option key={i} value={i}>Cảnh {i+1}{windows.some(w=>w.index===i)?' · Đã đổi':''}</option>)}
