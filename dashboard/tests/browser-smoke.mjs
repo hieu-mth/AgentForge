@@ -12,6 +12,7 @@ import { checkPortraitManualHandoff } from './portrait-manual-handoff.mjs';
 import { checkPortraitObservations } from './portrait-observations.mjs';
 import { testCharacterDraft } from './character-draft.mjs';
 import { testComfyLauncher } from './comfy-launcher.mjs';
+import {testStudioDraftPollSelection} from './studio-draft-poll-selection.mjs';
 import {testStudioMotionFit} from './studio-motion-fit.mjs';
 import {testStudioShotCast} from './studio-shot-cast.mjs';
 import {testStudioReviewProvenance} from './studio-review-provenance.mjs';
@@ -60,6 +61,7 @@ try {
     'Missing JS/CSS bundle: '+JSON.stringify(responses.filter(r=>r.status!==200)));
   if(!responses.some(r=>r.url.endsWith('.js'))) throw new Error('No JS bundle requested');
   console.log('React production boot: PASS; '+responses.length+' assets fetched');
+  await testStudioDraftPollSelection(browser,origin);
   await testStudioMotionFit(browser,origin);
   await testStudioShotCast(browser,origin);
   await testStudioReviewProvenance(browser,origin);

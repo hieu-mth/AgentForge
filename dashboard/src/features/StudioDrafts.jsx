@@ -128,7 +128,15 @@ export function StudioDrafts({mutate,onCharacters}) {
   const [missing,setMissing]=useState([]);
   const [filter,setFilter]=useState('work');
   const [openedPreview,setOpenedPreview]=useState(null);
-  const [selectedId,setSelectedId]=useState(null);
+  const [selectedByFilter,setSelectedByFilter]=useState({});
+  const selectedId=selectedByFilter[filter]??null;
+  function selectDraft(id,scope=filter){
+    setSelectedByFilter(current=>({...current,[scope]:id}));
+  }
+  function clearDraftSelection(id){
+    setSelectedByFilter(current=>Object.fromEntries(Object.entries(current)
+      .map(([scope,selection])=>[scope,selection===id?'':selection])));
+  }
   const [storyboardSelection,setStoryboardSelection]=useState(null);
   const storyboardId=storyboardSelection?.id;
   const [sourceId,setSourceId]=useState(null);
@@ -151,7 +159,17 @@ export function StudioDrafts({mutate,onCharacters}) {
   const listError=resource.error?draftError(resource.error):
     data&&!Array.isArray(data.drafts)?'API bản nháp trả dữ liệu không hợp lệ.':null;
   const active=drafts.find(job=>['RUNNING','WAITING_CLOUD_RESOURCES'].includes(job.status)&&job.worker_active);
+  const firstVisibleId=visibleDrafts[0]?.id;
   const featured=selectedId===null?visibleDrafts[0]:visibleDrafts.find(job=>job.id===selectedId);
+  // Follow the initial default once, not a different draft on every checkpoint poll.
+  // An empty string is an explicit close, including when the selected draft leaves this filter.
+  const featuredId=featured?.id;
+  useEffect(()=>{
+    if(listError||resource.loading||!data)return;
+    const next=selectedId===null?firstVisibleId:selectedId&&!featuredId?'':undefined;
+    if(next!==undefined)setSelectedByFilter(current=>(current[filter]??null)===selectedId
+      ?{...current,[filter]:next}:current);
+  },[data,featuredId,filter,firstVisibleId,listError,resource.loading,selectedId]);
   const reviewing=drafts.find(job=>job.id===storyboardId&&job.board);
   const sourceDraft=drafts.find(job=>job.id===sourceId);
   const retiredEdit=reviewing?.board?.scenes?.some(scene=>Object.hasOwn(scene,'edit_window'));
@@ -199,7 +217,7 @@ export function StudioDrafts({mutate,onCharacters}) {
         // Keep open input readable so deleted drafts do not also discard the user's text.
         setStoryboardSelection(null);
         setStillUpload(null);
-        setSelectedId(null);
+        clearDraftSelection(path.split('/')[1]);
       }
       if(path==='/start'&&failure.status>=400&&failure.status<500)request.current=null;
       if(failure.code==='draft_not_found'||!failure.status||
@@ -229,7 +247,7 @@ export function StudioDrafts({mutate,onCharacters}) {
             'Yêu cầu dừng tác vụ. Khi đã hủy, bạn có thể xóa bản nháp.',
           okText:label,cancelText:'Giữ lại',okButtonProps:{danger:true},
           onOk:()=>run('/'+job.id+(canDelete?'/delete':'/cancel'),{},result=>{
-            if(result?.deleted&&featured?.id===job.id)setSelectedId(null);
+            if(result?.deleted)clearDraftSelection(job.id);
           }),
         });
       }}/></AppTooltip>;
@@ -255,7 +273,7 @@ export function StudioDrafts({mutate,onCharacters}) {
             'draft-icon-action draft-preview-action'}
           onKeyDown={event=>event.stopPropagation()} onClick={event=>{
             event.stopPropagation();
-            setSelectedId(job.id);
+            selectDraft(job.id);
             view.open();
           }}/>
       </AppTooltip>)}
@@ -288,7 +306,7 @@ export function StudioDrafts({mutate,onCharacters}) {
       request.current=null;
       onAccepted();
       setFilter('work');
-      setSelectedId(result.id);
+      selectDraft(result.id,'work');
       requestAnimationFrame(()=>filmsRef.current?.scrollIntoView({
         block:'start',behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth',
       }));
@@ -322,7 +340,7 @@ export function StudioDrafts({mutate,onCharacters}) {
     <div className="studio-workbench-main">
       <StudioStage job={featured??visibleDrafts[0]} labels={labels}
         onWrite={()=>scriptRef.current?.focus()}
-        onFailure={job=>{setSelectedId(job.id);filmsRef.current?.scrollIntoView({block:'nearest'});}}
+        onFailure={job=>{selectDraft(job.id);filmsRef.current?.scrollIntoView({block:'nearest'});}}
         onStoryboard={openStoryboard} onVideo={setOpenedPreview}/>
       <StudioBriefForm hub={hub} blocked={pending} submitting={creating} waiting={waiting}
         onCharacters={onCharacters} onSubmit={submit} scriptRef={scriptRef}/>
@@ -342,13 +360,13 @@ export function StudioDrafts({mutate,onCharacters}) {
       description={listError} action={<Button onClick={reload}>Thử lại bản nháp</Button>}/>:
       <ResourceStatus resource={{...resource,loading:resource.loading&&!data&&!starting,data,reload}}
         label="bản nháp"/>}
-    {data&&!listError&&<Tabs className="draft-filters" activeKey={filter} onChange={key=>{setFilter(key);setSelectedId(null);}}
+    {data&&!listError&&<Tabs className="draft-filters" activeKey={filter} onChange={setFilter}
       items={[{key:'work',label:'Đang xử lý & chờ duyệt'},{key:'history',label:'Đã kết thúc'}]}/>}
     {!starting&&!resource.loading&&!listError&&data&&visibleDrafts.length===0&&
       <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={filter==='history'?'Chưa có bản nháp đã kết thúc':'Chưa có bản nháp'}/>}
     {!listError&&starting&&!featured&&<ProductionProgress starting labels={labels} warnings={warnings}/>}
     {visibleDrafts.length>0&&<Collapse className="draft-list" accordion destroyOnHidden
-      activeKey={featured?.id??[]} onChange={key=>setSelectedId((Array.isArray(key)?key[0]:key)??'')}
+      activeKey={featured?.id??[]} onChange={key=>selectDraft((Array.isArray(key)?key[0]:key)??'')}
       items={visibleDrafts.map(job=>({key:job.id,
         label:<DraftLabel job={job}/>,
         extra:<div className="draft-row-actions">
@@ -360,7 +378,7 @@ export function StudioDrafts({mutate,onCharacters}) {
               onKeyDown={event=>event.stopPropagation()}
               onClick={event=>{
                 event.stopPropagation();
-                setSelectedId(job.id);
+                selectDraft(job.id);
                 const shot=job.board?.scenes?.[job.failed_scene-1];
                 const recovery=job.local_motion_recovery;
                 if(recovery?.action==='RESUME_EXISTING'){
