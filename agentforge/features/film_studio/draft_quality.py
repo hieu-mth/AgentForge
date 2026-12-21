@@ -47,6 +47,13 @@ def _sheet(items):
     raise ValueError("Sampled contact sheet exceeds vision request budget")
 
 
+_CONTINUATION_STILL_EVIDENCE = "PREVIOUS_DISPLAYED_FRAME"
+
+
+def _uses_previous_frame(scene):
+    return (scene.get("continuity_plan") or {}).get("transition") == "CONTINUE"
+
+
 def build_sheet(job, index):
     from agentforge.features.film_studio import draft_pipeline as draft
     scenes = job["board"]["scenes"]
@@ -55,7 +62,10 @@ def build_sheet(job, index):
     with video.open("rb") as stream:
         draft.verify_video(job, stream)
     items = []
-    if scenes[index].get("asset"):
+    scene = scenes[index]
+    # CONTINUE receives the preceding displayed frame, already in the sample.
+    # The separately generated storyboard still never goes into that motion job.
+    if scene.get("asset") and not _uses_previous_frame(scene):
         items.append((draft.image(job, index), "GENERATED IMAGE"))
     expression = "+".join("eq(n\\," + str(frame) + ")" for frame, _ in points)
     with tempfile.TemporaryDirectory(dir=draft._folder(job["id"]), prefix="qa-") as tmp:
@@ -121,6 +131,8 @@ def review(job, data):
               "shot_id": scene["shot_id"], "asset_sha": scene["asset"],
               "motion_sha": scene.get("motion_sha"), "frame_indices": indices,
               "contact_sheet_sha": hashlib.sha256(sheet).hexdigest(), "created_at": visual_jobs._now()}
+    if _uses_previous_frame(scene):
+        report["still_evidence"] = _CONTINUATION_STILL_EVIDENCE
     # Keep only current shot reports; old reports cannot apply to a different video version.
     reviews = job.setdefault("visual_reviews", {})
     reviews = {key: value for key, value in reviews.items()
@@ -141,9 +153,19 @@ def current_review(job, scene):
             and report.get("storyboard_sha") == job.get("storyboard_sha")
             and report.get("asset_sha") == scene.get("asset")
             and report.get("motion_sha") == scene.get("motion_sha")
-            and report.get("shot_id") == scene["shot_id"]):
+            and report.get("shot_id") == scene["shot_id"]
+            and (not _uses_previous_frame(scene)
+                 or report.get("still_evidence") == _CONTINUATION_STILL_EVIDENCE)):
         return report
     return None
+
+
+def current_reviews(job):
+    """Project exact, usable reports without deleting historical evidence."""
+    if not job.get("visual_reviews"):
+        return {}
+    return {scene["shot_id"]: report for scene in (job.get("board") or {}).get("scenes", [])
+            if scene.get("shot_id") and (report := current_review(job, scene))}
 
 
 def _check_current(job, data):

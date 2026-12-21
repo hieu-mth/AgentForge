@@ -144,8 +144,12 @@ def public_view(job):
                     extra = draft_motion_cloud.retry_budget(job, ident)
         except (ValueError, TypeError, KeyError, NeedsReconciliation):
             pass
-    return {**job, "editor_constraints": draft_timeline.editor_constraints(job),
-            "cloud_seconds_remaining": remaining, "retry_extra_seconds": extra}
+    result = {**job, "editor_constraints": draft_timeline.editor_constraints(job),
+              "cloud_seconds_remaining": remaining, "retry_extra_seconds": extra}
+    if job.get("visual_reviews"):
+        from agentforge.features.film_studio import draft_quality
+        result["visual_reviews"] = draft_quality.current_reviews(job)
+    return result
 
 
 def jobs_pending():
