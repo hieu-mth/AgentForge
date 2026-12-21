@@ -555,7 +555,7 @@ try {
   await settings.getByText('Tạo video mới',{exact:true}).waitFor();
   await settings.getByText('Chưa có bản nháp',{exact:true}).waitFor();
   // Preset is a local editor action; only an explicit submit may call the planner.
-  const starter=settings.getByRole('button',{name:'Nạp mẫu test Bắp · 12 giây',exact:true});
+  const starter=settings.getByRole('button',{name:'Nạp mẫu test Bắp · 30 giây',exact:true});
   const starterInput=settings.getByLabel('Nội dung video',{exact:true});
   const starterRoute='**/api/film/drafts/start';
   let starterPayload;
@@ -573,6 +573,13 @@ try {
   const starterScript=await starterInput.inputValue();
   if(!starterScript.includes('Bắp nghe nhầm tiếng snack')||(starterScript.match(/^Cảnh [1-6] /gm)??[]).length!==6||starterPayload)
     throw new Error('Preset did not stage six authored scenes without dispatch');
+  const sceneRanges=Array.from(starterScript.matchAll(/^Cảnh (\d+) \((\d+)–(\d+) giây\):/gm),
+    match=>match.slice(1).map(Number));
+  if(JSON.stringify(sceneRanges)!==JSON.stringify([[1,0,5],[2,5,10],[3,10,15],[4,15,20],[5,20,25],[6,25,30]]))
+    throw new Error('Bắp preset does not preserve all six 5-second scene boundaries');
+  await settings.locator('.studio-composer-options input[role=spinbutton]').waitFor();
+  if(await settings.locator('.studio-composer-options input[role=spinbutton]').inputValue()!=='30')
+    throw new Error('Bắp preset did not show 30 seconds in the editor');
   for(const number of [2,3,4,6]) {
     const scene=starterScript.split('\n').find(line=>line.startsWith('Cảnh '+number+' '));
     if(!scene?.includes('mèo'))throw new Error('Bắp test scene must name the species explicitly: '+number);
@@ -586,11 +593,11 @@ try {
     throw new Error('Loaded preset was not saved as an editable local brief');
   await settings.getByRole('button',{name:'Tạo storyboard',exact:true}).click();
   await settings.getByText('Fixture không gọi model',{exact:true}).waitFor();
-  if(starterPayload?.idea!==starterScript||starterPayload.seconds!==12||starterPayload.duration_mode!=='manual'||
+  if(starterPayload?.idea!==starterScript||starterPayload.seconds!==30||starterPayload.duration_mode!=='manual'||
     starterPayload.ratio!=='16:9'||starterPayload.mode!=='motion'||starterPayload.route_strategy!=='assigned'||
     starterPayload.review_images!==true||JSON.stringify(starterPayload.character_ids)!=='[]'||
     'motion_approved' in starterPayload||'character_reference_revision' in starterPayload)
-    throw new Error('Preset did not submit explicit 12s controls or tried to approve media');
+    throw new Error('Preset did not submit explicit 30s controls or tried to approve media');
   await settings.unroute(starterRoute);
   await settings.evaluate(()=>localStorage.removeItem('agentforge.studio.video-brief.v1'));
   let draftFixture=null;
