@@ -56,6 +56,8 @@ def handle(server, path, request, session=None):
         if action == "visual-review-batch":
             required = {"sha256", "video_sha", "max_reviews", "allow_cloud"}
         optional = {"caption", "scene_notes"} if action in {"storyboard-edit", "storyboard-add"} else set()
+        if action == "storyboard-approve":
+            optional.add("fit_sha")
         if action == "storyboard-edit":
             optional.update(("reference_override", "action_check"))
         if action == "storyboard-audio-direct":

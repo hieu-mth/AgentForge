@@ -1,5 +1,7 @@
-import {useCallback,useState} from 'react';
+import {useCallback,useEffect,useState} from 'react';
 import {Alert,Button,Checkbox,Image,Input,Modal,Segmented,Select,Space,Tag} from 'antd';
+import {api,requestError} from '../api.js';
+import {useReadSequence} from '../use_resource.jsx';
 import {NumberField} from '../components/NumberField.jsx';
 import {ScriptContent} from './ScriptContent.jsx';
 import {draftTitle} from './scriptPresentation.js';
@@ -32,6 +34,9 @@ export function StoryboardReview({job,initialShot=null,initialView='scenes',mode
   const [voice,setVoice]=useState(job.audio_plan?.voice_name??'');
   const [voices,setVoices]=useState(job.audio_plan?.voices??{});
   const [generateAudio,setGenerateAudio]=useState(Boolean(job.audio_plan?.generated_profiles));
+  const [fitCheck,setFitCheck]=useState(null);
+  const nextFitCheck=useReadSequence();
+
   const scenes=job.board.scenes;
   const nativeAudio=job.brief.mode==='motion'&&['hybrid','cloud'].includes(job.production_plan?.method)
     &&job.production_plan.native_audio===true;
@@ -89,6 +94,29 @@ export function StoryboardReview({job,initialShot=null,initialView='scenes',mode
   const review=job.visual_reviews?.[scene?.shot_id];
   const visualReview=review?.video_sha===job.video_sha&&review?.storyboard_sha===job.storyboard_sha?review:null;
   const authoredScenes=job.duration_plan?.content_scene_count;
+  const needsFit=reviewing&&job.deferred_media_binding===true&&!job.production_plan&&
+    Boolean(job.planning_output&&authoredScenes)&&job.brief.mode==='motion';
+  const activeFit=fitCheck?.sha===job.storyboard_sha?fitCheck:null;
+  const fitMatches=activeFit?.result?.status==='MATCH'&&activeFit.result.storyboard_sha===job.storyboard_sha&&
+    /^[a-f0-9]{64}$/.test(activeFit.result.fit_sha??'');
+  const checkMotionFit=useCallback(async()=>{
+    const current=nextFitCheck();
+    const sha=job.storyboard_sha;
+    setFitCheck({sha,loading:true});
+    try {
+      const result=await api('/api/film/drafts/'+job.id+'/motion-fit');
+      if(result.storyboard_sha!==sha)throw new Error('Storyboard đã thay đổi. Tải lại bản nháp trước khi kiểm tra.');
+      if(current())setFitCheck({sha,result});
+    } catch(failure) {
+      if(current())setFitCheck({sha,error:requestError(failure)});
+    }
+  },[job.id,job.storyboard_sha,nextFitCheck]);
+  useEffect(()=>{
+    if(!needsFit)return;
+    checkMotionFit();
+    return ()=>{nextFitCheck();};
+  },[needsFit,checkMotionFit,nextFitCheck]);
+
   const creativeScenes=job.duration_plan?.creative_plan?.scenes;
   const creativeCount=creativeScenes?.reduce((sum,entry)=>sum+entry.creative_shots.length,0);
   const groups=groupDraftScenes(job);
@@ -104,7 +132,9 @@ export function StoryboardReview({job,initialShot=null,initialView='scenes',mode
             ' tuần tự cho '+scenes.length+' '+(authoredScenes?'shot':'cảnh')+'.'}</div>}
       </div>
       <Space wrap><Button onClick={onClose}>{reviewing||reviewingImages?'Xem sau':'Đóng'}</Button>
-        {reviewing&&<Button type="primary" disabled={busy||retiredEdit} onClick={()=>onApprove({missingAudio:!plannedSound,unresolved:soundIssues})}>Duyệt và bắt đầu sản xuất</Button>}
+        {reviewing&&<Button type="primary" disabled={busy||retiredEdit||(needsFit&&!fitMatches)} onClick={()=>
+          onApprove({missingAudio:!plannedSound,unresolved:soundIssues,fitSha:needsFit?activeFit.result.fit_sha:undefined})}>
+          Duyệt và bắt đầu sản xuất</Button>}
         {reviewingImages&&<Button type="primary" disabled={busy||!onApproveImages} onClick={onApproveImages}>Duyệt ảnh và tạo chuyển động</Button>}
       </Space>
     </div>}>
@@ -133,6 +163,13 @@ export function StoryboardReview({job,initialShot=null,initialView='scenes',mode
     {reviewing&&job.deferred_media_binding&&<Alert type="info" showIcon
       message="Storyboard chưa khóa model media"
       description="Bạn có thể xem và chỉnh nội dung trước khi duyệt. Khi duyệt sản xuất, hệ thống kiểm tra và khóa các model media theo tuyến đã chọn."/>}
+    {needsFit&&<Alert showIcon type={activeFit?.error?'error':activeFit?.result&&!fitMatches?'warning':'info'}
+      message={activeFit?.result?.model?'Giới hạn timeline · '+activeFit.result.model:'Kiểm tra giới hạn timeline'}
+      description={activeFit?.error??activeFit?.result?.message??
+        'Đang đọc giới hạn model đang phân công; không gọi model hay thay đổi storyboard.'}
+      action={<Button disabled={busy} loading={activeFit?.loading} onClick={checkMotionFit}>
+        {activeFit?.result||activeFit?.error?'Kiểm tra lại model':'Kiểm tra model hiện tại'}
+      </Button>}/>}
     {reviewing&&<Alert type={!plannedSound||soundIssues?'warning':'info'} showIcon message={audioSummary}
       description={!plannedSound?'Ghi chú tiếng động và phụ đề trong kịch bản không tự tạo track âm thanh. Có thể thêm hiệu ứng từ WAV mà không cần chọn giọng.':
         soundIssues?soundIssues+' chỗ thiếu âm thanh. Kiểm tra cue trước khi sản xuất.':
