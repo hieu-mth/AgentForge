@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from agentforge.features.film_studio import draft_continuity as continuity, motion_verify
+from agentforge.features.film_studio import draft_continuity as continuity, draft_motion, motion_verify
 
 
 class ContinuityTests(unittest.TestCase):
@@ -40,6 +40,29 @@ class ContinuityTests(unittest.TestCase):
         scenes.reverse()
         continuity.clear_stale_boundaries(scenes)
         self.assertNotIn("continuity_plan", scenes[0])
+
+    def test_studio_local_child_passes_only_verified_predecessor_to_motion(self):
+        source = {"motion_job": "a"*32, "motion_sha": "b"*64, "frames": 24}
+        child = {"description": "Bắp quay đầu", "job_id": None, "asset": None}
+        profile = {"motion_encoder": "/fixture/encoder"}
+        prepared = ("d-"+"d"*32+"-v1", "fixture-plan", Path("/fixture/workflow"), "fixture-workflow")
+        def reserve(**kwargs):
+            kwargs["on_reserved"]("c"*32)
+        with (patch.object(draft_motion, "clip_path", return_value=Path("/fixture/video")) as clip,
+              patch.object(draft_motion.motion_comfy, "submit_shot", side_effect=reserve) as submit,
+              patch.object(draft_motion, "_provider"),
+              patch.object(draft_motion, "collect_verified_clip", return_value={"clip_sha256": "f"*64}),
+              patch.object(draft_motion, "_record_continuation") as record):
+            draft_motion.run_shot(child, 1, prepared, profile, lambda: None, lambda: False,
+                                  previous_motion=source)
+            clip.assert_called_once_with(source)
+            kwargs = submit.call_args.kwargs
+            self.assertEqual(kwargs["previous_motion"], source)
+            self.assertNotIn("image_job", kwargs)
+            self.assertNotIn("image_sha", kwargs)
+            self.assertNotIn("owner_png", kwargs)
+            record.assert_called_once_with(child, source)
+            self.assertEqual(child["motion_sha"], "f"*64)
 
     def test_extracts_displayed_frame_from_real_mp4(self):
         with tempfile.TemporaryDirectory() as tmp:

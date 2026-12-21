@@ -344,12 +344,20 @@ class MotionAdapterTests(unittest.TestCase):
             extract = mocks.enter_context(patch.object(motion_verify, "read_continuation_frame",
                                                        return_value=(marker, png)))
             upload = mocks.enter_context(patch.object(motion._comfyui, "upload_motion_source", return_value="frame.png"))
-            result, transport = self.submit(confirm_ltx_gate_b=True, image_job="c"*32,
-                                            image_sha="d"*64, ltx_encoder=self.root / ltx.ENCODER,
+            result, transport = self.submit(confirm_ltx_gate_b=True, ltx_encoder=self.root / ltx.ENCODER,
                                             previous_motion=source)
             extract.assert_called_once()
             self.assertEqual(upload.call_args.args[2], png)
             self.assertEqual(transport.call_args.kwargs["body"]["prompt"]["5"]["inputs"]["image"], "frame.png")
+            upload.reset_mock()
+            extract.side_effect = motion_verify.MotionVerificationError("Stale predecessor")
+            failed_db = self.db.with_name("stale-predecessor.sqlite3")
+            with self.assertRaisesRegex(motion_verify.MotionVerificationError, "Stale predecessor"):
+                self.submit(confirm_ltx_gate_b=True, ltx_encoder=self.root / ltx.ENCODER,
+                            image_job="c"*32, image_sha="d"*64, previous_motion=source, db_path=failed_db)
+            upload.assert_not_called()  # No fallback to otherwise valid legacy still pins.
+            with closing(motion._db(failed_db)) as conn:
+                self.assertEqual(conn.execute("SELECT COUNT(*) FROM motion_jobs").fetchone()[0], 0)
         with closing(motion._db(self.db)) as conn:
             row = conn.execute("SELECT image_job,image_sha FROM motion_sources WHERE job_id=?",
                                (result["job_id"],)).fetchone()
