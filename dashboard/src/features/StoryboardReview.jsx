@@ -11,6 +11,13 @@ import {groupDraftScenes,shotModel} from './studioScenes.js';
 import {productionMethodLabels,cloudSecondsRemainingEstimate} from './studioDuration.js';
 import './storyboard-review.css';
 
+const sampleSourceLabels={
+  OWNER_SUPPLIED_STILL:'Ảnh nguồn do bạn chọn và frame mẫu',
+  GENERATED_STILL:'Ảnh nguồn do AI tạo và frame mẫu',
+  PREVIOUS_DISPLAYED_FRAME:'Frame mẫu, gồm frame cuối shot trước',
+  SAMPLED_ONLY:'Chỉ có frame mẫu',
+};
+
 function ShotImage({src,alt,width}){
   const [attempt,setAttempt]=useState(0);
   const [failed,setFailed]=useState(false);
@@ -353,10 +360,11 @@ export function StoryboardReview({job,initialShot=null,initialView='scenes',mode
           {scene.audio&&<p><strong>Âm thanh dự kiến</strong><br/>{scene.audio}</p>}
         </details>
         {visualReview&&<Alert showIcon type={visualReview.verdict==='FAIL'?'warning':'info'}
-          message={'AI đánh giá frame mẫu · '+({PASS:'Mẫu phù hợp',FAIL:'Có lỗi',UNCERTAIN:'Chưa đủ bằng chứng'}[visualReview.verdict]??visualReview.verdict)}
+          message={'AI đánh giá frame mẫu · '+({PASS:'Frame mẫu nhất quán',FAIL:'Có lỗi',UNCERTAIN:'Chưa đủ bằng chứng'}[visualReview.verdict]??visualReview.verdict)}
           description={<div><p>{visualReview.summary}</p>{visualReview.issues.map((issue,i)=><p key={i}>• {issue}</p>)}
             {visualReview.repair_hint&&<p><strong>Gợi ý sửa:</strong> {visualReview.repair_hint}</p>}
-            <p className="env-muted">{visualReview.model_id} · Chỉ đánh giá frame mẫu, không thay thế duyệt video.</p></div>}/>}
+            <p className="env-muted">{sampleSourceLabels[visualReview.still_evidence]??'Báo cáo cũ không ghi rõ nguồn ảnh'}. Không đối chiếu ảnh nhận diện riêng.</p>
+            <p className="env-muted">{visualReview.model_id} · Không thay thế duyệt toàn bộ video.</p></div>}/>}
         <Space wrap className="storyboard-actions">
           {onVisualReview&&<Button disabled={busy} onClick={()=>onVisualReview(index)}>AI đánh giá cảnh</Button>}
           {onEdit&&<Button type={failedShot?'primary':'default'} disabled={busy} onClick={()=>onEdit(index,scene)}>Sửa cảnh</Button>}

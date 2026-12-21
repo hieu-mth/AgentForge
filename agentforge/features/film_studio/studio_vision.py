@@ -20,7 +20,10 @@ SCHEMA = {
 }
 INSTRUCTIONS = (
     "You are a film quality reviewer. Analyze the supplied labeled contact sheet and intended shot. "
-    "Compare visible character identity, setting, props, anatomy, action coverage and the preceding boundary. "
+    "Compare visible character consistency among the supplied images, setting, props, anatomy, sampled action and boundary. "
+    "The sheet contains no separate canonical character reference. Any shot still shown, owner-supplied "
+    "or generated, is not independent evidence of identity. Never claim a comparison against a registered "
+    "reference image or that these samples establish the real character's identity. "
     "Intentional camera cuts and story changes are not defects. The sheet has sampled frames, not full video: "
     "do not claim full-motion, audio or identity verification, and use UNCERTAIN if evidence is insufficient. "
     "When action_check depends on contact, ordering, speed, or what happens between frames, "
