@@ -165,8 +165,10 @@ def public_view(job):
                     extra = draft_motion_cloud.retry_budget(job, ident)
         except (ValueError, TypeError, KeyError, NeedsReconciliation):
             pass
+    from agentforge.features.film_studio import draft_progress
     result = {**job, "editor_constraints": draft_timeline.editor_constraints(job),
-              "cloud_seconds_remaining": remaining, "retry_extra_seconds": extra}
+              "cloud_seconds_remaining": remaining, "retry_extra_seconds": extra,
+              "continuation_frame_shots": draft_progress.recorded_continuation_frames(job)}
     if recovery := _local_motion_recovery(job):
         result["local_motion_recovery"] = recovery
     if job.get("visual_reviews"):

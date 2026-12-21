@@ -96,3 +96,31 @@ test('direct cloud progress has no phantom image generation stage',()=>{
   assert.ok(!progress.stages.some(stage=>stage.key==='IMAGES'));
   assert.equal(progress.percent,50);
 });
+
+test('recorded predecessor frames do not create phantom still work',()=>{
+  const job={brief:{mode:'motion'},stage:'RENDER',status:'RUNNING',storyboard_version:1,
+    board:{scenes:[{asset:'still',motion_sha:'first'},{
+      continuation_plan:{transition:'CONTINUE'},motion_sha:'second',
+    }]}};
+  const imagesStage=progress=>progress.stages.find(stage=>stage.key==='IMAGES')?.state;
+  assert.equal(imagesStage(productionProgress(job)),'pending'); // old/unbound or no matching evidence
+  assert.equal(productionProgress(job).percent,62);
+  job.continuation_frame_shots=[1,1,0,99];
+  const recorded=productionProgress(job);
+  assert.equal(imagesStage(recorded),'done');
+  assert.equal(recorded.percent,71);
+  assert.deepEqual([...recorded.priorFrameShots],[1]);
+  assert.equal(recorded.images,1); // separate still count, not a fictitious second image
+  job.status='REVIEW'; job.video_sha='video'; job.receipt_sha='receipt';
+  assert.equal(productionProgress(job).percent,100);
+  assert.equal(imagesStage(productionProgress(job)),'done');
+  job.board.scenes[1].asset='owner-file';
+  assert.equal(productionProgress(job).priorFrameShots.size,0);
+  assert.equal(productionProgress(job).images,2);
+  delete job.board.scenes[1].asset;
+  job.board.scenes[1].job_id='still-in-progress';
+  assert.equal(imagesStage(productionProgress(job)),'pending');
+  job.production_plan={method:'cloud'};
+  assert.equal(productionProgress(job).priorFrameShots.size,0);
+  assert.equal(imagesStage(productionProgress(job)),undefined);
+});
