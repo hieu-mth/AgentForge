@@ -35,3 +35,18 @@ test('missing usage is distinct from measured zero and unfinished attempts are e
   assert.equal(result.medianAttemptSeconds,null);
   assert.equal(result.attemptSamples,0);
 });
+
+import {priorShotTake} from '../src/features/studioScenes.js';
+test('latest prior take matches stable shot ID and excludes the same bytes or ambiguous old metadata',()=>{
+  const shot={shot_id:'a'.repeat(32),motion_sha:'1'.repeat(64)};
+  const other={shot_id:'b'.repeat(32),motion_sha:'2'.repeat(64),motion_job:'c'.repeat(32)};
+  const prior={...shot,motion_sha:'3'.repeat(64),motion_job:'d'.repeat(32)};
+  const entry={sha256:'e'.repeat(64),storyboard:{version:2,motion_plan:{adapter:'fixture'},scenes:[other,prior]},
+    checkpoints:[other,prior]};
+  const same={...entry,sha256:'f'.repeat(64),storyboard:{...entry.storyboard,version:3},
+    checkpoints:[other,{...prior,motion_sha:shot.motion_sha}]};
+  const result=priorShotTake({storyboard_version:4,storyboard_history:[entry,same]},shot);
+  assert.deepEqual(result,{version:2,versionSha:entry.sha256,shotId:shot.shot_id,sha:prior.motion_sha});
+  assert.equal(priorShotTake({storyboard_version:4,storyboard_history:[{...entry,checkpoints:[prior,other]}]},shot),null);
+  assert.equal(priorShotTake({storyboard_version:4,storyboard_history:[{...entry,storyboard:{...entry.storyboard,motion_plan:null}}]},shot),null);
+});

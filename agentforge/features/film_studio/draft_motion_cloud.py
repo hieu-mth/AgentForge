@@ -421,6 +421,11 @@ def verify_clip(scene, stream):
         raise ValueError("Cloud clip hash mismatch.")
 
 
+def require_clip_owner(scene, ident, version):
+    if _row(scene["motion_job"])["production"] != ident:
+        raise ValueError("Historical cloud clip belongs to another production")
+
+
 def clip_path(scene):
     path = _path(_row(scene["motion_job"]))
     with path.open("rb") as stream:

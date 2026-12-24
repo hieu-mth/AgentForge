@@ -51,3 +51,53 @@ export async function testPinnedMotionPreview(page,storyboard,draftId,reviewed,r
   }
   console.log('Reviewed motion preview/download use one exact source; stale shot cannot fall back: PASS');
 }
+
+export async function testHistoricalTakeCompare(page,storyboard,draftId,version,shot,current,prior){
+  const base='/api/film/drafts/'+draftId+'/';
+  const currentPath=base+'motion-0-'+motionFixtureSha(current);
+  const priorPath=base+'history-motion-'+version+'-'+shot+'-'+motionFixtureSha(prior);
+  const match=url=>url.pathname.startsWith(base+'history-motion-')||url.pathname.startsWith(base+'motion-0');
+  const seen=[];
+  let stale=false;
+  await page.route(match,route=>{
+    const path=new URL(route.request().url()).pathname;
+    seen.push(path);
+    if(path===priorPath&&stale)return route.fulfill({status:404,json:{error:'film_preview_unavailable'}});
+    if(path!==currentPath&&path!==priorPath)throw new Error('Unexpected unpinned historical take '+path);
+    return route.fulfill({contentType:'video/webm',body:path===currentPath?current:prior});
+  });
+  const originalViewport=page.viewportSize();
+  const open=storyboard.getByRole('button',{name:'So sánh take trước · v1',exact:true});
+  const dialog=page.getByRole('dialog',{name:'So sánh hai take · Shot 1',exact:true});
+  const previous=dialog.getByRole('region',{name:'Take trước',exact:true});
+  const latest=dialog.getByRole('region',{name:'Take hiện tại',exact:true});
+  try{
+    await page.setViewportSize({width:320,height:650});
+    await open.click();
+    await dialog.getByLabel('Xem take trước',{exact:true}).waitFor();
+    if(await previous.getByLabel('Xem take trước',{exact:true}).getAttribute('src')!==priorPath||
+       await latest.getByLabel('Xem take hiện tại',{exact:true}).getAttribute('src')!==currentPath||
+       await previous.getByRole('link',{name:'Tải MP4',exact:true}).getAttribute('href')!==priorPath||
+       await latest.getByRole('link',{name:'Tải MP4',exact:true}).getAttribute('href')!==currentPath)
+      throw new Error('Compare takes must pin both source and old version');
+    await page.waitForFunction(()=>[...document.querySelectorAll('.studio-take-grid video')].length===2&&
+      [...document.querySelectorAll('.studio-take-grid video')].every(video=>video.readyState>=2));
+    if(await dialog.locator('.studio-take-grid').evaluate(el=>el.scrollWidth>el.clientWidth+1))
+      throw new Error('Take comparison overflows on narrow screens');
+    await dialog.locator('.ant-modal-close').click();
+    await dialog.waitFor({state:'hidden'});
+    stale=true;
+    await open.click();
+    await previous.getByText('Không phát được MP4',{exact:true}).waitFor();
+    if(await latest.getByLabel('Xem take hiện tại',{exact:true}).getAttribute('src')!==currentPath||
+       await previous.getByRole('link',{name:'Tải MP4',exact:true}).getAttribute('href')!==priorPath||
+       seen.some(path=>path!==currentPath&&path!==priorPath))
+      throw new Error('Missing old take must not fall back to current or unpinned URL');
+    await dialog.locator('.ant-modal-close').click();
+    await dialog.waitFor({state:'hidden'});
+  }finally{
+    await page.unroute(match);
+    if(originalViewport)await page.setViewportSize(originalViewport);
+  }
+  console.log('Previous take comparison pins both versions and fails closed at 320 px: PASS');
+}

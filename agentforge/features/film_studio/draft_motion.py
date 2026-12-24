@@ -257,6 +257,13 @@ def _provider(job_id, cancelled):
     raise NeedsReconciliation("Motion completion unconfirmed; reconcile the existing job before continuing")
 
 
+def require_clip_owner(scene, ident, version):
+    row = motion_verify._job(scene["motion_job"], motion_comfy.DB)
+    match = re.fullmatch(r"d-" + re.escape(ident) + r"-v([1-9][0-9]{0,3})", row["film_slug"])
+    if row["film_slug"] != "draft-" + ident and (not match or int(match[1]) > version):
+        raise ValueError("Historical local clip belongs to another production or version")
+
+
 def clip_path(scene):
     job_id = scene["motion_job"]
     receipt = motion_verify.inspect_receipt(job_id, db_path=motion_comfy.DB, film_root=motion_comfy.FILMS)

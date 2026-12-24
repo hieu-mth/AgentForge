@@ -127,3 +127,8 @@
 .storyboard-origins {margin:10px 0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 12px}
 .storyboard-origins dt {font-weight:600}
 .storyboard-origins dd {margin:0;min-width:0;overflow-wrap:anywhere;color:var(--muted)}
+
+.studio-take-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.studio-take-grid section{min-width:0}
+.studio-take-grid h3{margin:0 0 8px;font-size:15px}
+@media(max-width:640px){.studio-take-grid{grid-template-columns:minmax(0,1fr);gap:20px}}

@@ -16,7 +16,7 @@ import {testStudioDraftPollSelection} from './studio-draft-poll-selection.mjs';
 import {testStudioMotionFit} from './studio-motion-fit.mjs';
 import {testStudioShotCast} from './studio-shot-cast.mjs';
 import {testStudioReviewProvenance} from './studio-review-provenance.mjs';
-import { motionFixtureSha, testPinnedMotionPreview } from './pinned-motion-preview.mjs';
+import { motionFixtureSha, testPinnedMotionPreview, testHistoricalTakeCompare } from './pinned-motion-preview.mjs';
 
 const port = 5197;
 const origin = 'http://127.0.0.1:' + port;
@@ -1563,12 +1563,16 @@ try {
     content_scene:i+1,content_shot:shot,content_shot_count:2,motion_sha:'verified',
     creative_shot:1,segment:shot,segment_count:2,creative_camera:'Camera cố định',
     script_range:i?[authoredParts[0].length,authoredParts.join('').length]:[0,part.length]})));
+  const compareShot='a'.repeat(32),compareVersion='b'.repeat(64);
   archivedDrafts=[
     {...draftFixture,id:'d'.repeat(32),status:'REJECTED',storyboard_version:undefined,
       brief:{...draftFixture.brief,mode:'still'},board:{...draftFixture.board,title:'Bản ảnh tĩnh đã từ chối'}},
-    {...draftFixture,id:'e'.repeat(32),status:'APPROVED',
+    {...draftFixture,id:'e'.repeat(32),status:'APPROVED',storyboard_version:2,
+      storyboard_history:[{sha256:compareVersion,storyboard:{version:1,motion_plan:{adapter:'fixture'},
+        scenes:[{shot_id:compareShot}]},checkpoints:[{shot_id:compareShot,motion_job:'d'.repeat(32),
+          motion_sha:motionFixtureSha(landscapeFixture)}]}],
       board:{...draftFixture.board,title:'Storyboard đã duyệt',scenes:[
-        {...draftFixture.board.scenes[0],motion_sha:motionFixtureSha(rawWindow)},...draftFixture.board.scenes.slice(1)]}},
+        {...draftFixture.board.scenes[0],shot_id:compareShot,motion_sha:motionFixtureSha(rawWindow)},...draftFixture.board.scenes.slice(1)]}},
     {...draftFixture,id:'f'.repeat(32),status:'APPROVED',duration_plan:{content_scene_count:2,
       creative_plan:{scenes:[{creative_shots:[{}]},{creative_shots:[{}]}]}},
       brief:{...draftFixture.brief,idea:authoredParts.join(''),scene_count:4},
@@ -1588,6 +1592,8 @@ try {
   if(await archivedStoryboard.getByRole('button',{name:/^(Sửa cảnh|AI viết lại|Thêm cảnh|Bỏ cảnh)$/}).count())
     throw new Error('Approved storyboard shows editing controls');
   await testPinnedMotionPreview(settings,archivedStoryboard,archivedDrafts[1].id,rawWindow,landscapeFixture);
+  await testHistoricalTakeCompare(settings,archivedStoryboard,archivedDrafts[1].id,
+    compareVersion,compareShot,rawWindow,landscapeFixture);
   await settings.keyboard.press('Escape');
   await archivedStoryboard.waitFor({state:'hidden'});
   const authoredRow=settings.getByRole('tab',{name:/^Mèo và bướm/});
