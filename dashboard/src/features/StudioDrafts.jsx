@@ -580,6 +580,9 @@ export function StudioDrafts({mutate,onCharacters}) {
       {preview?<><StudioPreview key={draftAssetRevision(preview)} url={previewAssets.video}
         filename="draft.mp4" label="Xem bản nháp MP4" initiallyOpen pacingPreview
         captionsUrl={previewAssets.captionPreview}
+        joinReceipt={previewAssets.receipt&&preview.storyboard_version&&preview.board?.scenes?.length>1?
+          {url:previewAssets.receipt,id:preview.id,version:preview.storyboard_version,videoSha:preview.video_sha,
+            storyboardSha:preview.approved_storyboard_sha}:null}
         portraitPreview={preview.brief.ratio==='16:9'} reviewActions={preview.status==='REVIEW'?playable=><>
         <Button type="primary" disabled={pending||!playable} onClick={()=>modal.confirm({
           title:'Xác nhận đã xem bản dựng?',

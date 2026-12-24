@@ -2,10 +2,12 @@ import {AppTooltip} from '../components/AppTooltip.jsx';
 import {useRef,useState} from 'react';
 import {Alert,Button,Segmented,Space} from 'antd';
 import {DownloadOutlined} from '@ant-design/icons';
+import {api,requestError} from '../api.js';
+import {receiptJoins} from './studioJoinReview.js';
 
 const previewRates=[0.5,0.75,1,1.25,1.5,1.75,2];
 
-export function StudioPreview({url,filename,label,reviewActions,initiallyOpen=false,portraitPreview=false,captionsUrl,pacingPreview=false,onPlayable,prominentDownload=false}){
+export function StudioPreview({url,filename,label,reviewActions,initiallyOpen=false,portraitPreview=false,captionsUrl,pacingPreview=false,onPlayable,prominentDownload=false,joinReceipt}){
   const [preview,setPreview]=useState(initiallyOpen?'open':'idle');
   const [playable,setPlayable]=useState(false);
   const [captionError,setCaptionError]=useState(false);
@@ -13,6 +15,36 @@ export function StudioPreview({url,filename,label,reviewActions,initiallyOpen=fa
   const [position,setPosition]=useState('center');
   const [rate,setRate]=useState(1);
   const videoRef=useRef(null);
+  const [joins,setJoins]=useState(null);
+  const [joinLoading,setJoinLoading]=useState(false);
+  const joinRequest=useRef(false);
+  const [joinError,setJoinError]=useState(null);
+  const [selectedJoin,setSelectedJoin]=useState(0);
+  async function readJoins(){
+    if(!joinReceipt||joinRequest.current)return;
+    joinRequest.current=true;setJoinLoading(true);setJoinError(null);
+    try {
+      const timeline=receiptJoins(await api(joinReceipt.url),joinReceipt);
+      setJoins(timeline);setSelectedJoin(0);
+    } catch(error) {setJoinError(requestError(error));}
+    finally {joinRequest.current=false;setJoinLoading(false);}
+  }
+  function playJoin(){
+    const player=videoRef.current;
+    const join=joins?.joins[selectedJoin];
+    if(!player||!join||!playable)return;
+    if(!Number.isFinite(player.duration)||Math.abs(player.duration-joins.duration)>Math.max(.1,2/joins.fps)){
+      setJoinError('Thời lượng phát không khớp biên nhận. Không thể định vị điểm nối.');
+      return;
+    }
+    try {
+      setJoinError(null);player.playbackRate=1;setRate(1);
+      player.currentTime=join.start;
+      player.play().catch(()=>setJoinError('Đã chọn đoạn xem. Bấm Phát trên video nếu trình duyệt chưa tự phát.'));
+    } catch {
+      setJoinError('Không thể nhảy đến điểm nối. Hãy dùng thanh thời gian của video.');
+    }
+  }
   const rates=previewRates.includes(rate)?previewRates:[...previewRates,rate].sort((a,b)=>a-b);
   const portrait=portraitPreview&&framing==='portrait';
   const failed=preview==='error';
@@ -50,6 +82,18 @@ export function StudioPreview({url,filename,label,reviewActions,initiallyOpen=fa
         </select>
       </label>
       <span className="env-muted">Chỉ xem thử nhịp. MP4 không đổi.</span>
+    </div>}
+    {joinReceipt&&preview==='open'&&<div className="studio-pacing-tools">
+      {!joins?<Button size="small" aria-label="Kiểm tra điểm nối" aria-busy={joinLoading} loading={joinLoading} disabled={!playable} onClick={readJoins}>Kiểm tra điểm nối</Button>:<>
+        <label>Điểm nối
+          <select value={selectedJoin} onChange={event=>{setSelectedJoin(Number(event.target.value));setJoinError(null);}}>
+            {joins.joins.map((join,i)=><option key={join.index} value={i}>Shot {join.index} → {join.index+1} · {join.seconds.toLocaleString('vi-VN',{maximumFractionDigits:3})}s</option>)}
+          </select>
+        </label>
+        <Button size="small" disabled={!playable} onClick={playJoin}>Phát từ trước điểm nối · 1×</Button>
+        <span className="env-muted">Xem mạch hình, tiếng và phụ đề tại chỗ nối. Không thay đổi hoặc duyệt MP4.</span>
+      </>}
+      {joinError&&<Alert type="warning" showIcon message={joinError}/>}
     </div>}
     {preview==='open'&&<video ref={videoRef} className={'studio-preview'+(portrait?' studio-preview-portrait':'')}
       style={portrait?{objectPosition:position+' center'}:undefined} controls playsInline preload={reviewActions?"auto":"metadata"}

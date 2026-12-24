@@ -394,3 +394,13 @@ species/marking discrepancy can be reported, but absence of a discrepancy
 does not verify identity or motion. Owner remains responsible for approval.
 The result is bound to the image review receipt, shot ID, source hash and
 selected reference revision/roles/hashes and is suppressed for stale receipts.
+
+### Check a join on the assembled master
+
+In **Xem video**, choose **Kiểm tra điểm nối** to load the exact verified
+receipt (not estimated storyboard seconds). Select a shot boundary and
+**Phát từ trước điểm nối · 1×**. Playback starts from up to one second before
+the join using the decoded frame clock; the owner can watch it with sound
+and muted, check the character and prop, cue before reaction, and caption
+continuity. This does not trim, export, alter the approved master or mark
+it reviewed. A stale or inconsistent receipt/timeline disables this shortcut.
