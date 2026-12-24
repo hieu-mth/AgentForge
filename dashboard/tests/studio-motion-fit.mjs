@@ -7,16 +7,21 @@ export async function testStudioMotionFit(browser,origin){
     const longModel='fixture-model-'+('long-checkpoint-label-'.repeat(5));
     let seconds=30, fitSha='a'.repeat(64), currentSha=fitSha, releaseFirst;
     const firstCheck=new Promise(resolve=>{releaseFirst=resolve;});
-    const storyboardSha=()=>seconds===30?'b'.repeat(64):'c'.repeat(64);
+    let reference=false, referenceState='BLOCKED';
+    const bap='f'.repeat(32);
+    const storyboardSha=()=>seconds===30?'b'.repeat(64):reference?'e'.repeat(64):'c'.repeat(64);
     const fixture=()=>({id:draft,status:'STORYBOARD_REVIEW',stage:'STORYBOARD',worker_active:false,
       brief:{idea:'Kiểm giới hạn model Bắp',seconds,scene_count:6,mode:'motion',ratio:'16:9'},
       updated_at:'2026-12-21T12:00:00Z',
       storyboard_version:1,storyboard_sha:storyboardSha(),deferred_media_binding:true,
       planning_output:{fps:24,max_frames:240,resolution:[1280,720]},duration_plan:{content_scene_count:6},
       audio_plan:{engine:'fixture'},
+      ...(reference?{cast:{[bap]:{name:'Bắp',appearance:'Mèo nhà'}},
+        character_reference:{character_id:bap,revision:1,mode:'standard',
+          images:[{role:'primary',sha256:'a'.repeat(64)}]}}:{}),
       board:{title:'Kiểm giới hạn model Bắp',scenes:Array.from({length:6},(_,i)=>({
         shot_id:String(i+1).repeat(32),content_scene:i+1,content_shot:1,content_shot_count:1,
-        description:'Hành động '+(i+1),frames:seconds*4,seconds:seconds/6,character_ids:[],
+        description:'Hành động '+(i+1),frames:seconds*4,seconds:seconds/6,character_ids:reference&&i===0?[bap]:[],
       }))}});
     const mismatch='30 giây cần ít nhất 18 shot để giữ ranh giới cảnh/góc quay; giới hạn 16 shot.';
     const stale='Model hoặc storyboard đã đổi. Hãy kiểm tra lại giới hạn trước khi duyệt.';
@@ -27,7 +32,10 @@ export async function testStudioMotionFit(browser,origin){
         if(fitReads.length===1)await firstCheck;
         return route.fulfill({json:seconds===30?
           {storyboard_sha:storyboardSha(),status:'OVER_BUDGET',model:longModel,message:mismatch}:
-          {storyboard_sha:storyboardSha(),status:'MATCH',model:'fixture-ltx',fit_sha:fitSha,
+          {storyboard_sha:storyboardSha(),status:'MATCH',model:'fixture-ltx',
+            ...(!reference||referenceState==='MATCH'?{fit_sha:fitSha}:{}),
+            ...(reference?{reference_check:{status:referenceState,
+              message:referenceState==='MATCH'?'Bộ ảnh khớp giới hạn. Chưa kiểm tra inference.':'Model tạo ảnh không hỗ trợ bộ ảnh.'}}:{}),
             message:'6 shot đã xem khớp giới hạn 49 frame/shot ở 24 fps.'}});
       }
       if(path.endsWith('/storyboard-approve')){
@@ -90,6 +98,23 @@ export async function testStudioMotionFit(browser,origin){
     await dialog.waitFor({state:'hidden'});
     if(fitReads.length!==3||pending.length!==2||pending[1].fit_sha!==currentSha)
       throw new Error('Expected explicit recheck and one valid retry after model change');
-    console.log('Deferred authored motion fit: 18/16 blocks; approved model changes require recheck: PASS');
+    // Timeline MATCH alone is not sufficient when a pinned character reference
+    // cannot be consumed by the selected image model.
+    reference=true;
+    fitSha=currentSha='f'.repeat(64);
+    await page.reload({waitUntil:'networkidle',timeout:60000});
+    dialog=await open();
+    await dialog.getByText('Model tạo ảnh không hỗ trợ bộ ảnh.',{exact:true}).waitFor();
+    if(!await approve().isDisabled()||pending.length!==2)
+      throw new Error('Timing match bypassed image reference fit');
+    referenceState='MATCH';
+    await dialog.getByRole('button',{name:'Kiểm tra lại model',exact:true}).click();
+    await dialog.getByText('Bộ ảnh khớp giới hạn. Chưa kiểm tra inference.',{exact:true}).waitFor();
+    await approve().and(page.locator(':enabled')).waitFor();
+    await approve().click();
+    await dialog.waitFor({state:'hidden'});
+    if(pending.length!==3||pending[2].fit_sha!==fitSha)
+      throw new Error('Reference-compatible image assignment proof must be submitted');
+    console.log('Deferred authored motion + pinned reference fit: exact approval guard and recheck PASS');
   }finally{await page.close();}
 }

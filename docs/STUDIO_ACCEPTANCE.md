@@ -108,7 +108,11 @@ chuỗi ở tốc độ thường và kiểm tra các điểm cắt.
 Trong Studio, chọn Bắp từ thư viện (có thể chọn thêm một mèo diễn cùng), bật
 ảnh tham chiếu cho Bắp và chọn **Một ảnh theo góc máy**. Cần ảnh chân dung và
 ít nhất một ảnh riêng khác; ảnh tổng hợp không thay thế ảnh riêng. Storyboard
-hiện ảnh dự kiến cho từng shot có Bắp. Nếu mô tả góc không rõ hoặc thiếu ảnh,
+hiện ảnh dự kiến cho từng shot có Bắp. Nếu storyboard được lập trước khi gán
+model, với kịch bản có mốc cảnh rõ ràng, bước kiểm tra giới hạn model còn
+đối chiếu bộ ảnh đã khóa và cấu hình model tạo ảnh. Timeline khớp không
+có nghĩa model hỗ trợ tham chiếu. Khi đổi hồ sơ model tạo ảnh, kiểm tra
+lại trước khi duyệt; đây vẫn là kiểm tra local/metadata, không chạy model. Nếu mô tả góc không rõ hoặc thiếu ảnh,
 Studio dùng ảnh chân dung. Vào **Sửa cảnh → Ảnh tham chiếu cho shot** để chọn
 lại. Bản nháp cũ dùng chân dung và ảnh toàn thân như trước.
 
@@ -322,6 +326,15 @@ minh. Nếu file dọc không còn xác minh được, lịch sử vẫn đọc 
 không ghi mốc mới cho file đó.
 
 ### Pilot Bắp: tách lỗi ảnh nguồn khỏi nhịp chuyển động
+
+Ở Video Studio, mẫu **Test nhận diện Bắp · 4 giây** là thử nghiệm nhỏ riêng
+(2 cảnh × 2 giây, 48 frame/cảnh ở 24 FPS), không thay mẫu 30 giây. Chọn
+đúng hồ sơ và nếu model hỗ trợ thì bật dùng ảnh tham chiếu; kiểm tra
+ảnh nguồn trước khi tạo chuyển động. Cả hai nhịp dùng cùng góc máy, một
+túi không di chuyển; chỉ chấm nhận diện và phản ứng tai/đầu. Mốc kỹ thuật
+khớp giới hạn 49 frame của cấu hình LTX hiện hành, không chứng minh runtime
+trên máy Owner hoặc chất lượng clip thật.
+
 
 Dùng kịch bản 12 giây có các dòng đánh số như `Cảnh 1 (0–2 giây): …`,
 `Cảnh 2 (2–4 giây): …`. Dòng chỉ có `0–2s | …` là mô tả tự do,

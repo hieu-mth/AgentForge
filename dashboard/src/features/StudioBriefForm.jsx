@@ -3,7 +3,7 @@ import {Alert,Button,Card,Checkbox,Form,Input,Popconfirm,Select,Space} from 'ant
 import {NumberField} from '../components/NumberField.jsx';
 import {useResource} from '../use_resource.jsx';
 import {videoModes,durationBounds} from './studioDuration.js';
-import {BAP_SNACK_SECONDS,bapSnackPreset,bapReferenceStatus} from './studioBriefPresets.js';
+import {BAP_SNACK_SECONDS,BAP_REACTION_SECONDS,bapSnackPreset,bapReactionPreset,bapReferenceStatus} from './studioBriefPresets.js';
 
 const editorKey='agentforge.studio.video-brief.v1';
 const briefDefaults={idea:'',durationMode:'auto',targetSeconds:12,ratio:'9:16',mode:'motion',routeStrategy:'assigned',reviewImages:true,casting:'auto',characterIds:[],subjectIds:[]};
@@ -70,8 +70,8 @@ export function StudioBriefForm({hub,blocked,submitting,waiting,onCharacters,onS
     try {localStorage.setItem(editorKey,JSON.stringify(next));setSaveFailed(false);}
     catch {setSaveFailed(true);}
   }
-  function loadBapPreset(){
-    const next=bapSnackPreset(activeCharacters);
+  function loadBapPreset(kind='snack'){
+    const next=(kind==='reaction'?bapReactionPreset:bapSnackPreset)(activeCharacters);
     form.setFieldsValue(next);
     setUseReference(false);
     setReferenceActor(null);
@@ -106,10 +106,17 @@ export function StudioBriefForm({hub,blocked,submitting,waiting,onCharacters,onS
       }}>
       <Space wrap size="small">
         <Popconfirm title="Thay nội dung đang nhập bằng mẫu Bắp?" description="Kịch bản và thiết lập trong ô soạn sẽ được thay. Các storyboard đã tạo không đổi."
-          okText="Nạp mẫu" cancelText="Giữ bản đang soạn" disabled={!hasText} onConfirm={loadBapPreset}>
+          okText="Nạp mẫu" cancelText="Giữ bản đang soạn" disabled={!hasText} onConfirm={()=>loadBapPreset()}>
           <Button htmlType="button" disabled={submitting||characters.loading} onClick={()=>{
             if(!form.getFieldValue('idea')?.trim())loadBapPreset();
           }}>Nạp mẫu test Bắp · {BAP_SNACK_SECONDS} giây</Button>
+        </Popconfirm>
+        <Popconfirm title="Thay nội dung đang nhập bằng mẫu thử nhận diện Bắp?"
+          description="Mẫu 4 giây gồm hai nhịp ngắn. Storyboard đã tạo và mẫu 30 giây không đổi."
+          okText="Nạp mẫu" cancelText="Giữ bản đang soạn" disabled={!hasText} onConfirm={()=>loadBapPreset('reaction')}>
+          <Button htmlType="button" disabled={submitting||characters.loading} onClick={()=>{
+            if(!form.getFieldValue('idea')?.trim())loadBapPreset('reaction');
+          }}>Test nhận diện Bắp · {BAP_REACTION_SECONDS} giây</Button>
         </Popconfirm>
         <span className="env-muted">Chỉ điền mẫu, không gọi model.</span>
       </Space>

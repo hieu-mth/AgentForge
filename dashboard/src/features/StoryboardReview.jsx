@@ -116,8 +116,9 @@ export function StoryboardReview({job,initialShot=null,initialView='scenes',mode
   const needsFit=reviewing&&job.deferred_media_binding===true&&!job.production_plan&&
     Boolean(job.planning_output&&authoredScenes)&&job.brief.mode==='motion';
   const activeFit=fitCheck?.sha===job.storyboard_sha?fitCheck:null;
+  const referenceFit=activeFit?.result?.reference_check;
   const fitMatches=activeFit?.result?.status==='MATCH'&&activeFit.result.storyboard_sha===job.storyboard_sha&&
-    /^[a-f0-9]{64}$/.test(activeFit.result.fit_sha??'');
+    (!reference||referenceFit?.status==='MATCH')&&/^[a-f0-9]{64}$/.test(activeFit.result.fit_sha??'');
   const checkMotionFit=useCallback(async()=>{
     const current=nextFitCheck();
     const sha=job.storyboard_sha;
@@ -204,8 +205,10 @@ export function StoryboardReview({job,initialShot=null,initialView='scenes',mode
       description="Bạn có thể xem và chỉnh nội dung trước khi duyệt. Khi duyệt sản xuất, hệ thống kiểm tra và khóa các model media theo tuyến đã chọn."/>}
     {needsFit&&<Alert showIcon type={activeFit?.error?'error':activeFit?.result&&!fitMatches?'warning':'info'}
       message={activeFit?.result?.model?'Giới hạn timeline · '+activeFit.result.model:'Kiểm tra giới hạn timeline'}
-      description={activeFit?.error??activeFit?.result?.message??
+      description={<>{activeFit?.error??activeFit?.result?.message??
         'Đang đọc giới hạn model đang phân công; không gọi model hay thay đổi storyboard.'}
+        {referenceFit&&<p className="env-muted">{referenceFit.model?'Ảnh tham chiếu · '+referenceFit.model+': ':''}{referenceFit.message}</p>}
+        {reference&&activeFit?.result?.status==='MATCH'&&!referenceFit&&<p className="env-muted">Chưa có kết quả kiểm tra bộ ảnh tham chiếu. Khởi động lại AgentForge bằng phiên bản mới rồi kiểm tra lại.</p>}</>}
       action={<Button disabled={busy} loading={activeFit?.loading} onClick={checkMotionFit}>
         {activeFit?.result||activeFit?.error?'Kiểm tra lại model':'Kiểm tra model hiện tại'}
       </Button>}/>}

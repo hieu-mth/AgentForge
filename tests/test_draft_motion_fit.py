@@ -29,19 +29,20 @@ class DeferredMotionFitTests(unittest.TestCase):
         self.fixture.registry_change("SAVE_ORCHESTRATOR", policy=policy)
         self.motion = {**self.fixture.motion_profile(), "enabled": True}
         self.image = flux_profile()
-        self.source = (Path(__file__).resolve().parents[1] / "dashboard/src/features/studioBriefPresets.js").read_text(
-            encoding="utf-8").split("`")[1]
+        templates = (Path(__file__).resolve().parents[1] / "dashboard/src/features/studioBriefPresets.js").read_text(
+            encoding="utf-8").split("`")
+        self.source, self.reaction_source = templates[1], templates[3]
         self.dispatch = self.enterContext(patch.object(draft, "_dispatch"))
         self.bind = self.enterContext(patch.object(draft_motion, "bind", return_value=self.motion))
         self.enterContext(patch.object(draft, "_image", side_effect=AssertionError("Image generation ran")))
         self.enterContext(patch.object(draft_motion, "run_shot", side_effect=AssertionError("Motion generation ran")))
 
-    def create(self, ident, length, *, use_assigned_strategy=True):
-        src = self.source
-        if length != 5:
+    def create(self, ident, length, *, use_assigned_strategy=True, reaction=False):
+        src = self.reaction_source if reaction else self.source
+        if length != 5 and not reaction:
             src = re.sub(r"Cảnh ([1-6]) \(\d+–\d+ giây\)",
                          lambda m: f"Cảnh {m[1]} ({(int(m[1])-1)*length}–{int(m[1])*length} giây)", src)
-        brief = {**self.fixture.submission, "id": ident, "idea": src, "seconds": length*6,
+        brief = {**self.fixture.submission, "id": ident, "idea": src, "seconds": 4 if reaction else length*6,
                  "mode": "motion", "review_images": True}
         if use_assigned_strategy:
             brief["route_strategy"] = "assigned"
@@ -138,3 +139,55 @@ class DeferredMotionFitTests(unittest.TestCase):
         self.assertEqual(draft_motion_fit._minimum_segments(job, frames, 49), 19)
         job["duration_plan"].pop("creative_plan")
         self.assertEqual(draft_motion_fit._minimum_segments(job, frames, 49), 18)
+
+    def test_reference_fit_blocks_missing_capability_and_binds_image_profile(self):
+        job=self.create("c"*32, 2)
+        self.dispatch.reset_mock()
+        cat="d"*32
+        job["cast"]={cat:{"name":"Bắp","appearance":"Mèo nhà"}}
+        job["character_reference"]={"character_id":cat,"revision":1,"mode":"standard",
+                                    "images":[{"role":"primary","sha256":"e"*64}]}
+        job["board"]["scenes"][0]["character_ids"]=[cat]
+        job["storyboard_sha"]=draft.draft_timeline.digest(job)
+        draft._save(job)
+        self.owner.login()
+        self.assign(self.motion,"film.motion")
+        missing=self.check(job)
+        self.assertEqual(missing["status"],"MATCH")
+        self.assertEqual(missing["reference_check"]["status"],"BLOCKED")
+        self.assertNotIn("fit_sha",missing)
+        self.assign(self.image,"image.generate")
+        with patch.object(draft.studio_runtime,"image_adapter") as adapter,                 patch.object(draft.character_references,"production_images",return_value=[(b"fixture","image/png")]) as photos:
+            adapter.return_value.output_limits.return_value={"reference_probe_max_images":0}
+            wrong=self.check(job)
+            self.assertEqual(wrong["reference_check"]["status"],"BLOCKED")
+            self.assertIn("không hỗ trợ",wrong["reference_check"]["message"])
+            photos.assert_not_called()
+            adapter.return_value.output_limits.return_value={"reference_probe_max_images":1}
+            match=self.check(job)
+            self.assertEqual(match["reference_check"]["status"],"MATCH")
+            photos.assert_called_once()
+            # Same motion profile, different reference-compatible image assignment.
+            self.assign({**self.image,"id":"second_image"},"image.generate")
+            changed=self.check(job)
+            self.assertEqual(changed["reference_check"]["status"],"MATCH")
+            self.assertNotEqual(match["fit_sha"],changed["fit_sha"])
+            self.owner.server.allow_external_actions=True
+            self.assertEqual(self.approve(job,match["fit_sha"])[0],409)
+            self.dispatch.assert_not_called()
+            photos.side_effect=KeyError("missing pin")
+            stale=self.check(job)
+            self.assertEqual(stale["reference_check"]["status"],"BLOCKED")
+            self.assertNotIn("fit_sha",stale)
+        self.assertEqual(draft._read(job["id"]),job)
+
+    def test_short_local_reaction_probe_retains_two_native_slots(self):
+        probe=self.create("f"*32,2,reaction=True)
+        self.assertEqual(probe["status"],"STORYBOARD_REVIEW")
+        self.assertEqual(probe["brief"]["seconds"],4)
+        self.assertEqual([shot["frames"] for shot in probe["board"]["scenes"]],[48,48])
+        self.assign(self.motion,"film.motion")
+        self.owner.login()
+        fit=self.check(probe)
+        self.assertEqual((fit["status"],fit["min_segments"],fit["max_frames"]),("MATCH",2,49))
+        self.assertFalse(self.owner.server.allow_external_actions)
