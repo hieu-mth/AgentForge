@@ -94,6 +94,8 @@ export async function checkPortraitObservations(browser,origin){
     const stayed=panel.getByRole('spinbutton',{name:'Stayed to watch (%)',exact:true});
     await engaged.fill('8');await stayed.fill('4.5');
     await choosePlatform('TikTok');
+    await engaged.waitFor({state:'detached'});
+    await stayed.waitFor({state:'detached'});
     assert.equal(await engaged.count(),0);
     await choosePlatform('YouTube');
     assert.equal(await engaged.inputValue(),'');
