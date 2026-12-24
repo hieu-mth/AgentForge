@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {api, onAuthExpired, requestError} from '../src/api.js';
-import {bapSnackPreset,bapReferenceStatus} from '../src/features/studioBriefPresets.js';
+import {bapSnackPreset,bapReactionPreset,bapReferenceStatus} from '../src/features/studioBriefPresets.js';
 
 test('401 is global, 403 is not auth expiry, and stale GET cannot resurrect Owner data',async()=>{
   const original=globalThis.fetch;
@@ -72,4 +72,17 @@ test('Bắp preset distinguishes manual cast, primary reference and opt-in after
   assert.equal(bapReferenceStatus({...state,loading:true}),'unavailable');
   assert.equal(bapReferenceStatus({...state,error:new Error()}),'unavailable');
   assert.equal(bapReferenceStatus({...state,idea:'Video khác'}),null);
+});
+
+test('short Bắp identity probe is two distinct 2s beats and leaves 30s sample intact',()=>{
+  const cat={id:'bap',kind:'animal',name:'Bắp',reference_pack:{roles:['primary']}};
+  const probe=bapReactionPreset([cat]);
+  assert.equal(probe.targetSeconds,4);
+  assert.deepEqual(probe.characterIds,['bap']);
+  assert.equal(probe.reviewImages,true);
+  assert.match(probe.idea,/Cảnh 1 \(0–2 giây\):/u);
+  assert.match(probe.idea,/Cảnh 2 \(2–4 giây\):/u);
+  assert.equal((probe.idea.match(/^Cảnh /gm)??[]).length,2);
+  assert.equal(bapReferenceStatus({idea:probe.idea,chosenActors:[cat],selected:cat,referenceEnabled:false}),'not-enabled');
+  assert.equal(bapSnackPreset([cat]).targetSeconds,30);
 });

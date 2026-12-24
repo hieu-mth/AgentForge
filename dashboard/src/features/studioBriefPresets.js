@@ -14,18 +14,28 @@ Ràng buộc xuyên suốt:
 Giữ đúng mèo Bắp, căn phòng và hai túi. Không sinh phụ đề, chữ thương hiệu hay logo. Chuyển động tự nhiên ở tốc độ 1×; không kéo chậm hay lặp động tác để đủ thời lượng.
 Hậu kỳ riêng, không phải hành động trong hình: cắt thẳng; đặt hai tiếng soạt theo nhịp bóp túi, ngay trước phản ứng ở Cảnh 2 và Cảnh 6. Không để nhạc che tiếng soạt.`;
 
+// A separate local identity/motion probe; never substitutes for the 30-second sample.
+export const BAP_REACTION_SECONDS = 4;
+const bapReactionScript = `Tên phim: Bắp thử phản ứng 4 giây
+Nhân vật: Bắp là một con mèo nhà bốn chân, giữ nguyên mặt, lông và kích thước của cùng một con mèo. Không có người trong khung hình.
+Bối cảnh: Một phòng khách, máy cố định ngang sàn cạnh ghế; ánh sáng cửa sổ ổn định. Một góc túi snack xanh dương trơn đứng yên sát mép khung bên phải.
+Cảnh 1 (0–2 giây): Bắp nằm trên sàn, thấy rõ mặt và hai tai mèo. Mắt nhìn phía trước; thân và túi đứng yên, chỉ thở tự nhiên.
+Cảnh 2 (2–4 giây): Vẫn đúng Bắp và góc máy. Mèo vểnh tai rồi nhẹ nhàng xoay đầu về phía túi xanh dương; thân và túi đứng yên.
+Ràng buộc xuyên suốt:
+Không thêm người, mèo khác, đạo cụ khác, chữ hoặc logo. Giữ tốc độ tự nhiên 1×.
+Hậu kỳ riêng, không phải hành động trong hình: cắt thẳng; đặt một tiếng soạt ngay trước phản ứng tai ở Cảnh 2, nếu có WAV phù hợp.`;
 const isBapProfile=character=>character?.kind==='animal' &&
   /^bắp(?:\s+v\d+)?$/iu.test(character.name?.trim().normalize('NFC')??'');
 
-function isBapSnackBrief(idea) {
+function isBapProbeBrief(idea) {
   // The title remains stable when the owner adjusts shots or reloads the local editor.
-  return typeof idea==='string'&&idea.trimStart().split(/\r?\n/,1)[0].trim().normalize('NFC')===
-    'Tên phim: Bắp nghe nhầm tiếng snack';
+  return typeof idea==='string'&&['Tên phim: Bắp nghe nhầm tiếng snack','Tên phim: Bắp thử phản ứng 4 giây'].includes(
+    idea.trimStart().split(/\r?\n/,1)[0].trim().normalize('NFC'));
 }
 
 // Distinguish selecting a profile, having a primary photo, and explicit reference consent.
 export function bapReferenceStatus({idea,loading,error,chosenActors,selected,referenceEnabled}){
-  if(!isBapSnackBrief(idea))return null;
+  if(!isBapProbeBrief(idea))return null;
   if(loading||error)return 'unavailable';
   const baps=chosenActors.filter(isBapProfile);
   if(baps.length!==1||chosenActors.length!==1)return 'unbound';
@@ -35,13 +45,13 @@ export function bapReferenceStatus({idea,loading,error,chosenActors,selected,ref
   return 'pinned';
 }
 
-export function bapSnackPreset(activeCharacters) {
+function bapPreset(activeCharacters,idea,targetSeconds) {
   const candidates = activeCharacters.filter(isBapProfile);
   const bap = candidates.length === 1 ? candidates[0] : null;
   return {
-    idea: bapSnackScript,
+    idea,
     durationMode: 'manual',
-    targetSeconds: BAP_SNACK_SECONDS,
+    targetSeconds,
     ratio: '16:9',
     mode: 'motion',
     routeStrategy: 'assigned',
@@ -50,4 +60,12 @@ export function bapSnackPreset(activeCharacters) {
     characterIds: bap ? [bap.id] : [],
     subjectIds: [],
   };
+}
+
+export function bapSnackPreset(activeCharacters){
+  return bapPreset(activeCharacters,bapSnackScript,BAP_SNACK_SECONDS);
+}
+
+export function bapReactionPreset(activeCharacters){
+  return bapPreset(activeCharacters,bapReactionScript,BAP_REACTION_SECONDS);
 }

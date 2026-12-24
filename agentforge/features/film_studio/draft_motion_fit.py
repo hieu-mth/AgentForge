@@ -76,3 +76,12 @@ def check(job, profile, output=None):
     return {**result, "status": "REPLAN", "message":
             f"Timeline đã xem không giữ được cấu trúc shot với giới hạn {spec.max_frames} frame/shot "
             f"ở {spec.fps} fps. Cần lập storyboard theo model hiện tại; Studio không tự cắt hay chia cảnh."}
+
+def bind_reference(result, image_profile):
+    """Bind reference-compatible image assignment to the same metadata proof."""
+    if result["status"] != "MATCH":
+        return result
+    identity = studio_runtime.routing_identity({"image.generate": image_profile}, moving=True)["image.generate"]
+    digest = hashlib.sha256(json.dumps([result["fit_sha"], identity],
+                                        separators=(",", ":")).encode()).hexdigest()
+    return {**result, "fit_sha": digest}

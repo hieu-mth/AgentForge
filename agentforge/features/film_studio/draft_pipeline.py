@@ -1693,7 +1693,28 @@ def submit(data):
 def motion_fit(job):
     if not draft_motion_fit.applies(job):
         raise ValueError("Storyboard này không cần kiểm tra model gán sau.")
-    return draft_motion_fit.check(job, model_hub.assigned_motion_profile())
+    profile = model_hub.assigned_motion_profile()
+    result = draft_motion_fit.check(job, profile)
+    if not job.get("character_reference") or result["status"] != "MATCH":
+        return result
+    # Timing alone is insufficient for an identity-controlled test. Validate
+    # the same configured image route and pinned local bytes as approval,
+    # but make no external calls or mutate the draft.
+    try:
+        _, bindings = model_hub.draft_routes(moving=True, **_route_kwargs(job))
+        if bindings.get("film.motion") != profile:
+            raise ValueError("Model chuyển động vừa đổi. Hãy kiểm tra lại.")
+        image_profile = bindings.get("image.generate")
+        _validate_character_reference(job, image_profile)
+        result = draft_motion_fit.bind_reference(result, image_profile)
+        return {**result, "reference_check": {"status": "MATCH", "model": image_profile["model"],
+            "message": "Ảnh tham chiếu đã khóa khớp bộ ảnh và giới hạn model tạo ảnh. Chưa kiểm tra inference hay nhận diện đầu ra."}}
+    except (ValueError, PermissionError) as exc:
+        message = str(exc)
+    except (OSError, KeyError, TypeError):
+        message = "Không xác minh được bộ ảnh tham chiếu đã khóa. Kiểm tra hồ sơ nhân vật."
+    result.pop("fit_sha", None)
+    return {**result, "reference_check": {"status": "BLOCKED", "message": message}}
 
 
 def _approve_storyboard(job, fit_sha=None):
@@ -1725,6 +1746,8 @@ def _approve_storyboard(job, fit_sha=None):
                 timing = draft_motion_fit.check(job, bindings["film.motion"], output=spec)
                 if timing["status"] != "MATCH":
                     raise ValueError(timing["message"])
+                if job.get("character_reference"):
+                    timing = draft_motion_fit.bind_reference(timing, bindings["image.generate"])
                 if fit_sha != timing["fit_sha"]:
                     raise StoryboardConflict("Model hoặc storyboard đã đổi. Hãy kiểm tra lại giới hạn trước khi duyệt.")
                 compatible = True

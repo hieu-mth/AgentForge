@@ -625,6 +625,24 @@ try {
      'character_reference_id' in starterPayload||
      JSON.stringify(starterPayload?.character_ids)!==JSON.stringify([fixtureBap.id]))
     throw new Error('Bắp identity test must pin exact selected revision only after opt-in');
+  const shortProbe=settings.getByRole('button',{name:'Test nhận diện Bắp · 4 giây',exact:true});
+  await shortProbe.click();
+  await settings.getByRole('button',{name:'Nạp mẫu',exact:true}).click();
+  const shortScript=await starterInput.inputValue();
+  if((shortScript.match(/^Cảnh /gm)??[]).length!==2||!shortScript.includes('Cảnh 2 (2–4 giây)')||
+     await settings.locator('.studio-composer-options input[role=spinbutton]').inputValue()!=='4'||
+     await referenceToggle.isChecked())
+    throw new Error('Local probe must retain two 2-second beats without silently reusing consent');
+  await Promise.all([settings.waitForResponse(response=>new URL(response.url()).pathname.endsWith('/api/film/drafts/start')),
+    settings.getByRole('button',{name:'Tạo storyboard',exact:true}).click()]);
+  await settings.getByText('Fixture không gọi model',{exact:true}).waitFor();
+  if(starterPayload?.seconds!==4||starterPayload?.idea!==shortScript||'character_reference_revision' in starterPayload)
+    throw new Error('4s probe did not submit the exact separate brief');
+  await starter.click();
+  await settings.getByRole('button',{name:'Nạp mẫu',exact:true}).click();
+  if(await starterInput.inputValue()!==starterScript||
+     await settings.locator('.studio-composer-options input[role=spinbutton]').inputValue()!=='30')
+    throw new Error('30-second sample was replaced by the short local quality probe');
   await settings.unroute('**/api/characters');
   await settings.route('**/api/characters',route=>route.fulfill({json:{characters:[storyboardProp,storyboardCast,otherCast]}}));
   await settings.unroute(starterRoute);
