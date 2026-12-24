@@ -50,3 +50,23 @@ test('latest prior take matches stable shot ID and excludes the same bytes or am
   assert.equal(priorShotTake({storyboard_version:4,storyboard_history:[{...entry,checkpoints:[prior,other]}]},shot),null);
   assert.equal(priorShotTake({storyboard_version:4,storyboard_history:[{...entry,storyboard:{...entry.storyboard,motion_plan:null}}]},shot),null);
 });
+
+
+import {receiptJoins} from '../src/features/studioJoinReview.js';
+test('join shortcuts use receipt-decoded frame clock, not rounded scene durations',()=>{
+  const expected={id:'a'.repeat(32),version:3,videoSha:'b'.repeat(64),storyboardSha:'c'.repeat(64)};
+  const receipt={production_id:expected.id,version:3,video_sha:expected.videoSha,storyboard_sha:expected.storyboardSha,
+    technical:{fps:24,frames_decoded:720},shots:Array.from({length:6},()=>({frames:120}))};
+  const result=receiptJoins(receipt,expected);
+  assert.deepEqual(result.joins.map(join=>[join.seconds,join.start]),[[5,4],[10,9],[15,14],[20,19],[25,24]]);
+  const long={...receipt,technical:{fps:24,frames_decoded:1440},shots:Array.from({length:32},()=>({frames:45}))};
+  assert.equal(receiptJoins(long,expected).joins.length,31);
+  assert.equal(receiptJoins(long,expected).joins.at(-1).seconds,58.125);
+  const fractional={...receipt,technical:{fps:24,frames_decoded:49},shots:[{frames:1},{frames:24},{frames:24}]};
+  assert.deepEqual(receiptJoins(fractional,expected).joins.map(join=>join.start),[0,1/24]);
+  for(const broken of [{...receipt,video_sha:'stale'},{...receipt,storyboard_sha:'changed'},
+    {...receipt,version:4},{...receipt,technical:{fps:24,frames_decoded:721}},
+    {...receipt,shots:[{frames:0},{frames:720}]}]){
+    assert.throws(()=>receiptJoins(broken,expected),/timeline frame/);
+  }
+});
