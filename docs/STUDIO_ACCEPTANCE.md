@@ -381,3 +381,16 @@ Mở `Bap-dang.mp4` để xác nhận đứng đúng chiều, mặt Bắp không
 nguồn thông thường, nhưng không xóa được thông tin hiện trong hình hoặc
 âm thanh. Nếu bản mới vẫn vượt giới hạn, cắt đoạn cần giữ ở ngoài
 AgentForge rồi xuất lại; không đổi đuôi tệp để thay định dạng.
+
+
+### Optional identity advice before motion
+
+At IMAGE_REVIEW, a shot with a locked reference and its own source still can use
+**AI đối chiếu ảnh nguồn**. The explicit confirmation covers those exact
+reference bytes, the source still and shot context if the assigned vision
+provider is cloud; no automatic upload or motion dispatch occurs. Local vision
+can run without FFmpeg. The bounded labeled sheet is advisory: a visible
+species/marking discrepancy can be reported, but absence of a discrepancy
+does not verify identity or motion. Owner remains responsible for approval.
+The result is bound to the image review receipt, shot ID, source hash and
+selected reference revision/roles/hashes and is suppressed for stale receipts.

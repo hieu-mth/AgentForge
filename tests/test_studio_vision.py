@@ -51,6 +51,15 @@ class VisionTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 studio_vision.describe_identity(profile, b"image")
 
+    def test_source_identity_review_uses_distinct_locked_reference_instructions(self):
+        with patch.object(studio_vision, "_infer_json", return_value=self.result) as infer:
+            result = studio_vision.compare_source_identity({}, {"subject": "Cat"}, b"sheet")
+            self.assertEqual(result, self.result)
+            self.assertIn("LOCKED REFERENCE", infer.call_args.args[3])
+            self.assertIn("SOURCE STILL", infer.call_args.args[3])
+            self.assertIn("UNCERTAIN", infer.call_args.args[3])
+            self.assertNotEqual(infer.call_args.args[3], studio_vision.INSTRUCTIONS)
+
     def test_invalid_verdict_and_unsubstantiated_fail_rejected(self):
         for bad in (dict(self.result, verdict="unknown"), dict(self.result, issues=[]), {}):
             with self.assertRaises(ValueError):

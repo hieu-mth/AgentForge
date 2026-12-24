@@ -174,6 +174,9 @@ def public_view(job):
     if job.get("visual_reviews"):
         from agentforge.features.film_studio import draft_quality
         result["visual_reviews"] = draft_quality.current_reviews(job)
+    if job.get("still_identity_reviews"):
+        from agentforge.features.film_studio import draft_still_quality
+        result["still_identity_reviews"] = draft_still_quality.current_reviews(job)
     return result
 
 
@@ -2194,6 +2197,9 @@ def act(ident, action, data):
         if action in {"visual-review", "visual-review-batch"}:
             from agentforge.features.film_studio import draft_quality
             return (draft_quality.review_batch if action == "visual-review-batch" else draft_quality.review)(job, data)
+        if action == "still-identity-review":
+            from agentforge.features.film_studio import draft_still_quality
+            return draft_still_quality.review(job, data)
         if action == "images-approve":
             return _approve_images(job, data.get("sha256"))
         if action == "images-replace":

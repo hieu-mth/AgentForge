@@ -29,7 +29,7 @@ function ShotImage({src,alt,width}){
   return <Image loading="lazy" alt={alt} width={width} src={url} onError={()=>setFailed(true)}/>;
 }
 
-export function StoryboardReview({job,initialShot=null,initialView='scenes',modelRoutes,busy,error,onClose,onApprove,onApproveImages,onReplaceImage,onEdit,onRewrite,onAdd,onMove,onRemove,onPreview,onCompareTake,onDuration,onRegenerate,onVisualReview,onVisualReviewBatch,onQualityRepair,onRestoreEdit,onAudio,onLocalEffect,onContinuity,onAudioDirect,onBlocking}){
+export function StoryboardReview({job,initialShot=null,initialView='scenes',modelRoutes,busy,error,onClose,onApprove,onApproveImages,onReplaceImage,onEdit,onRewrite,onAdd,onMove,onRemove,onPreview,onCompareTake,onDuration,onRegenerate,onStillIdentityReview,onVisualReview,onVisualReviewBatch,onQualityRepair,onRestoreEdit,onAudio,onLocalEffect,onContinuity,onAudioDirect,onBlocking}){
   const [shot,setShot]=useState(initialShot);
   const [seconds,setSeconds]=useState(null);
   const [view,setView]=useState(initialView);
@@ -148,6 +148,15 @@ export function StoryboardReview({job,initialShot=null,initialView='scenes',mode
   const displayedReference=representative??(reference?.mode==='angle'?shotReference:null);
   const hasShotReference=Boolean(reference&&displayedReference&&!chained&&!directMotion);
   const compareStills=canCompareStills&&shotUsesReference&&hasShotReference;
+  const identityReports=reviewingImages?scenes.flatMap((item,i)=>{
+    const report=job.still_identity_reviews?.[item.shot_id];
+    return report&&imageReviewShots.includes(i)&&report.image_review_sha===job.image_review_sha&&report.asset_sha===item.asset?
+      [{index:i,report}]:[];
+  }):[];
+  const badIdentity=identityReports.filter(({report})=>report.verdict==='FAIL');
+  const staleSensitiveReport=compareStills?job.still_identity_reviews?.[scene.shot_id]:null;
+  const stillReport=staleSensitiveReport?.image_review_sha===job.image_review_sha&&
+    staleSensitiveReport?.asset_sha===scene?.asset?staleSensitiveReport:null;
   const referenceStill=hasShotReference&&<div className={compareStills?'storyboard-comparison-ref':'storyboard-context'}>
     <strong>{representative?'Ảnh trong bộ tham chiếu đã khóa':'Ảnh tham chiếu cho shot'} · {referenceRoleLabels[displayedReference.role]}</strong>
     <p className="env-muted">{representative?
@@ -178,6 +187,9 @@ export function StoryboardReview({job,initialShot=null,initialView='scenes',mode
     </div>}>
     {reviewingImages&&<Alert showIcon type="warning" message="Kiểm tra ảnh nguồn trước khi tạo chuyển động"
       description={imageReviewShots.length+' cảnh dùng ảnh nguồn. Nếu mặt, dáng hoặc đạo cụ chưa đúng, sửa cảnh hoặc tạo lại riêng ảnh đó. Các cảnh tiếp nối dùng frame cuối của clip trước.'}/>}
+    {badIdentity.length>0&&<Alert showIcon type="warning" message={badIdentity.length+' ảnh nguồn có sai khác do AI phát hiện'}
+      description={<Space wrap>{badIdentity.map(({index:i})=><Button key={scenes[i].shot_id} size="small"
+        onClick={()=>{setView('scenes');setShot(scenes[i].shot_id??i);}}>Xem cảnh {i+1}</Button>)}</Space>}/>}
     {!blocking&&error&&<Alert type="error" showIcon message={error}/>}
     {blocking&&<StudioBlockingEditor scene={blocking} busy={busy} error={error} onClose={()=>setBlocking(null)}
       options={scenes.flatMap((item,i)=>item.shot_id?[{value:item.shot_id,label:'Shot '+(i+1)+' · '+item.description.slice(0,48)}]:[])}
@@ -195,7 +207,7 @@ export function StoryboardReview({job,initialShot=null,initialView='scenes',mode
       <p className="env-muted">Đây là mô tả đã dùng cho storyboard, không phải ảnh gửi sang model.</p>
     </details>}
     {reference&&<Alert type="info" showIcon message="Ảnh tham chiếu nhân vật đã khóa"
-      description={`${referenceName} · Bộ ảnh v${reference.revision}. Không tự áp dụng cho mọi shot. ${reviewing?'Kiểm tra mục ảnh tham chiếu từng shot; nếu nhân vật xuất hiện mà chưa dùng ảnh, chọn Sửa cảnh. ':''}Nếu cần tạo keyframe, ảnh chỉ gửi cho model tạo ảnh sau khi bạn duyệt sản xuất. Không đảm bảo tuyệt đối nhận diện.`}/>}
+      description={`${referenceName} · Bộ ảnh v${reference.revision}. Không tự áp dụng cho mọi shot. ${reviewing?'Kiểm tra mục ảnh tham chiếu từng shot; nếu nhân vật xuất hiện mà chưa dùng ảnh, chọn Sửa cảnh. ':''}Ảnh gửi cho model tạo keyframe sau khi bạn duyệt sản xuất; chỉ gửi thêm cho AI đối chiếu ảnh nguồn nếu bạn xác nhận riêng. Không đảm bảo tuyệt đối nhận diện.`}/>}
     {reviewing&&noReferenceShot&&<Alert type="warning" showIcon message="Storyboard chưa có shot chứa nhân vật tham chiếu"
       description="Ảnh tham chiếu vẫn được khóa. Nếu nhân vật xuất hiện trong khung, chọn Sửa cảnh để bổ sung; không chọn chỉ vì được gọi tên."/>}
     {job.production_plan&&<Alert showIcon type="info" message={"Phương pháp: "+productionMethodLabels[job.production_plan.method]+" · "+job.production_plan.motion_ref}
@@ -341,6 +353,11 @@ export function StoryboardReview({job,initialShot=null,initialView='scenes',mode
         {compareStills?<section className="storyboard-comparison" aria-label="So sánh ảnh tham chiếu và ảnh nguồn">
           {referenceStill}{candidateStill}
         </section>:referenceStill}
+        {stillReport&&<Alert showIcon type={stillReport.verdict==='FAIL'?'warning':'info'}
+          message={'AI đối chiếu ảnh nguồn · '+({PASS:'Đặc điểm nhìn thấy nhất quán',FAIL:'Có sai khác',UNCERTAIN:'Chưa đủ bằng chứng'}[stillReport.verdict]??stillReport.verdict)}
+          description={<div><p>{stillReport.summary}</p>{stillReport.issues.map((issue,i)=><p key={i}>• {issue}</p>)}
+            {stillReport.repair_hint&&<p><strong>Gợi ý sửa:</strong> {stillReport.repair_hint}</p>}
+            <p className="env-muted">{stillReport.model_id} · Chỉ đối chiếu ảnh tĩnh và ảnh tham chiếu đã khóa, không xác minh danh tính hay chuyển động.</p></div>}/>}
         {scene.shot_reason&&!authoredScenes&&<p className="env-muted">{scene.shot_reason}</p>}
         {scene.continuity_plan&&<div className="storyboard-context">
           <strong>{({CUT:'Chuyển cảnh',CAMERA_CHANGE:'Đổi góc',CONTINUE:'Tiếp nối frame cuối'})[scene.continuity_plan.transition]}</strong>
@@ -381,6 +398,7 @@ export function StoryboardReview({job,initialShot=null,initialView='scenes',mode
             <p className="env-muted">{sampleSourceLabels[visualReview.still_evidence]??'Báo cáo cũ không ghi rõ nguồn ảnh'}. Không đối chiếu ảnh nhận diện riêng.</p>
             <p className="env-muted">{visualReview.model_id} · Không thay thế duyệt toàn bộ video.</p></div>}/>}
         <Space wrap className="storyboard-actions">
+          {compareStills&&onStillIdentityReview&&<Button disabled={busy} onClick={()=>onStillIdentityReview(index)}>AI đối chiếu ảnh nguồn</Button>}
           {onVisualReview&&<Button disabled={busy} onClick={()=>onVisualReview(index)}>AI đánh giá cảnh</Button>}
           {onEdit&&<Button type={failedShot?'primary':'default'} disabled={busy} onClick={()=>onEdit(index,scene)}>Sửa cảnh</Button>}
           {onRewrite&&<Button disabled={busy} onClick={()=>onRewrite(index,scene)}>AI viết lại</Button>}
