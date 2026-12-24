@@ -1387,6 +1387,32 @@ try {
   // Media readyState can advance before loadeddata updates React on Edge.
   const approveMaster=draftPreview.getByRole('button',{name:'Duyệt bản nháp',disabled:false});
   await approveMaster.waitFor();
+  let localMotionChecks=0;
+  const motionCheckRoute='**/api/film/drafts/*/motion-check';
+  await settings.route(motionCheckRoute,route=>{
+    const body=route.request().postDataJSON();
+    if(body.ack!=='CHECK_LOCAL_MOTION'||body.video_sha!==stableMaster.video_sha||
+       body.receipt_sha!==stableMaster.receipt_sha)
+      throw new Error('Local motion diagnostic did not pin the viewed MP4 and receipt');
+    localMotionChecks++;
+    return route.fulfill({json:{scope:'LOW_CHANGE_ADVISORY',video_sha:localMotionChecks===1?'stale':body.video_sha,receipt_sha:body.receipt_sha,
+      fps:24,frames:144,noise_db:-40,minimum_seconds:.7,ranges:[{start_frame:96,end_frame:123}]}});
+  });
+  if(localMotionChecks)throw new Error('Opening a preview must not scan motion automatically');
+  const localMotion=draftPreview.getByRole('region',{name:'Chuyển động bản dựng'});
+  const motionButton=localMotion.getByRole('button',{name:'Đo khoảng hình ít thay đổi',exact:true});
+  await motionButton.click();
+  await localMotion.getByText('Kết quả không khớp video đang xem.',{exact:true}).waitFor();
+  if(await localMotion.getByText('1 khoảng cần xem lại',{exact:true}).count())
+    throw new Error('Stale motion diagnostic was shown');
+  await localMotion.locator('button[aria-label="Đo khoảng hình ít thay đổi"][aria-busy="false"]').waitFor();
+  await motionButton.click();
+  await localMotion.getByText('1 khoảng cần xem lại',{exact:true}).waitFor();
+  await localMotion.getByText('Thời điểm trên MP4 (1)',{exact:true}).click();
+  await localMotion.getByText('4 – 5,125 giây (1,125 giây)',{exact:true}).waitFor();
+  if(localMotionChecks!==2||await localMotion.evaluate(node=>node.scrollWidth>node.clientWidth+1))
+    throw new Error('Local low-change advice must be explicit and use compact layout');
+  await settings.unroute(motionCheckRoute);
   const finalReviewRoute='**/api/film/drafts/*/{approve,reject}';
   const deferDisposition=route=>route.fulfill({status:409,json:{
     error:'storyboard_revision_conflict',message:'Bản dựng đã đổi. Mở lại để duyệt.',

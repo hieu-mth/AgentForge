@@ -404,3 +404,13 @@ the join using the decoded frame clock; the owner can watch it with sound
 and muted, check the character and prop, cue before reaction, and caption
 continuity. This does not trim, export, alter the approved master or mark
 it reviewed. A stale or inconsistent receipt/timeline disables this shortcut.
+
+### Local motion-change diagnostic
+
+For an exact master with a verified receipt, **Đo khoảng hình ít thay đổi**
+runs FFmpeg locally and reports frame-clock intervals of low whole-frame
+variation (heuristic -40 dB, at least 0.7 seconds). It does not call AI,
+modify video, assert that a cat is frozen or approve a shot. Deliberately
+still scenes may be flagged; local subject motion can be missed when the
+background moves. Watch the interval with the intended action in mind.
+The threshold is a diagnostic starting point, not a quality score.
