@@ -17,7 +17,7 @@ Hậu kỳ riêng, không phải hành động trong hình: cắt thẳng; đặ
 const isBapProfile=character=>character?.kind==='animal' &&
   /^bắp(?:\s+v\d+)?$/iu.test(character.name?.trim().normalize('NFC')??'');
 
-export function isBapSnackBrief(idea) {
+function isBapSnackBrief(idea) {
   // The title remains stable when the owner adjusts shots or reloads the local editor.
   return typeof idea==='string'&&idea.trimStart().split(/\r?\n/,1)[0].trim().normalize('NFC')===
     'Tên phim: Bắp nghe nhầm tiếng snack';
