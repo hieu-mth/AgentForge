@@ -1,10 +1,11 @@
 import hashlib
+import json
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from agentforge.features.film_studio import draft_continuity as continuity, draft_motion, motion_verify
+from agentforge.features.film_studio import draft_continuity as continuity, draft_motion, draft_motion_cloud, motion_verify, studio_bigmodel
 
 
 class ContinuityTests(unittest.TestCase):
@@ -93,3 +94,48 @@ class ContinuityTests(unittest.TestCase):
                     motion_verify.read_continuation_frame(dict(source, frames=25), "d-"+"b"*32+"-v2")
                 with self.assertRaises(ValueError):
                     motion_verify.read_continuation_frame(source, "d-"+"c"*32+"-v1")
+
+    def test_budgeted_prompt_preserves_continuation_and_explicit_anchors(self):
+        scene = {"description": "Bap turns toward the pouch.", "motion_prompt": "Bap turns toward the pouch. " + "Slow natural movement. "*24,
+                 "image_prompt": "Bap in a living room with a blue pouch. " + "Soft light. "*42,
+                 "scene_notes": "Optional contextual note. "*9,
+                 "blocking_map": {"near-right": "BLUE POUCH", "middle-center": "CHAIR LEG"},
+                 "continuity_plan": {"transition": "CONTINUE", "start_state": "Muzzle faces forward",
+                    "end_state": "Eyes face pouch", "previous_shot_id": "a"*32}}
+        old=continuity.prompt(scene, limit=512)
+        self.assertNotIn("Eyes face pouch", old, "Reproduce former budget issue")
+        prompt=continuity.production_prompt(scene, image_input=True, limit=512)
+        for token in ("Continue from that frame; do not replay.", "Bap turns toward the pouch.",
+                      "near-right [BLUE POUCH]", "middle-center [CHAIR LEG]", "Start: Muzzle faces forward",
+                      "End: Eyes face pouch"):
+            self.assertIn(token, prompt)
+        self.assertNotIn("Scene:", prompt)
+        self.assertNotIn("Soft light.", prompt)
+        self.assertLessEqual(len(prompt), 512)
+        scene["continuity_plan"]["transition"]="CUT"
+        direct=continuity.production_prompt(scene, image_input=False, limit=512)
+        self.assertIn("Generate the shot.", direct)
+        self.assertIn("Action: Bap turns", direct)
+        self.assertIn("Scene: Bap in a living room", direct)
+        self.assertIn("End: Eyes face pouch", direct)
+        self.assertLessEqual(len(direct), 512)
+
+    def test_cloud_rejected_legacy_request_keeps_exact_payload(self):
+        scene={"description":"Cat turns","motion_prompt":"Cat turns its head",
+               "image_prompt":"Blue pouch beside Bap", "audio":"soft rustle"}
+        profile={"provider":"bigmodel","model":studio_bigmodel.MODEL}
+        old=studio_bigmodel.payload(profile["model"],
+            draft_motion_cloud._legacy_prompt(scene,None,studio_bigmodel),5)
+        sha=hashlib.sha256(json.dumps(old,sort_keys=True).encode()).hexdigest()
+        old_retry, old_sha=draft_motion_cloud._motion_payload(studio_bigmodel,profile,scene,5,None,previous_sha=sha)
+        self.assertEqual((old_retry,old_sha),(old,sha))
+        new,new_sha=draft_motion_cloud._motion_payload(studio_bigmodel,profile,scene,5,None)
+        self.assertNotEqual(new_sha,sha)
+        self.assertEqual(draft_motion_cloud._motion_payload(studio_bigmodel,profile,scene,5,None,previous_sha=new_sha),(new,new_sha))
+        _, mismatch=draft_motion_cloud._motion_payload(studio_bigmodel,profile,
+            {**scene,"motion_prompt":"Different action"},5,None,previous_sha=sha)
+        self.assertNotEqual(mismatch,sha)
+        audio=continuity.production_prompt(scene,image_input=True,limit=5000,native_audio=True)
+        self.assertIn("Audio; no invented dialogue: soft rustle",audio)
+        self.assertNotIn(scene["image_prompt"],audio)
+        self.assertIn("No invented dialogue.",continuity.production_prompt({**scene,"audio":""},image_input=True,limit=5000,native_audio=True))

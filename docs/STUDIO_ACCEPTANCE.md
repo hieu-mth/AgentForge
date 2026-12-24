@@ -306,6 +306,12 @@ thủ công**. Chọn nền tảng, dán đường dẫn HTTPS đến bài đã 
 quan sát UTC và lượt xem nếu đã thấy. Dùng URL đầy đủ thay vì đường dẫn
 chia sẻ rút gọn TikTok/Facebook. Ô trống là chưa biết, khác số 0. Mỗi bài
 có một mốc mỗi ngày UTC; không ghi đè hoặc chuyển bài sang SHA khác.
+Với YouTube Shorts, nếu có số liệu **Từ khi đăng** của đúng Short trong
+YouTube Studio, nhập thêm **Engaged views** (lượt ở lại qua những giây đầu,
+không tính lặp) và **Stayed to watch (%)** (tỷ lệ ở lại thay vì lướt).
+Chỉ nhập đúng số nền tảng hiển thị; không suy ra từ lượt xem công khai,
+không nhầm với tỷ lệ xem hết và không so ngang ba nền tảng.
+[Xem định nghĩa của YouTube](https://support.google.com/youtube/answer/12220281).
 Số liệu chỉ do bạn tự ghi, không phải thống kê API hoặc doanh thu đã xác
 minh. Nếu file dọc không còn xác minh được, lịch sử vẫn đọc được nhưng
 không ghi mốc mới cho file đó.

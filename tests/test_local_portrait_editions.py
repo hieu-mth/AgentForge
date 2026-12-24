@@ -112,6 +112,7 @@ class LocalPortraitEditionTests(unittest.TestCase):
                     {**payload, "owner_observed": False},
                     {**payload, "post_url": "https://www.tiktok.com.example.test/@fixture/video/123456789"},
                     {**payload, "views": True},
+                    {**payload, "youtube_engaged_views": 1},
                 ):
                     self.assertNotEqual(owner.req("POST", observations, rejected)[0], 200)
                 self.assertFalse(ledger.exists(), "Unverified claims must not initialize a ledger")

@@ -14,9 +14,29 @@ Ràng buộc xuyên suốt:
 Giữ đúng mèo Bắp, căn phòng và hai túi. Không sinh phụ đề, chữ thương hiệu hay logo. Chuyển động tự nhiên ở tốc độ 1×; không kéo chậm hay lặp động tác để đủ thời lượng.
 Hậu kỳ riêng, không phải hành động trong hình: cắt thẳng; đặt hai tiếng soạt theo nhịp bóp túi, ngay trước phản ứng ở Cảnh 2 và Cảnh 6. Không để nhạc che tiếng soạt.`;
 
+const isBapProfile=character=>character?.kind==='animal' &&
+  /^bắp(?:\s+v\d+)?$/iu.test(character.name?.trim().normalize('NFC')??'');
+
+export function isBapSnackBrief(idea) {
+  // The title remains stable when the owner adjusts shots or reloads the local editor.
+  return typeof idea==='string'&&idea.trimStart().split(/\r?\n/,1)[0].trim().normalize('NFC')===
+    'Tên phim: Bắp nghe nhầm tiếng snack';
+}
+
+// Distinguish selecting a profile, having a primary photo, and explicit reference consent.
+export function bapReferenceStatus({idea,loading,error,chosenActors,selected,referenceEnabled}){
+  if(!isBapSnackBrief(idea))return null;
+  if(loading||error)return 'unavailable';
+  const baps=chosenActors.filter(isBapProfile);
+  if(baps.length!==1||chosenActors.length!==1)return 'unbound';
+  const bap=baps[0];
+  if(!bap.reference_pack?.roles?.includes('primary'))return 'no-photo';
+  if(selected?.id!==bap.id||!referenceEnabled)return 'not-enabled';
+  return 'pinned';
+}
+
 export function bapSnackPreset(activeCharacters) {
-  const candidates = activeCharacters.filter(character =>
-    character.kind === 'animal' && /^bắp(?:\s+v\d+)?$/iu.test(character.name?.trim().normalize('NFC') ?? ''));
+  const candidates = activeCharacters.filter(isBapProfile);
   const bap = candidates.length === 1 ? candidates[0] : null;
   return {
     idea: bapSnackScript,
