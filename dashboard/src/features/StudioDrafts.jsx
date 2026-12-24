@@ -9,6 +9,7 @@ import {api,requestError} from '../api.js';
 import {formatMemory,formatVram} from '../environment_format.js';
 import {StudioPreview} from './StudioPreview.jsx';
 import {draftAssetUrls,draftAssetRevision} from './studioDraftAssets.js';
+import {StudioMotionCheck} from './StudioMotionCheck.jsx';
 import {StudioAudioCheck} from './StudioAudioCheck.jsx';
 import {StudioPortrait} from './StudioPortrait.jsx';
 import {StudioStillUpload} from './StudioStillUpload.jsx';
@@ -594,6 +595,8 @@ export function StudioDrafts({mutate,onCharacters}) {
         <Button danger disabled={pending||!playable}
           onClick={()=>run('/'+preview.id+'/reject',previewReview,()=>setOpenedPreview(null))}>Từ chối</Button>
       </>:null}/>
+      {preview.receipt_sha&&<StudioMotionCheck key={preview.video_sha+':'+preview.receipt_sha}
+        draft={preview} mutate={mutate}/>}
       <StudioAudioCheck key={preview.video_sha+':'+preview.receipt_sha} draft={preview} mutate={mutate}
         trackPresent={audioTrack} onRepair={repairSound}/>
       <StudioPortrait key={preview.video_sha+':'+preview.receipt_sha} draft={preview} mutate={mutate}

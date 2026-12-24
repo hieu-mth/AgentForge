@@ -21,6 +21,11 @@ def handle(server, path, request, session=None):
             if not server.allow_external_actions:
                 raise PermissionError("Bật chế độ công cụ local trước khi kiểm tra tiếng.")
             return draft_sound_check.inspect(draft_pipeline._read(parts[4]), request)
+        if len(parts) == 6 and parts[5] == "motion-check":
+            from agentforge.features.film_studio import draft_pipeline, draft_motion_check
+            if not server.allow_external_actions:
+                raise PermissionError("Bật chế độ công cụ local trước khi kiểm tra chuyển động.")
+            return draft_motion_check.inspect(draft_pipeline._read(parts[4]), request)
         storyboard = {
             "storyboard-approve": {"sha256"},
             "storyboard-edit": {"sha256", "index", "description", "image_prompt", "motion_prompt"},
