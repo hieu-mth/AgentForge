@@ -571,6 +571,8 @@ try {
   await starter.click();
   await settings.getByRole('button',{name:'Nạp mẫu',exact:true}).click();
   const starterScript=await starterInput.inputValue();
+  const bapWarning=settings.locator('.studio-bap-reference-status');
+  await bapWarning.getByText(/chưa ghép đúng một hồ sơ/).waitFor();
   if(!starterScript.includes('Bắp nghe nhầm tiếng snack')||(starterScript.match(/^Cảnh [1-6] /gm)??[]).length!==6||starterPayload)
     throw new Error('Preset did not stage six authored scenes without dispatch');
   const sceneRanges=Array.from(starterScript.matchAll(/^Cảnh (\d+) \((\d+)–(\d+) giây\):/gm),
@@ -591,6 +593,7 @@ try {
   await starterInput.waitFor();
   if(await starterInput.inputValue()!==starterScript)
     throw new Error('Loaded preset was not saved as an editable local brief');
+  await bapWarning.getByText(/chưa ghép đúng một hồ sơ/).waitFor();
   await settings.getByRole('button',{name:'Tạo storyboard',exact:true}).click();
   await settings.getByText('Fixture không gọi model',{exact:true}).waitFor();
   if(starterPayload?.idea!==starterScript||starterPayload.seconds!==30||starterPayload.duration_mode!=='manual'||
@@ -598,6 +601,32 @@ try {
     starterPayload.review_images!==true||JSON.stringify(starterPayload.character_ids)!=='[]'||
     'motion_approved' in starterPayload||'character_reference_revision' in starterPayload)
     throw new Error('Preset did not submit explicit 30s controls or tried to approve media');
+  // A bound profile does not silently opt into reference transfer.
+  const fixtureBap={id:'c'.repeat(32),name:'Bắp',kind:'animal',version:1,
+    reference_pack:{revision:3,roles:['primary','left']}};
+  await settings.unroute('**/api/characters');
+  await settings.route('**/api/characters',route=>route.fulfill({json:{characters:[fixtureBap]}}));
+  await settings.reload();
+  await starterInput.waitFor();
+  await starter.click();
+  await settings.getByRole('button',{name:'Nạp mẫu',exact:true}).click();
+  const referenceToggle=settings.getByRole('checkbox',{name:'Dùng ảnh tham chiếu nhân vật (thử nghiệm)',exact:true});
+  await bapWarning.getByText(/chưa bật dùng ảnh tham chiếu/).waitFor();
+  if(await referenceToggle.isChecked())throw new Error('Preset enabled image references without Owner');
+  await referenceToggle.check();
+  await bapWarning.getByText(/Đã chọn ảnh tham chiếu Bắp/).waitFor();
+  await settings.reload();
+  await bapWarning.getByText(/chưa bật dùng ảnh tham chiếu/).waitFor();
+  if(await referenceToggle.isChecked())throw new Error('Reload preserved stale reference opt-in');
+  await referenceToggle.check();
+  await settings.getByRole('button',{name:'Tạo storyboard',exact:true}).click();
+  await settings.getByText('Fixture không gọi model',{exact:true}).waitFor();
+  if(starterPayload?.character_reference_revision!==3||'character_reference_mode' in starterPayload||
+     'character_reference_id' in starterPayload||
+     JSON.stringify(starterPayload?.character_ids)!==JSON.stringify([fixtureBap.id]))
+    throw new Error('Bắp identity test must pin exact selected revision only after opt-in');
+  await settings.unroute('**/api/characters');
+  await settings.route('**/api/characters',route=>route.fulfill({json:{characters:[storyboardProp,storyboardCast,otherCast]}}));
   await settings.unroute(starterRoute);
   await settings.evaluate(()=>localStorage.removeItem('agentforge.studio.video-brief.v1'));
   let draftFixture=null;

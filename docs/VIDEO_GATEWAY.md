@@ -18,4 +18,11 @@ URL gốc ví dụ: `https://video.example.com/v1`. Chỉ HTTPS cổng 443, DNS 
 - `GET /jobs/{id}` trả HTTP 200 và cùng `id`/`model`, thêm `status` là `processing`, `failed` hoặc `completed`. Với `completed`, thêm `video_url` là URL HTTPS tải MP4 công khai hoặc có chữ ký, không cần Bearer header và không redirect. Chỉ báo hoàn thành khi video tải được, landscape, và đủ số giây đã yêu cầu.
 - Studio chuẩn hóa hình sang 1280×720/24 fps, kiểm tra thời lượng, giải mã và ghi SHA trước khi ghép timeline. Không giữ audio gốc của gateway trong tuyến này; dùng Audio Director hoặc WAV hậu kỳ. Khi POST chưa rõ có thu phí hay không, Studio giữ ledger để đối soát, không tự gửi lại.
 
+Prompt chuyển động mới ưu tiên động tác, các mốc bố cục cố định và trạng thái
+đầu/cuối trong giới hạn adapter thực tế. Tuyến chỉ văn bản cần thêm mô tả
+hình ảnh; tuyến dùng ảnh nguồn không lặp lại toàn bộ prompt tạo ảnh.
+Với model giới hạn ngắn, diễn đạt súc tích phần hành động và trạng thái vì
+nội dung dài có thể bị rút gọn. Job đã bị từ chối chỉ được thử lại khi
+payload khớp đúng mã băm đã lưu, kể cả payload cũ trước khi đổi cách tạo prompt.
+
 Xem [Cloud video](CLOUD_VIDEO.md) về duyệt, ngân sách và đối soát.

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {api, onAuthExpired, requestError} from '../src/api.js';
+import {bapSnackPreset,bapReferenceStatus} from '../src/features/studioBriefPresets.js';
 
 test('401 is global, 403 is not auth expiry, and stale GET cannot resurrect Owner data',async()=>{
   const original=globalThis.fetch;
@@ -53,4 +54,22 @@ test('HTML fallback with HTTP 200 is a terminal API error, not a connected dashb
     globalThis.fetch=async()=>new Response('<html>synthetic fallback</html>',{status:200});
     await assert.rejects(api('/api/session'),error=>error.code==='INVALID_API_RESPONSE');
   } finally {globalThis.fetch=original;}
+});
+
+test('Bắp preset distinguishes manual cast, primary reference and opt-in after edits',()=>{
+  const bap={id:'bap',name:'Bắp v2',kind:'animal',reference_pack:{revision:2,roles:['primary','left']}};
+  const other={id:'other',name:'Miu',kind:'animal',reference_pack:{revision:1,roles:['primary']}};
+  const preset=bapSnackPreset([bap,other]);
+  assert.deepEqual(preset.characterIds,['bap']);
+  assert.deepEqual(bapSnackPreset([bap,{...bap,id:'other-bap'}]).characterIds,[]);
+  const state={idea:preset.idea+'\nChỉnh nhịp cảnh.',chosenActors:[bap],selected:bap,referenceEnabled:false};
+  assert.equal(bapReferenceStatus(state),'not-enabled');
+  assert.equal(bapReferenceStatus({...state,referenceEnabled:true}),'pinned');
+  assert.equal(bapReferenceStatus({...state,selected:other,referenceEnabled:true}),'not-enabled');
+  assert.equal(bapReferenceStatus({...state,chosenActors:[bap,other]}),'unbound');
+  assert.equal(bapReferenceStatus({...state,chosenActors:[{...bap,reference_pack:{roles:['sheet']}}]}),'no-photo');
+  assert.equal(bapReferenceStatus({...state,chosenActors:[]}),'unbound');
+  assert.equal(bapReferenceStatus({...state,loading:true}),'unavailable');
+  assert.equal(bapReferenceStatus({...state,error:new Error()}),'unavailable');
+  assert.equal(bapReferenceStatus({...state,idea:'Video khác'}),null);
 });

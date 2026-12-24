@@ -110,6 +110,7 @@ def _db(path=DB, *, create=False):
           edition_id TEXT NOT NULL, video_sha TEXT NOT NULL,
           platform TEXT NOT NULL, post_id TEXT NOT NULL, post_url TEXT NOT NULL,
           observation_date TEXT NOT NULL, views INTEGER, entered_at TEXT NOT NULL,
+          youtube_engaged_views INTEGER, youtube_stayed_to_watch_pct REAL,
           PRIMARY KEY(platform,post_id,observation_date));
         CREATE INDEX IF NOT EXISTS portrait_observations_edition
           ON portrait_observations(edition_id,observation_date);

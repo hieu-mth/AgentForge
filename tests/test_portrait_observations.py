@@ -1,7 +1,9 @@
 """Manual observation schema with an isolated SQLite store."""
 
+import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
@@ -66,3 +68,48 @@ class PortraitObservationsTests(unittest.TestCase):
             with patch.object(local_portrait_editions, "inspect", side_effect=AssertionError("No file reads")):
                 self.assertEqual(observations.history(first, db_path=db)["observations"], [entry])
                 self.assertEqual(observations.history(second, db_path=db)["observations"], [])
+
+    def test_youtube_metrics_legacy_read_and_transactional_migration(self):
+        ident, sha = "p-"+"a"*64, "c"*64
+        old = (datetime.now(timezone.utc).date()-timedelta(days=1)).isoformat()
+        today = datetime.now(timezone.utc).date().isoformat()
+        link = "https://www.youtube.com/shorts/A9lB-MC_2D3"
+        base = {"ack": "RECORD_OWNER_PORTRAIT_OBSERVATION", "owner_observed": True,
+                "video_sha": sha, "platform": "youtube", "post_url": link,
+                "date": today, "views": 10}
+        with tempfile.TemporaryDirectory() as folder:
+            db = Path(folder)/"old.sqlite"
+            with closing(sqlite3.connect(db)) as conn, conn:
+                conn.execute("""CREATE TABLE portrait_observations(
+                    edition_id TEXT NOT NULL, video_sha TEXT NOT NULL, platform TEXT NOT NULL,
+                    post_id TEXT NOT NULL, post_url TEXT NOT NULL, observation_date TEXT NOT NULL,
+                    views INTEGER, entered_at TEXT NOT NULL,
+                    PRIMARY KEY(platform,post_id,observation_date))""")
+                conn.execute("INSERT INTO portrait_observations VALUES(?,?,?,?,?,?,?,?)",
+                    (ident, sha, "youtube", "A9lB-MC_2D3", "https://www.youtube.com/watch?v=A9lB-MC_2D3",
+                     old, None, old+"T00:00:00+00:00"))
+            before = db.read_bytes()
+            legacy = observations.history(ident, db_path=db)["observations"][0]
+            self.assertIsNone(legacy["youtube_engaged_views"])
+            self.assertIsNone(legacy["youtube_stayed_to_watch_pct"])
+            self.assertEqual(db.read_bytes(), before, "Read may not migrate an old ledger")
+            with patch.object(local_portrait_editions, "inspect", return_value={"video_sha": sha}):
+                for invalid in (
+                    {"youtube_engaged_views": True}, {"youtube_engaged_views": -1},
+                    {"youtube_stayed_to_watch_pct": True}, {"youtube_stayed_to_watch_pct": 100.01},
+                    {"youtube_stayed_to_watch_pct": float("nan")}, {"youtube_stayed_to_watch_pct": float("inf")},
+                    {"youtube_stayed_to_watch_pct": "42"},
+                    {"platform": "tiktok", "post_url": "https://www.tiktok.com/@fixture/video/123456789",
+                     "youtube_stayed_to_watch_pct": 0},
+                ):
+                    with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                        observations.record(ident, {**base, **invalid}, db_path=db)
+                self.assertEqual(db.read_bytes(), before, "Invalid metrics may not initialize or migrate ledger")
+                new = observations.record(ident, {**base, "youtube_engaged_views": 0,
+                    "youtube_stayed_to_watch_pct": 63.25}, db_path=db)
+                self.assertEqual(new["youtube_engaged_views"], 0)
+                self.assertEqual(new["youtube_stayed_to_watch_pct"], 63.25)
+                self.assertFalse(new["revenue_verified"])
+                with self.assertRaisesRegex(ValueError, "không ghi đè"):
+                    observations.record(ident, {**base, "youtube_engaged_views": 4}, db_path=db)
+            self.assertEqual(observations.history(ident, db_path=db)["observations"], [new, legacy])

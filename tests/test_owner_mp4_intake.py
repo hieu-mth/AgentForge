@@ -187,12 +187,15 @@ class OwnerMP4IntakeTests(OwnerHttpFixture):
         today = datetime.now(timezone.utc).date()
         observation = {"ack": "RECORD_OWNER_PORTRAIT_OBSERVATION", "owner_observed": True,
             "video_sha": sha, "platform": "youtube", "post_url": "https://youtu.be/A9lB-MC_2D3",
-            "date": (today-timedelta(days=1)).isoformat(), "views": 0}
+            "date": (today-timedelta(days=1)).isoformat(), "views": 0,
+            "youtube_engaged_views": 0, "youtube_stayed_to_watch_pct": 53.25}
         self.assertEqual(self.req("POST", observations, observation)[0], 400)
         self.assertEqual(self.req("GET", SHELF+"/"+ident)[:2], (200, edition))
         code, observed, _ = self.req("POST", observations, observation)
         self.assertEqual(code, 200, observed)
         self.assertEqual(observed["views"], 0)
+        self.assertEqual(observed["youtube_engaged_views"], 0)
+        self.assertEqual(observed["youtube_stayed_to_watch_pct"], 53.25)
         mp4 = owner_mp4._target(ident) / "clip.mp4"
         mp4.write_bytes(clip[:-1]+bytes([clip[-1]^1]))  # Same-size substitution.
         self.assertEqual(self.raw(path=edition["preview_url"], method="GET")[0], 404)

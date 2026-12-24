@@ -386,7 +386,7 @@ def run_shot(scene, index, prepared, profile, save, cancelled, *, dispatch_guard
                 raise ValueError("Draft cancelled before motion dispatch")
         try:
             motion_comfy.submit_shot(film_slug=slug, shot_id=f"sh-{index+1:05d}", plan_sha=plan_sha,
-                prompt=draft_continuity.prompt(scene, image_input=False) if not is_i2v else draft_continuity.prompt(scene),
+                prompt=draft_continuity.production_prompt(scene, image_input=is_i2v, limit=motion_comfy.MAX_PROMPT_CHARS),
                 workflow_path=workflow, workflow_sha=digest, seed=scene.get("motion_seed", 42+index), confirmed=True,
                 **source,
                 ltx_encoder=Path(profile["motion_encoder"]), confirm_ltx_gate_b=True, on_reserved=reserve,

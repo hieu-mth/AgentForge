@@ -136,3 +136,71 @@ def prompt(scene, *, image_input=True, limit=1100):
         boundary += "Continue from supplied frame without replaying the previous action. "
     # Bound the adapter prompt; retain the authored motion and boundary before optional notes.
     return (prefix + text + boundary + notes)[:1100]
+
+def production_prompt(scene, *, image_input, limit, native_audio=False):
+    """Allocate the actual adapter budget to motion and continuity before optional detail.
+
+    A source frame already establishes the visual composition. A text-only
+    request, by contrast, must also retain a description of the scene.
+    Keep the previous compiler in prompt() for exact rejected-job retries.
+    """
+    plan = scene.get("continuity_plan")
+    header = "Animate the supplied frame." if image_input else "Generate the shot."
+    if plan and plan["transition"] == "CONTINUE":
+        header += " Continue from that frame; do not replay."
+    else:
+        header += " Natural motion; keep subject identity."
+    if native_audio and not scene.get("audio"):
+        header += " No invented dialogue."
+    if scene.get("blocking_map"):
+        cells = scene["blocking_map"]
+        anchors = "; ".join(f"{cell} [{cells[cell]}]" for cell in blocking_map.CELLS if cell in cells)
+        header += " Set coordinates, not screen: " + anchors + ". Preserve placement except scripted moves."
+    # Weight core content first. Each allocated slice consumes its heading as
+    # well; shorter fields return budget to the others instead of wasting it.
+    fields = [("Action", scene.get("motion_prompt") or scene["description"], 4)]
+    if not image_input and scene.get("image_prompt"):
+        fields.append(("Scene", scene["image_prompt"], 3))
+    if plan:
+        fields.extend([("Start", plan["start_state"], 1), ("End", plan["end_state"], 2)])
+    if native_audio and scene.get("audio"):
+        fields.append(("Audio; no invented dialogue", scene["audio"], 1))
+    if scene.get("scene_notes"):
+        fields.append(("Notes", scene["scene_notes"], 0))
+    fields = [(name, text.strip(), weight) for name, text, weight in fields if text.strip()]
+    core = [(name, text, weight) for name, text, weight in fields if weight]
+    optional = [(name, text, weight) for name, text, weight in fields if not weight]
+    remaining = limit - len(header) - sum(len(name)+3 for name, _, _ in core)
+    if remaining < len(core):
+        raise ValueError("Prompt limit cannot retain motion and fixed scene constraints.")
+    allocations = [1] * len(core)
+    remaining -= len(core)
+    # Use weighted round-robin; preserve room for start/end and scene description
+    # rather than allowing a 600-character action to erase all later sections.
+    order = [index for index, (_, _, weight) in enumerate(core) for _ in range(weight)]
+    while remaining and any(size < len(text) for size, (_, text, _) in zip(allocations, core)):
+        for index in order:
+            if remaining and allocations[index] < len(core[index][1]):
+                allocations[index] += 1
+                remaining -= 1
+    def fit(text, size):
+        if len(text) <= size:
+            return text
+        part = text[:size]
+        # Prefer a complete word when one fits, otherwise retain a short prefix.
+        cut = part.rsplit(" ", 1)
+        return (cut[0] if len(cut) == 2 and cut[0] else part).rstrip()
+    parts = [header]
+    for size, (name, text, _) in zip(allocations, core):
+        # Keep a complete approved action description when the detailed motion
+        # prompt would otherwise end mid-phrase under a small model's limit.
+        description = scene["description"].strip()
+        if (name == "Action" and len(text) > size and 0 < len(description) <= size
+                and not any(mark in text[:size] for mark in ".!?")):
+            text = description
+        parts.append(f"{name}: {fit(text, size)}")
+    for name, text, _ in optional:
+        room = limit - len(" ".join(parts)) - len(name) - 3
+        if room > 0:
+            parts.append(f"{name}: {fit(text, room)}")
+    return " ".join(parts)

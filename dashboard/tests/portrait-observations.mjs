@@ -5,6 +5,7 @@ export async function checkPortraitObservations(browser,origin){
   const path='/api/publishing/local-portraits';
   const editionId='p-'+'a'.repeat(64),staleId='p-'+'b'.repeat(64),sha='c'.repeat(64),oldSha='d'.repeat(64);
   const direct='https://www.tiktok.com/@example/video/123456789';
+  const short='https://www.youtube.com/shorts/A9lB-MC_2D3';
   const stored={edition_id:staleId,video_sha:oldSha,platform:'tiktok',post_url:direct,
     observation_date:'2026-11-09',entered_at:'2026-11-09T02:00:00Z',views:18,
     owner_reported:true,platform_api_verified:false,revenue_verified:false};
@@ -18,13 +19,19 @@ export async function checkPortraitObservations(browser,origin){
       if(request.method()==='POST'){
         if(name!==path+'/'+editionId+'/observations')throw new Error('Unexpected action '+name);
         const body=request.postDataJSON();
-        if(request.headers()['x-csrf-token']!=='fixture'||body.video_sha!==sha||body.platform!=='tiktok'||
-          body.post_url!==direct||body.ack!=='RECORD_OWNER_PORTRAIT_OBSERVATION'||body.owner_observed!==true||
+        const youtube=posts.length===2;
+        if(request.headers()['x-csrf-token']!=='fixture'||body.video_sha!==sha||
+          body.platform!==(youtube?'youtube':'tiktok')||
+          body.post_url!==(youtube?short:direct)||body.ack!=='RECORD_OWNER_PORTRAIT_OBSERVATION'||body.owner_observed!==true||
           body.views!==(posts.length===0?null:0)||body.date!==(posts.length===0?'2026-11-09':'2026-11-10'))
           throw new Error('Observation must bind exactly the selected SHA, explicit post and known/unknown views');
+        if(youtube?(body.youtube_engaged_views!==0||body.youtube_stayed_to_watch_pct!==63.25):
+          ('youtube_engaged_views' in body||'youtube_stayed_to_watch_pct' in body))
+          throw new Error('YouTube engagement fields must be explicit and platform-specific');
         posts.push(body);
         const row={...stored,edition_id:editionId,platform:body.platform,video_sha:sha,post_url:body.post_url,
-          observation_date:body.date,views:body.views};
+          observation_date:body.date,views:body.views,
+          youtube_engaged_views:body.youtube_engaged_views??null,youtube_stayed_to_watch_pct:body.youtube_stayed_to_watch_pct??null};
         rows.unshift(row);
         return route.fulfill({json:row});
       }
@@ -77,6 +84,26 @@ export async function checkPortraitObservations(browser,origin){
     await save.click();
     await panel.getByText('0 lượt xem',{exact:true}).waitFor();
     await panel.getByText('Chưa có số liệu lượt xem',{exact:true}).waitFor();
+    assert.equal(await panel.getByRole('spinbutton',{name:'Engaged views',exact:true}).count(),0);
+    async function choosePlatform(name){
+      await platform.click();
+      await page.locator('.ant-select-dropdown:visible').getByRole('option',{name,exact:true}).click();
+    }
+    await choosePlatform('YouTube');
+    const engaged=panel.getByRole('spinbutton',{name:'Engaged views',exact:true});
+    const stayed=panel.getByRole('spinbutton',{name:'Stayed to watch (%)',exact:true});
+    await engaged.fill('8');await stayed.fill('4.5');
+    await choosePlatform('TikTok');
+    await engaged.waitFor({state:'detached'});
+    await stayed.waitFor({state:'detached'});
+    assert.equal(await engaged.count(),0);
+    await choosePlatform('YouTube');
+    assert.equal(await engaged.inputValue(),'');
+    assert.equal(await stayed.inputValue(),'');
+    await url.fill(short);
+    await views.fill('0');await engaged.fill('0');await stayed.fill('63.25');
+    await checked.check();await save.click();
+    await panel.getByText('0 Engaged views · 63,25% Stayed to watch',{exact:true}).waitFor();
     for(const [width,height] of [[320,650],[390,844],[640,410],[1280,900]]){
       await page.setViewportSize({width,height});
       if(await panel.evaluate(node=>node.scrollWidth>node.clientWidth+1||document.documentElement.scrollWidth>innerWidth+1))
@@ -87,7 +114,7 @@ export async function checkPortraitObservations(browser,origin){
     await panel.getByText('18 lượt xem',{exact:true}).waitFor();
     await panel.getByText('Không xác minh được MP4 dọc để ghi mốc mới.',{exact:true}).waitFor();
     assert.equal(await save.count(),0);
-    assert.equal(posts.length,2);
+    assert.equal(posts.length,3);
     assert.deepEqual(outside,[]);
     console.log('Manual portrait observations: explicit SHA and URL, blank ≠ zero, stale history read-only at 320px: PASS');
   }finally{await page.close();}

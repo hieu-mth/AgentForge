@@ -3,7 +3,7 @@ import {Alert,Button,Card,Checkbox,Form,Input,Popconfirm,Select,Space} from 'ant
 import {NumberField} from '../components/NumberField.jsx';
 import {useResource} from '../use_resource.jsx';
 import {videoModes,durationBounds} from './studioDuration.js';
-import {BAP_SNACK_SECONDS,bapSnackPreset} from './studioBriefPresets.js';
+import {BAP_SNACK_SECONDS,bapSnackPreset,bapReferenceStatus} from './studioBriefPresets.js';
 
 const editorKey='agentforge.studio.video-brief.v1';
 const briefDefaults={idea:'',durationMode:'auto',targetSeconds:12,ratio:'9:16',mode:'motion',routeStrategy:'assigned',reviewImages:true,casting:'auto',characterIds:[],subjectIds:[]};
@@ -31,7 +31,6 @@ export function StudioBriefForm({hub,blocked,submitting,waiting,onCharacters,onS
   const values=Form.useWatch([],form)??initialBrief;
   const moving=(Form.useWatch('mode',form)??initialBrief.mode)==='motion';
   const casting=Form.useWatch('casting',form)??initialBrief.casting;
-  const [presetApplied,setPresetApplied]=useState(false);
   const hasText=Boolean(values.idea?.trim());
   const limit=hub.data?.production_options?.brief_limit;
   const characterCount=Array.from(values.idea??'').length;
@@ -58,6 +57,15 @@ export function StudioBriefForm({hub,blocked,submitting,waiting,onCharacters,onS
   ];
   const mode=modes.find(option=>option.value===referenceMode)?.disabled?'standard':referenceMode;
   const referenceEnabled=useReference&&referenceReady;
+  const bapStatus=bapReferenceStatus({idea:values.idea,loading:characters.loading,error:characters.error,
+    chosenActors,selected,referenceEnabled});
+  const bapMessages={
+    unavailable:'Chưa đọc được hồ sơ Bắp. Kiểm tra thư viện trước khi thử nhận diện.',
+    unbound:'Mẫu Bắp chưa ghép đúng một hồ sơ mèo Bắp. Chọn thủ công một hồ sơ trong thư viện.',
+    'no-photo':'Đã chọn Bắp nhưng hồ sơ chưa có ảnh chân dung chính. Bổ sung ảnh trước khi thử nhận diện.',
+    'not-enabled':'Đã chọn hồ sơ Bắp nhưng chưa bật dùng ảnh tham chiếu. Kịch bản có thể tạo, nhưng chưa thử đúng nhận diện Bắp.',
+    pinned:'Đã chọn ảnh tham chiếu Bắp cho storyboard. Chỉ dùng ở tuyến tạo ảnh hỗ trợ; kiểm tra ảnh nguồn trước khi duyệt chuyển động.',
+  };
   function persistBrief(next){
     try {localStorage.setItem(editorKey,JSON.stringify(next));setSaveFailed(false);}
     catch {setSaveFailed(true);}
@@ -68,11 +76,9 @@ export function StudioBriefForm({hub,blocked,submitting,waiting,onCharacters,onS
     setUseReference(false);
     setReferenceActor(null);
     setReferenceMode('standard');
-    setPresetApplied(true);
     persistBrief(next);
   }
   function resetBrief(){
-    setPresetApplied(false);
     form.setFieldsValue(briefDefaults);
     setUseReference(false);
     setReferenceActor(null);
@@ -96,7 +102,6 @@ export function StudioBriefForm({hub,blocked,submitting,waiting,onCharacters,onS
           setReferenceActor(null);
           setReferenceMode('standard');
         }
-        setPresetApplied(false);
         persistBrief(next);
       }}>
       <Space wrap size="small">
@@ -108,9 +113,8 @@ export function StudioBriefForm({hub,blocked,submitting,waiting,onCharacters,onS
         </Popconfirm>
         <span className="env-muted">Chỉ điền mẫu, không gọi model.</span>
       </Space>
-      {presetApplied&&<Alert type="info" showIcon message={casting==='none'
-        ?'Đã nạp mẫu. Chưa ghép hồ sơ Bắp; chọn thủ công nếu cần thử đúng diện mạo.'
-        :'Đã nạp mẫu với hồ sơ Bắp. Kiểm tra thiết lập rồi bấm Tạo storyboard.'}/>}
+      {bapStatus&&<Alert className="studio-bap-reference-status" type={bapStatus==='pinned'?'info':'warning'}
+        showIcon message={bapMessages[bapStatus]}/>}
       <Form.Item className="draft-editor-field" label="Nội dung video" name="idea"
         rules={[{required:true,whitespace:true,message:'Nhập ý tưởng hoặc kịch bản video.'},
           {validator:(_,value)=>Number.isInteger(limit)&&Array.from(value??'').length<=limit?Promise.resolve():
