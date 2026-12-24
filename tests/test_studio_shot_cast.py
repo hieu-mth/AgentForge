@@ -100,10 +100,16 @@ class ShotCastTests(unittest.TestCase):
         self.owner.server.allow_external_actions = True
         fit_status, fit, _ = self.owner.req("GET", self.endpoint + "/motion-fit")
         self.assertEqual(fit_status, 200, fit)
-        approve = {"sha256": corrected["storyboard_sha"], "fit_sha": fit["fit_sha"]}
-        self.assertEqual(self.post("storyboard-approve", {**approve, "sha256": self.job["storyboard_sha"]})[0], 409)
+        self.assertEqual(fit["reference_check"]["status"], "BLOCKED")
+        self.assertNotIn("fit_sha", fit)
+        self.read_ref.assert_not_called()
         with patch.object(draft.studio_runtime, "image_adapter") as adapter:
             adapter.return_value.output_limits.return_value = {"reference_probe_max_images": 1}
+            fit_status, fit, _ = self.owner.req("GET", self.endpoint + "/motion-fit")
+            self.assertEqual(fit_status, 200, fit)
+            self.assertEqual(fit["reference_check"]["status"], "MATCH")
+            approve = {"sha256": corrected["storyboard_sha"], "fit_sha": fit["fit_sha"]}
+            self.assertEqual(self.post("storyboard-approve", {**approve, "sha256": self.job["storyboard_sha"]})[0], 409)
             status, queued = self.post("storyboard-approve", approve)
             self.assertEqual(status, 200, queued)
             self.assertEqual(queued["status"], "QUEUED")
