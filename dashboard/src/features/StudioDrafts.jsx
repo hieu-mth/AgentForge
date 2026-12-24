@@ -450,9 +450,17 @@ export function StudioDrafts({mutate,onCharacters}) {
         setError(null);
         setStillUpload({id:reviewing.id,index,sha:reviewing.image_review_sha});
       }:null}
+      onStillIdentityReview={reviewing.status==='IMAGE_REVIEW'?index=>modal.confirm({
+        title:'AI đối chiếu ảnh nguồn cảnh '+(index+1)+'?',
+        content:'AI kiểm tra ảnh nguồn với ảnh nhận diện đã khóa cho cảnh này. Nếu model vision được phân công là cloud, hai loại ảnh này và mô tả cảnh sẽ được gửi đến model đó, có thể tính phí. Kết quả chỉ là gợi ý, không tự duyệt hoặc tạo video.',
+        okText:'Đối chiếu bằng AI',cancelText:'Hủy',
+        onOk:()=>run('/'+reviewing.id+'/still-identity-review',{index,sha256:reviewing.image_review_sha,allow_cloud:true}),
+      }):null}
       onApproveImages={reviewing.status==='IMAGE_REVIEW'?()=>modal.confirm({
         title:'Duyệt bộ ảnh nguồn này?',
-        content:'Chỉ tiếp tục nếu đã kiểm tra đúng nhân vật, đạo cụ và bối cảnh của các cảnh dùng ảnh nguồn. Bước tiếp theo có thể gọi model video theo ngân sách đã duyệt.',
+        content:(Object.values(reviewing.still_identity_reviews??{}).some(report=>report.image_review_sha===reviewing.image_review_sha&&report.verdict==='FAIL')?
+          'AI đã báo sai khác ở ảnh nguồn. Nếu vẫn chọn duyệt, bạn chấp nhận các ảnh hiện tại. ':'')+
+          'Chỉ tiếp tục nếu đã kiểm tra đúng nhân vật, đạo cụ và bối cảnh của các cảnh dùng ảnh nguồn. Bước tiếp theo có thể gọi model video theo ngân sách đã duyệt.',
         okText:'Duyệt và tạo chuyển động',cancelText:'Kiểm tra lại',
         onOk:()=>run('/'+reviewing.id+'/images-approve',{sha256:reviewing.image_review_sha},()=>setStoryboardSelection(null)),
       }):null}

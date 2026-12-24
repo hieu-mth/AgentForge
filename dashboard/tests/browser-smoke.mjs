@@ -846,9 +846,21 @@ try {
         scenes:[{...first,image_origin:{model:'fixture-image-v1',provider:'agnes',sha256:first.asset}},...draftFixture.board.scenes.slice(1)]}};
     return route.fulfill({json:draftFixture});
   });
-  let imageApprovalPosts=0, localStillPosts=0;
+  let imageApprovalPosts=0, localStillPosts=0, stillIdentityPosts=0;
   const ownerPhoto=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aL4sAAAAASUVORK5CYII=','base64');
   await settings.route('**/api/film/drafts/*/scene-0?*',route=>route.fulfill({contentType:'image/png',body:ownerPhoto}));
+  await settings.route('**/api/film/drafts/*/still-identity-review',route=>{
+    const body=route.request().postDataJSON();
+    if(body.index!==0||body.sha256!==draftFixture.image_review_sha||body.allow_cloud!==true)
+      throw new Error('Identity review was not bound to exact still receipt and explicit cloud consent');
+    stillIdentityPosts++;
+    const candidate=draftFixture.board.scenes[0];
+    draftFixture={...draftFixture,still_identity_reviews:{[candidate.shot_id]:{
+      image_review_sha:draftFixture.image_review_sha,asset_sha:candidate.asset,verdict:'FAIL',
+      summary:'Sai loài trong ảnh mẫu',issues:['Mẫu mô phỏng sai loài'],repair_hint:'Đối chiếu lại ảnh',model_id:'fixture-vision',
+    }}};
+    return route.fulfill({json:draftFixture});
+  });
   await settings.route('**/api/film/drafts/*/images-replace',route=>{
     const body=route.request().postDataJSON();
     if(body.index!==0||body.sha256!==draftFixture.image_review_sha||body.data_base64!==ownerPhoto.toString('base64'))
@@ -1131,6 +1143,16 @@ try {
      await comparisonStill.getAttribute('src')!==expectedStill+draftFixture.board.scenes[0].asset||
      await imageComparison.getByRole('img').count()!==2||localStillPosts||imageApprovalPosts)
     throw new Error('Image review did not compare exactly the pinned angle and candidate without writing');
+  const identityButton=storyboardDialog.getByRole('button',{name:'AI đối chiếu ảnh nguồn',exact:true});
+  await identityButton.click();
+  const identityConfirm=settings.getByRole('dialog',{name:'AI đối chiếu ảnh nguồn cảnh 1?',exact:true});
+  await identityConfirm.getByRole('button',{name:'Hủy',exact:true}).click();
+  if(stillIdentityPosts)throw new Error('Cancelled identity review submitted images');
+  await identityButton.click();
+  await identityConfirm.getByRole('button',{name:'Đối chiếu bằng AI',exact:true}).click();
+  const identityReport=storyboardDialog.getByText('AI đối chiếu ảnh nguồn · Có sai khác',{exact:true});
+  await identityReport.waitFor();
+  if(stillIdentityPosts!==1||imageApprovalPosts)throw new Error('Identity review should not dispatch motion');
   await storyboardDialog.getByRole('button',{name:'Tạo lại ảnh',exact:true}).waitFor();
   await storyboardDialog.getByText('Chi tiết AI',{exact:true}).click();
   await storyboardDialog.getByText('fixture-image-v1',{exact:true}).waitFor();
@@ -1147,6 +1169,7 @@ try {
   await photoDialog.waitFor({state:'hidden'});
   if(uploadViewport)await settings.setViewportSize(uploadViewport);
   await imageComparison.getByText('Ảnh do bạn chọn',{exact:true}).waitFor();
+  await identityReport.waitFor({state:'hidden'});
   if(await comparisonRef.getAttribute('src')!==expectedRef||
      await comparisonStill.getAttribute('src')!==expectedStill+'owner-image-fixture')
     throw new Error('Selecting a local still replaced the pinned comparison reference or left the old still');

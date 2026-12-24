@@ -23,19 +23,18 @@ def sample_indices(scenes, index):
     return list(dict(points).items())
 
 
-def _sheet(items):
+def _sheet(items, *, size=(320, 180)):
     try:
         from PIL import Image, ImageDraw, ImageOps
     except ImportError:
         raise ValueError("Install the media extra to review video frames") from None
     cols = 2
-    size = (320, 180)
-    cell_height = 204
+    cell_height = size[1] + 24
     canvas = Image.new("RGB", (cols * size[0], ((len(items)+1)//2) * cell_height), "#242424")
     draw = ImageDraw.Draw(canvas)
     for i, (payload, label) in enumerate(items):
         with Image.open(io.BytesIO(payload)) as source:
-            image = ImageOps.contain(source.convert("RGB"), size)
+            image = ImageOps.contain(ImageOps.exif_transpose(source).convert("RGB"), size)
         x, y = i % cols * size[0], i // cols * cell_height
         draw.text((x+6, y+4), label, fill="white")
         canvas.paste(image, (x+(size[0]-image.width)//2, y+22+(size[1]-image.height)//2))

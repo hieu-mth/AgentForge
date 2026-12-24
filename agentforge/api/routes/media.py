@@ -38,11 +38,11 @@ def handle(server, path, request, session=None):
             "storyboard-continuity": {"sha256"},
             "storyboard-blocking": {"sha256", "shot_ids", "cells"},
         }
-        if len(parts) != 6 or parts[5] not in {"approve", "reject", "images-approve", "images-replace", "resume", "cancel", "delete", "visual-review", "visual-review-batch", "cloud-reconcile", "cloud-rejected", *storyboard}:
+        if len(parts) != 6 or parts[5] not in {"approve", "reject", "images-approve", "images-replace", "resume", "cancel", "delete", "visual-review", "visual-review-batch", "still-identity-review", "cloud-reconcile", "cloud-rejected", *storyboard}:
             raise ValueError("Unknown draft action")
         from agentforge.features.film_studio import draft_pipeline
         identifier, action = parts[4:]
-        if action in {"resume", "images-approve", "storyboard-approve", "storyboard-rewrite", "storyboard-continuity", "storyboard-audio-direct", "storyboard-quality-repair", "visual-review", "visual-review-batch", "cloud-reconcile", "cloud-rejected"} and not server.allow_external_actions:
+        if action in {"resume", "images-approve", "storyboard-approve", "storyboard-rewrite", "storyboard-continuity", "storyboard-audio-direct", "storyboard-quality-repair", "visual-review", "visual-review-batch", "still-identity-review", "cloud-reconcile", "cloud-rejected"} and not server.allow_external_actions:
             raise PermissionError("Draft production requires external-tools mode")
         required = {"sha256"} if action in {"approve", "reject", "images-approve"} else storyboard.get(action, set())
         if action == "images-replace":
@@ -51,6 +51,8 @@ def handle(server, path, request, session=None):
             required = {"sha256", "motion_job", "provider_id", "request_sha", "owner_matched"}
         if action == "cloud-rejected":
             required = {"sha256", "motion_job", "request_sha", "provider_request_id", "owner_confirmed_rejected"}
+        if action == "still-identity-review":
+            required = {"sha256", "index", "allow_cloud"}
         if action == "visual-review":
             required = {"sha256", "video_sha", "index", "allow_cloud"}
         if action == "visual-review-batch":
