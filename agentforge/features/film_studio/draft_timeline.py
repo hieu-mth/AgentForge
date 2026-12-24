@@ -2,6 +2,7 @@
 import hashlib
 import json
 import math
+import re
 from agentforge.features.film_studio import studio_runtime
 from agentforge.features.film_studio.studio_runtime import LEGACY_MOTION_OUTPUT
 
@@ -219,6 +220,39 @@ def digest(job):
     encoded = json.dumps(snapshot(job), sort_keys=True, ensure_ascii=False, separators=(",", ":"))
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
+
+def historical_motion(job, version_sha, shot_id, motion_sha):
+    """Resolve only a saved version's exact shot checkpoint and pinned adapter."""
+    if not (re.fullmatch(r"[a-f0-9]{64}", version_sha)
+            and re.fullmatch(r"[a-f0-9]{32}", shot_id)
+            and re.fullmatch(r"[a-f0-9]{64}", motion_sha)):
+        raise ValueError("Invalid historical clip identity")
+    matches = [entry for entry in job.get("storyboard_history", []) if entry.get("sha256") == version_sha]
+    if len(matches) != 1:
+        raise ValueError("Historical storyboard unavailable")
+    entry = matches[0]
+    original = entry["storyboard"]
+    encoded = json.dumps(original, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    if hashlib.sha256(encoded.encode("utf-8")).hexdigest() != version_sha:
+        raise ValueError("Historical storyboard hash mismatch")
+    indexes = [i for i, scene in enumerate(original["scenes"]) if scene.get("shot_id") == shot_id]
+    checkpoints = entry["checkpoints"]
+    if len(indexes) != 1 or len(checkpoints) != len(original["scenes"]):
+        raise ValueError("Historical shot unavailable")
+    pin = checkpoints[indexes[0]]
+    if (pin.get("shot_id") != shot_id or pin.get("motion_sha") != motion_sha
+            or not re.fullmatch(r"[a-f0-9]{32}", pin.get("motion_job") or "")):
+        raise ValueError("Historical motion checkpoint mismatch")
+    # Refuse historical receipts without an explicit adapter; never substitute
+    # today's model assignment or assume a legacy clip came from local motion.
+    identity = original.get("motion_plan")
+    version = original.get("version")
+    if (not isinstance(identity, dict) or not identity.get("adapter") or type(version) is not int
+            or type(job.get("storyboard_version")) is not int or not 1 <= version < job["storyboard_version"]):
+        raise ValueError("Historical motion adapter unavailable")
+    motion = studio_runtime.motion_artifacts({"motion_plan": identity})
+    motion.require_clip_owner(pin, job["id"], version)
+    return motion, pin
 
 def _caption_cues(scenes, fps):
     from agentforge.features.film_studio.production import _srt_clock

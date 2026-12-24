@@ -77,6 +77,16 @@ def dispatch(self, route):
             if "v" in query and query["v"] != [hashlib.sha256(image).hexdigest()]:
                 return self._reply(409, {"error": "Ảnh đã thay đổi. Hãy tải lại."})
             return self._reply(200, image, mime="image/png")
+        if leaf.startswith("history-motion-"):
+            from agentforge.features.film_studio import draft_timeline
+            try:
+                version_sha, shot_id, motion_sha = leaf.removeprefix("history-motion-").split("-")
+                motion, scene = draft_timeline.historical_motion(job, version_sha, shot_id, motion_sha)
+                path = motion.clip_path(scene)
+            except (ValueError, KeyError, OSError, TypeError, IndexError):
+                return self._blocked(404, "film_preview_unavailable")
+            return _serve(self, path, motion.MAX_CLIP_BYTES, "motion-history.mp4",
+                          lambda stream: motion.verify_clip(scene, stream))
         if parts[5].startswith("motion-"):
             from agentforge.features.film_studio import studio_runtime
             number, pinned, digest = parts[5][7:].partition("-")

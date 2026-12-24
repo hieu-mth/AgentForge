@@ -7,7 +7,7 @@ import {ScriptContent} from './ScriptContent.jsx';
 import {draftTitle} from './scriptPresentation.js';
 import {StudioBlockingPreview,StudioBlockingEditor} from './StudioBlockingMap.jsx';
 import {pinnedReviewRepresentative,referenceRoleLabels} from './studioReferences.js';
-import {groupDraftScenes,shotModel} from './studioScenes.js';
+import {groupDraftScenes,shotModel,priorShotTake} from './studioScenes.js';
 import {productionMethodLabels,cloudSecondsRemainingEstimate} from './studioDuration.js';
 import './storyboard-review.css';
 
@@ -29,7 +29,7 @@ function ShotImage({src,alt,width}){
   return <Image loading="lazy" alt={alt} width={width} src={url} onError={()=>setFailed(true)}/>;
 }
 
-export function StoryboardReview({job,initialShot=null,initialView='scenes',modelRoutes,busy,error,onClose,onApprove,onApproveImages,onReplaceImage,onEdit,onRewrite,onAdd,onMove,onRemove,onPreview,onDuration,onRegenerate,onVisualReview,onVisualReviewBatch,onQualityRepair,onRestoreEdit,onAudio,onLocalEffect,onContinuity,onAudioDirect,onBlocking}){
+export function StoryboardReview({job,initialShot=null,initialView='scenes',modelRoutes,busy,error,onClose,onApprove,onApproveImages,onReplaceImage,onEdit,onRewrite,onAdd,onMove,onRemove,onPreview,onCompareTake,onDuration,onRegenerate,onVisualReview,onVisualReviewBatch,onQualityRepair,onRestoreEdit,onAudio,onLocalEffect,onContinuity,onAudioDirect,onBlocking}){
   const [shot,setShot]=useState(initialShot);
   const [seconds,setSeconds]=useState(null);
   const [view,setView]=useState(initialView);
@@ -62,6 +62,7 @@ export function StoryboardReview({job,initialShot=null,initialView='scenes',mode
   const routeAssigned=id=>modelRoutes?.some(route=>route.id===id&&['CONFIG_ONLY','LOCAL_RUNTIME'].includes(route.status));
   const index=Math.max(0,scenes.findIndex((s,i)=>(s.shot_id??i)===shot));
   const scene=scenes[index];
+  const priorTake=onCompareTake?priorShotTake(job,scene):null;
   const selectedShot=scene?.shot_id??index;
   // Modal portals do not have to mount with the parent on the same commit.
   const scenePicker=useCallback(picker=>{
@@ -387,6 +388,7 @@ export function StoryboardReview({job,initialShot=null,initialView='scenes',mode
           {onRegenerate&&scene.asset&&(!reviewingImages||imageReviewShots.includes(index))&&<Button disabled={busy} onClick={()=>onRegenerate(index,'image')}>Tạo lại ảnh{job.brief.mode==='motion'&&!reviewingImages?' và chuyển động':''}</Button>}
           {onRegenerate&&!reviewingImages&&scene.motion_sha&&job.brief.mode==='motion'&&<Button disabled={busy} onClick={()=>onRegenerate(index,'motion')}>Tạo lại chuyển động</Button>}
           {scene.motion_sha&&<Button onClick={()=>onPreview(index,scene.motion_sha)}>Xem chuyển động</Button>}
+          {priorTake&&<Button onClick={()=>onCompareTake(index,scene.motion_sha,priorTake)}>So sánh take trước · v{priorTake.version}</Button>}
         </Space>
       </article>}
     </div>}

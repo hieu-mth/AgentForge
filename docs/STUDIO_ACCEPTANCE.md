@@ -22,6 +22,11 @@ Chỉ chạy model đã sẵn sàng và được phép dùng ảnh tham chiếu 
 nhẹ để xem nhịp; chỉ so với một phương án chất lượng cao khi giá, trần chi và quyền gửi ảnh
 đã rõ. Không tự chạy nhiều nhà cung cấp, dùng tài khoản khác hoặc tự fallback.
 Giữ lại cả shot bị loại; tối đa một lượt làm lại được duyệt cho mỗi shot thử.
+Nếu đã tạo lại một shot, mở storyboard → **So sánh take trước · vN** để xem
+clip nguồn của đúng shot ở hai phiên bản khác nhau. Không tự chọn take,
+khôi phục phiên bản hoặc tạo lại clip. Chỉ hiển thị khi lịch sử còn checkpoint
+motion và adapter đã khóa; clip thiếu hoặc thay đổi sẽ không phát, không
+thay bằng bản mới.
 
 ### Kiểm tra âm thanh trước khi duyệt storyboard
 

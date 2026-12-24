@@ -104,6 +104,7 @@ export function StudioDrafts({mutate,onCharacters}) {
   const creating=pendingPath==='/start';
   const starting=creating||Boolean(pendingPath?.endsWith('/resume'));
   const [scenePreview,setScenePreview]=useState(null);
+  const [takeCompare,setTakeCompare]=useState(null);
   const [error,setError]=useState(null);
   const [editor,setEditor]=useState(null);
   const [stillUpload,setStillUpload]=useState(null);
@@ -499,6 +500,7 @@ export function StudioDrafts({mutate,onCharacters}) {
         onOk:()=>run('/'+reviewing.id+'/visual-review',{index,sha256:reviewing.storyboard_sha,
           video_sha:reviewing.video_sha,allow_cloud:true}),
       }):null}
+      onCompareTake={(index,sha,prior)=>setTakeCompare({id:reviewing.id,index,sha,prior})}
       onPreview={(index,sha)=>setScenePreview({id:reviewing.id,index,sha})}/>}
     {reconcile&&<Modal open className="notice-flow-dialog" title="Đối soát job cloud" footer={null} onCancel={()=>setReconcile(null)}>
       <Alert type="warning" showIcon message="Chỉ gắn ID của chính request đã gửi"
@@ -548,6 +550,22 @@ export function StudioDrafts({mutate,onCharacters}) {
       onCancel={()=>setScenePreview(null)}>
       <StudioPreview key={scenePreview.sha} initiallyOpen portraitPreview pacingPreview label="Xem clip chuyển động" filename="motion.mp4"
         url={API+'/'+scenePreview.id+'/motion-'+scenePreview.index+'-'+scenePreview.sha}/>
+    </Modal>}
+    {takeCompare&&<Modal open width={920} className="notice-flow-dialog studio-take-compare"
+      title={'So sánh hai take · Shot '+(takeCompare.index+1)} footer={null}
+      onCancel={()=>setTakeCompare(null)}>
+      <p className="env-muted">Xem lần lượt ở tốc độ thường: nhận diện, động tác, đạo cụ và nhịp.
+        Hai clip nguồn riêng, chưa ghép nhạc hoặc phụ đề của bản dựng. Chỉ đối chiếu, không tự thay clip hay ghi đè phiên bản.</p>
+      <div className="studio-take-grid">
+        <section aria-label="Take trước"><h3>Take trước · v{takeCompare.prior.version}</h3>
+          <StudioPreview key={takeCompare.prior.sha} initiallyOpen label="Xem take trước" filename="motion-history.mp4"
+            url={API+'/'+takeCompare.id+'/history-motion-'+takeCompare.prior.versionSha+'-'+takeCompare.prior.shotId+'-'+takeCompare.prior.sha}/>
+        </section>
+        <section aria-label="Take hiện tại"><h3>Take hiện tại</h3>
+          <StudioPreview key={takeCompare.sha} initiallyOpen label="Xem take hiện tại" filename="motion.mp4"
+            url={API+'/'+takeCompare.id+'/motion-'+takeCompare.index+'-'+takeCompare.sha}/>
+        </section>
+      </div>
     </Modal>}
     {openedPreview&&<Modal open className="notice-flow-dialog" title={draftTitle(openedPreview)} footer={null}
       onCancel={()=>setOpenedPreview(null)}>
